@@ -205,7 +205,7 @@ export default function SellerProductList() {
           product.mainImage ||
           product.mainImageUrl ||
           "/assets/product-placeholder.jpg",
-        brandName: (product.brand as any)?.name || "-",
+        brandName: (product as any).brandName || (product.brand as any)?.name || "-",
         category: (product.category as any)?.name || "-",
         categoryId: (product.category as any)?._id || product.category,
         subCategory: (product.subcategory as any)?.name || "-",
@@ -227,7 +227,7 @@ export default function SellerProductList() {
         product.mainImage ||
         product.mainImageUrl ||
         "/assets/product-placeholder.jpg",
-      brandName: (product.brand as any)?.name || "-",
+      brandName: (product as any).brandName || (product.brand as any)?.name || "-",
       category: (product.category as any)?.name || "-",
       categoryId: (product.category as any)?._id || product.category,
       subCategory: (product.subcategory as any)?.name || "-",

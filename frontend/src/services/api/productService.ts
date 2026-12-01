@@ -37,7 +37,9 @@ export interface Product {
   category?: string | any; // Updated to allow populated object
   subcategory?: string | any;
   subSubCategory?: string | any; // Added subSubCategory
-  brand?: string | any; // Updated
+  brand?: string | any; // Legacy brand reference
+  brandName?: string; // Free-text brand entered by the seller
+  expiryDate?: string; // Optional; required for grocery products
   publish: boolean;
   popular: boolean;
   stock: number;

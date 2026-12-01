@@ -11,7 +11,9 @@ export interface IProduct extends Document {
   subcategory?: mongoose.Types.ObjectId;
   subSubCategory?: mongoose.Types.ObjectId;
   headerCategoryId?: mongoose.Types.ObjectId;
-  brand?: mongoose.Types.ObjectId;
+  brand?: mongoose.Types.ObjectId; // Legacy: kept for existing products
+  brandName?: string; // Free-text brand entered by the seller
+  expiryDate?: Date; // Optional; required for grocery products
 
   // Seller Info
   seller: mongoose.Types.ObjectId;
@@ -147,6 +149,8 @@ const ProductSchema = new Schema<IProduct>(
       type: Schema.Types.ObjectId,
       ref: "Brand",
     },
+    brandName: { type: String, trim: true },
+    expiryDate: { type: Date },
 
     // Seller Info
     seller: {
