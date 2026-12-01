@@ -309,7 +309,7 @@ function ProductCardInner({
     >
       <div
         onClick={handleCardClick}
-        className="relative cursor-pointer aspect-[1/0.75] bg-gray-50 flex items-center justify-center"
+        className="relative cursor-pointer aspect-[1/0.75] flex-shrink-0 w-full bg-gray-50 flex items-center justify-center"
       >
         <div className="w-full h-full overflow-hidden">
           {product.imageUrl || product.mainImage || (product.variations && product.variations.find((v: any) => !!v.image)?.image) ? (
@@ -445,13 +445,13 @@ function ProductCardInner({
         </div>
 
         {/* Options indicator for multi-variant products */}
+        <div className="mb-1 h-[18px]">
         {product.variations && product.variations.length > 1 && (
-          <div className="mb-1">
             <span className="text-[9px] font-bold text-[#ff3269] bg-pink-50 px-1.5 py-0.5 rounded-md border border-pink-100">
               {product.variations.length} options
             </span>
-          </div>
         )}
+        </div>
 
         {/* Meta Info: Rating & Time Stacked */}
         <div className="mt-auto flex flex-col gap-0.5 pt-0.5">

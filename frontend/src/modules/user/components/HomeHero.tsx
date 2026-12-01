@@ -373,17 +373,17 @@ export default function HomeHero({
       <div className="pt-8 md:pt-0">
         <div
           ref={topSectionRef}
-          className="px-4 md:px-6 lg:px-8 pt-4 md:pt-4 pb-0">
-          <div className="flex items-center justify-between mb-4 gap-2">
+          className="px-4 md:px-6 lg:px-8 pt-2 md:pt-2 pb-0">
+          <div className="flex items-center justify-between mb-1 gap-2">
             {/* Left: Location and Delivery Time - Clickable */}
             <div 
               onClick={() => window.dispatchEvent(new CustomEvent('openLocationPicker'))}
-              className="flex items-start gap-2 flex-1 min-w-0 cursor-pointer group"
+              className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer group"
             >
               
-              <div className="flex flex-row items-center min-w-0 gap-3">
+              <div className="flex flex-row items-center min-w-0 gap-4">
                 <div className={`flex items-center group-hover:opacity-70 transition-opacity`}>
-                  <img src={logoImg} alt="Vrushahi" className="h-10 md:h-14 object-contain scale-[1.25] origin-left" />
+                  <img src={logoImg} alt="Vrushahi" className="h-14 md:h-20 w-auto object-contain flex-shrink-0" />
                 </div>
                 {locationDisplayText && (
                   <div className={`flex items-center gap-1 text-xs group-hover:opacity-70 transition-colors ${isHome ? 'text-black/80 font-medium' : 'opacity-90'}`}>
@@ -432,13 +432,13 @@ export default function HomeHero({
             transition: "background 0.1s ease-out, box-shadow 0.1s ease-out",
           }),
         }}>
-        <div className="px-4 md:px-6 lg:px-8 pt-2 md:pt-2 pb-2 md:pb-2">
+        <div className="px-4 md:px-6 lg:px-8 pt-1 md:pt-0 pb-1 md:pb-1">
           {/* Search Bar */}
           <div
             onClick={() => navigate("/search")}
-            className={`w-full md:w-auto md:max-w-2xl lg:max-w-3xl md:mx-auto flex items-center gap-3 cursor-pointer transition-all duration-300 mb-2 md:mb-1.5 ${
+            className={`w-full md:w-auto md:max-w-2xl lg:max-w-3xl md:mx-auto flex items-center gap-3 cursor-pointer transition-all duration-300 mb-1 md:mb-1 ${
               isHome 
-                ? "bg-white rounded-xl shadow-lg px-4 py-3 md:px-5 md:py-3 hover:shadow-xl hover:scale-[1.01]" 
+                ? "bg-white rounded-xl shadow-lg px-4 py-2.5 md:px-5 md:py-2.5 hover:shadow-xl hover:scale-[1.01]" 
                 : "bg-white rounded-xl shadow-lg px-3 py-2 md:px-4 md:py-2 hover:shadow-xl"
             }`}
           >
@@ -482,7 +482,7 @@ export default function HomeHero({
                           ? "-translate-y-full opacity-0"
                           : "translate-y-full opacity-0"
                     }`}>
-                    <span className={`truncate ${isHome ? 'text-[17px] text-gray-500 font-normal mt-1' : 'text-xs md:text-xs text-gray-500'}`}>
+                    <span className={`truncate ${isHome ? 'text-[15px] md:text-base leading-6 text-gray-500 font-normal' : 'text-xs md:text-xs text-gray-500'}`}>
                       {isHome ? `Search for ${suggestion}...` : `Search '${suggestion}'`}
                     </span>
                   </div>
@@ -498,7 +498,7 @@ export default function HomeHero({
           style={{ paddingBottom: 0 }}>
           <div
             ref={tabsContainerRef}
-            className="relative flex gap-1 md:gap-3 overflow-x-auto scrollbar-hide -mx-4 md:mx-0 px-4 md:px-6 lg:px-8 md:justify-center scroll-smooth py-2"
+            className="relative flex gap-1 md:gap-3 overflow-x-auto scrollbar-hide -mx-4 md:mx-0 px-4 md:px-6 lg:px-8 md:justify-center scroll-smooth py-1"
             data-padding-bottom="md:8px">
             {/* Sliding Indicator */}
             {indicatorStyle.width > 0 && (

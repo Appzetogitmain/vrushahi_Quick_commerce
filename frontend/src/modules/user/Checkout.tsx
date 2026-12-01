@@ -1324,11 +1324,11 @@ export default function Checkout() {
                 </div>
               )}
               <div className="text-[10px] text-neutral-500 mb-2">
-                {item.variant ? (
-                  typeof item.variant === 'object' ? (
-                    (item.variant as any).title || (item.variant as any).name || (item.variant as any).value || "Standard"
-                  ) : item.variant
-                ) : item.product?.pack}
+                {item.variant && typeof item.variant === 'object'
+                  ? (item.variant as any).title || (item.variant as any).name || (item.variant as any).value || item.product?.pack
+                  : (item.product as any)?.variantTitle ||
+                    (typeof item.variant === 'string' && !/^[a-f0-9]{24}$/i.test(item.variant) ? item.variant : null) ||
+                    item.product?.pack}
               </div>
 
               <div className="flex items-center justify-between">
