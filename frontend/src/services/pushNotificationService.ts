@@ -39,7 +39,7 @@ export async function requestNotificationPermission() {
         } else {
             console.log('❌ Notification permission denied');
             if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
-                alert('⚠️ Notification permission DENIED. You must enable notifications in your browser settings to receive orders.');
+                console.warn('⚠️ Notification permission DENIED. You must enable notifications in your browser settings to receive orders.');
             }
             return false;
         }
@@ -55,7 +55,7 @@ export async function getFCMToken() {
         const registration = await registerServiceWorker();
         if (!registration) {
             if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
-                alert('❌ Service Worker registration failed. FCM will not work on this mobile device.');
+                console.warn('❌ Service Worker registration failed. FCM will not work on this mobile device.');
             }
             return null; // Failed or not supported
         }
@@ -64,7 +64,7 @@ export async function getFCMToken() {
         await navigator.serviceWorker.ready;
 
         if (!window.isSecureContext && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
-            alert('❌ Not a Secure Context (HTTPS missing). FCM will not work on this mobile browser.');
+            console.warn('❌ Not a Secure Context (HTTPS missing). FCM will not work on this mobile browser.');
         }
 
         console.log('DEBUG: Using VAPID Key:', VAPID_KEY);
@@ -85,7 +85,7 @@ export async function getFCMToken() {
         } catch (tokenError: any) {
             console.error('❌ Error calling getToken:', tokenError);
             if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
-                alert(`❌ getToken failed: ${tokenError.message || 'Unknown error'}`);
+                console.warn(`❌ getToken failed: ${tokenError.message || 'Unknown error'}`);
             }
             if (tokenError.code === 'messaging/token-subscribe-failed' || tokenError.message?.includes('Missing required authentication credential')) {
                 console.error(`👉 POTENTIAL FIX: Check your Google Cloud Console API Key restrictions. ` +
