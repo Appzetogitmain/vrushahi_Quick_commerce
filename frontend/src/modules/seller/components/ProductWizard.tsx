@@ -153,6 +153,10 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
         showToast("Net Quantity must contain at least one letter or number", "error");
         return;
       }
+      if (isGrocery && !formData.expiryDate) {
+        showToast("Expiry date is required for grocery products", "error");
+        return;
+      }
     } else if (currentStep === 2) {
       if (!formData.price || !formData.compareAtPrice) {
         showToast("Please fill in Pricing details (MRP, Selling Price)", "error");
@@ -211,6 +215,9 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
   };
 
   const currentCategoryName = categories.find(c => c._id === formData.category)?.name || "";
+  const selectedHeaderCat = headerCategories.find((h: any) => h._id === formData.headerCategory);
+  const isGrocery = [selectedHeaderCat?.name, selectedHeaderCat?.slug, currentCategoryName]
+    .some((v: any) => (v || "").toLowerCase().includes("grocer"));
 
   const renderStepContent = (step: number) => {
     switch (step) {
@@ -355,17 +362,32 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
 
               <div>
                 <label className="block text-sm font-medium text-neutral-700 mb-2">Brand (Optional)</label>
-                <select
+                <input
+                  type="text"
                   name="brand"
                   value={formData.brand}
                   onChange={handleChange}
+                  placeholder="Type the brand name (e.g. Amul)"
                   className="w-full px-4 py-3 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-teal-500 outline-none bg-white"
-                >
-                  <option value="">Select Brand</option>
-                  {brands.map((brand) => (
-                    <option key={brand._id} value={brand._id}>{brand.name}</option>
-                  ))}
-                </select>
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-neutral-700 mb-2">
+                  Expiry Date {isGrocery ? <span className="text-rose-500">*</span> : "(Optional)"}
+                </label>
+                <input
+                  type="date"
+                  name="expiryDate"
+                  value={formData.expiryDate || ""}
+                  onChange={handleChange}
+                  className="w-full px-4 py-3 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-teal-500 outline-none bg-white"
+                />
+                <p className="mt-1 text-xs text-neutral-500">
+                  {isGrocery
+                    ? "Required for grocery items. Shown to customers on the product page."
+                    : "Recommended for grocery and perishable items. Shown to customers on the product page."}
+                </p>
               </div>
 
               <div>

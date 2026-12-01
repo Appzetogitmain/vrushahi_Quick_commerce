@@ -170,7 +170,6 @@ const AdminHeaderCategory = lazy(
 const AdminSubCategory = lazy(
   () => import("./modules/admin/pages/AdminSubCategory"),
 );
-const AdminBrand = lazy(() => import("./modules/admin/pages/AdminBrand"));
 const AdminTaxes = lazy(() => import("./modules/admin/pages/AdminTaxes"));
 const AdminSellerTransaction = lazy(
   () => import("./modules/admin/pages/AdminSellerTransaction"),
@@ -624,10 +623,6 @@ function AppContent() {
                                     <Route
                                       path="subcategory-order"
                                       element={<AdminSubcategoryOrder />}
-                                    />
-                                    <Route
-                                      path="brand"
-                                      element={<AdminBrand />}
                                     />
                                     <Route
                                       path="product/taxes"

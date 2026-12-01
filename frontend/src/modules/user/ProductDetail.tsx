@@ -673,9 +673,9 @@ export default function ProductDetail() {
             <div className="bg-white rounded-t-3xl md:rounded-[2rem] -mt-6 md:mt-0 relative z-30 px-3 md:px-6 pt-3 md:pt-5 pb-3 md:pb-5 md:shadow-sm md:border md:border-neutral-100 md:mb-4">
               
               {/* Brand Name */}
-              {product.brand && (
+              {((product as any).brandName || product.brand) && (
                 <div className="text-[9px] md:text-[10px] font-bold text-pink-500 uppercase tracking-widest mb-0.5 opacity-80">
-                  {typeof product.brand === 'object' ? product.brand.name : product.brand}
+                  {(product as any).brandName || (typeof product.brand === 'object' ? product.brand.name : product.brand)}
                 </div>
               )}
 
@@ -913,6 +913,14 @@ export default function ProductDetail() {
                           <div className="flex items-start">
                             <span className="text-[11px] font-bold text-neutral-400 w-24 flex-shrink-0 uppercase tracking-tight">Net Quantity</span>
                             <span className="text-[11px] text-neutral-700 font-medium">{product.netQuantity}</span>
+                          </div>
+                        )}
+                        {(product as any).expiryDate && (
+                          <div className="flex items-start">
+                            <span className="text-[11px] font-bold text-neutral-400 w-24 flex-shrink-0 uppercase tracking-tight">Expiry Date</span>
+                            <span className="text-[11px] text-neutral-700 font-medium">
+                              {new Date((product as any).expiryDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                            </span>
                           </div>
                         )}
                       </div>

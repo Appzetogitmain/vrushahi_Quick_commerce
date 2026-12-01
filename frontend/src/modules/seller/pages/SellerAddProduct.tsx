@@ -47,7 +47,8 @@ export default function SellerAddProduct() {
     publish: "Yes",
     popular: "No",
     dealOfDay: "No",
-    brand: "",
+    brand: "", // free-text brand name entered by the seller
+    expiryDate: "", // optional; required for grocery products
     tags: "",
     smallDescription: "",
     description: "",
@@ -154,7 +155,10 @@ export default function SellerAddProduct() {
               publish: product.publish ? "Yes" : "No",
               popular: product.popular ? "Yes" : "No",
               dealOfDay: product.dealOfDay ? "Yes" : "No",
-              brand: (product.brand as any)?._id || product.brandId || "",
+              brand: (product as any).brandName || (product.brand as any)?.name || "",
+              expiryDate: (product as any).expiryDate
+                ? new Date((product as any).expiryDate).toISOString().split("T")[0]
+                : "",
               tags: product.tags?.join(", ") || "",
               smallDescription: product.smallDescription || "",
               description: product.description || "",
@@ -441,6 +445,17 @@ export default function SellerAddProduct() {
       showToast("Product name must contain at least one letter or number", "error");
       return;
     }
+    // Expiry date is required for grocery products
+    {
+      const selHeader = headerCategories.find((h: any) => h._id === formData.headerCategory);
+      const selCategoryName = categories.find((c: any) => c._id === formData.category)?.name || "";
+      const isGrocery = [(selHeader as any)?.name, (selHeader as any)?.slug, selCategoryName]
+        .some((v: any) => (v || "").toLowerCase().includes("grocer"));
+      if (isGrocery && !formData.expiryDate) {
+        showToast("Expiry date is required for grocery products", "error");
+        return;
+      }
+    }
     if (formData.manufacturer && !/[a-zA-Z0-9]/.test(formData.manufacturer)) {
       showToast("Manufacturer name must contain at least one letter or number", "error");
       return;
@@ -536,7 +551,9 @@ export default function SellerAddProduct() {
         categoryId: formData.category || undefined,
         subcategoryId: formData.subcategory || undefined,
         subSubCategory: formData.subSubCategory || undefined, // Note: Backend expects subSubCategory
-        brandId: formData.brand || undefined,
+        brandName: formData.brand?.trim() || undefined,
+        brandId: undefined, // brand is now free-text; no longer a managed reference
+        expiryDate: formData.expiryDate || undefined,
         isReturnable: formData.isReturnable === "Yes",
         maxReturnDays: formData.maxReturnDays ? parseInt(formData.maxReturnDays) : undefined,
         totalAllowedQuantity: parseInt(formData.totalAllowedQuantity || "10"),
