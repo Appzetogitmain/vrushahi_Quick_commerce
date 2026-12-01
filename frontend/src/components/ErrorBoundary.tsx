@@ -31,6 +31,19 @@ export default class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (this.state.hasError) {
+      // A failed page-chunk load (flaky network or stale assets after a deploy)
+      // is being reloaded automatically — show a calm loading screen, not the
+      // alarming error message.
+      if (isChunkLoadError(this.state.error)) {
+        return (
+          <div className="min-h-screen flex items-center justify-center bg-gray-50">
+            <div className="text-center p-8">
+              <div className="w-10 h-10 border-4 border-gray-200 border-t-green-600 rounded-full animate-spin mx-auto mb-4" />
+              <p className="text-gray-600">Loading the latest version…</p>
+            </div>
+          </div>
+        );
+      }
       return this.props.fallback || (
         <div className="min-h-screen flex items-center justify-center bg-gray-50">
           <div className="text-center p-8">

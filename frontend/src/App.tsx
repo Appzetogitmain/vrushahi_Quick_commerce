@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import { Suspense, lazy, startTransition, useEffect } from "react";
+import { Suspense, startTransition, useEffect } from "react";
+import { lazyWithRetry } from "./utils/lazyWithRetry";
 import { CartProvider } from "./context/CartContext";
 import { OrdersProvider } from "./context/OrdersContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
@@ -26,258 +27,258 @@ import CheckoutAddress from "./modules/user/CheckoutAddress";
 import ProductDetail from "./modules/user/ProductDetail";
 
 // Lazy load less critical routes for code splitting
-const Search = lazy(() => import("./modules/user/Search"));
-const Orders = lazy(() => import("./modules/user/Orders"));
-const OrderDetail = lazy(() => import("./modules/user/OrderDetail"));
-const OrderAgain = lazy(() => import("./modules/user/OrderAgain"));
-const Account = lazy(() => import("./modules/user/Account"));
-const Categories = lazy(() => import("./modules/user/Categories"));
-const Category = lazy(() => import("./modules/user/Category"));
-const Invoice = lazy(() => import("./modules/user/Invoice"));
-const Login = lazy(() => import("./modules/user/Login"));
+const Search = lazyWithRetry(() => import("./modules/user/Search"));
+const Orders = lazyWithRetry(() => import("./modules/user/Orders"));
+const OrderDetail = lazyWithRetry(() => import("./modules/user/OrderDetail"));
+const OrderAgain = lazyWithRetry(() => import("./modules/user/OrderAgain"));
+const Account = lazyWithRetry(() => import("./modules/user/Account"));
+const Categories = lazyWithRetry(() => import("./modules/user/Categories"));
+const Category = lazyWithRetry(() => import("./modules/user/Category"));
+const Invoice = lazyWithRetry(() => import("./modules/user/Invoice"));
+const Login = lazyWithRetry(() => import("./modules/user/Login"));
 
-const AboutUs = lazy(() => import("./modules/user/AboutUs"));
-const Support = lazy(() => import("./modules/user/Support"));
-const FAQ = lazy(() => import("./modules/user/FAQ"));
-const Wishlist = lazy(() => import("./modules/user/Wishlist"));
-const Addresses = lazy(() => import("./modules/user/Addresses"));
-const AddressBook = lazy(() => import("./modules/user/AddressBook"));
-const SellerStore = lazy(() => import("./modules/user/SellerStore"));
-const Stores = lazy(() => import("./modules/user/Stores"));
-const PolicyPage = lazy(() => import("./modules/user/PolicyPage"));
-const CustomerPrivacyPolicy = lazy(() => import("./modules/user/CustomerPrivacyPolicy"));
+const AboutUs = lazyWithRetry(() => import("./modules/user/AboutUs"));
+const Support = lazyWithRetry(() => import("./modules/user/Support"));
+const FAQ = lazyWithRetry(() => import("./modules/user/FAQ"));
+const Wishlist = lazyWithRetry(() => import("./modules/user/Wishlist"));
+const Addresses = lazyWithRetry(() => import("./modules/user/Addresses"));
+const AddressBook = lazyWithRetry(() => import("./modules/user/AddressBook"));
+const SellerStore = lazyWithRetry(() => import("./modules/user/SellerStore"));
+const Stores = lazyWithRetry(() => import("./modules/user/Stores"));
+const PolicyPage = lazyWithRetry(() => import("./modules/user/PolicyPage"));
+const CustomerPrivacyPolicy = lazyWithRetry(() => import("./modules/user/CustomerPrivacyPolicy"));
 
 // Lazy load delivery routes
-const DeliveryLayout = lazy(
+const DeliveryLayout = lazyWithRetry(
   () => import("./modules/delivery/components/DeliveryLayout"),
 );
-const DeliveryDashboard = lazy(
+const DeliveryDashboard = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliveryDashboard"),
 );
-const DeliveryOrders = lazy(
+const DeliveryOrders = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliveryOrders"),
 );
-const DeliveryWallet = lazy(
+const DeliveryWallet = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliveryWallet"),
 );
-const DeliveryOrderDetail = lazy(
+const DeliveryOrderDetail = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliveryOrderDetail"),
 );
-const DeliveryNotifications = lazy(
+const DeliveryNotifications = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliveryNotifications"),
 );
-const DeliveryMenu = lazy(
+const DeliveryMenu = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliveryMenu"),
 );
-const DeliveryPendingOrders = lazy(
+const DeliveryPendingOrders = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliveryPendingOrders"),
 );
-const DeliveryAllOrders = lazy(
+const DeliveryAllOrders = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliveryAllOrders"),
 );
-const DeliveryReturnOrders = lazy(
+const DeliveryReturnOrders = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliveryReturnOrders"),
 );
-const DeliveryReturnOrderDetail = lazy(
+const DeliveryReturnOrderDetail = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliveryReturnOrderDetail"),
 );
-const DeliveryProfile = lazy(
+const DeliveryProfile = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliveryProfile"),
 );
 
-const AdminWithdrawals = lazy(
+const AdminWithdrawals = lazyWithRetry(
   () => import("./modules/admin/pages/AdminWithdrawals"),
 );
-const DeliverySettings = lazy(
+const DeliverySettings = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliverySettings"),
 );
-const DeliveryHelp = lazy(
+const DeliveryHelp = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliveryHelp"),
 );
-const DeliveryAbout = lazy(
+const DeliveryAbout = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliveryAbout"),
 );
-const DeliveryPrivacyPolicy = lazy(
+const DeliveryPrivacyPolicy = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliveryPrivacyPolicy"),
 );
-const DeliverySellersInRange = lazy(
+const DeliverySellersInRange = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliverySellersInRange"),
 );
-const DeliveryLogin = lazy(
+const DeliveryLogin = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliveryLogin"),
 );
-const DeliverySignUp = lazy(
+const DeliverySignUp = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliverySignUp"),
 );
 
 // Lazy load seller routes
-const SellerLayout = lazy(
+const SellerLayout = lazyWithRetry(
   () => import("./modules/seller/components/SellerLayout"),
 );
-const SellerDashboard = lazy(
+const SellerDashboard = lazyWithRetry(
   () => import("./modules/seller/pages/SellerDashboard"),
 );
-const SellerOrders = lazy(() => import("./modules/seller/pages/SellerOrders"));
-const SellerOrderDetail = lazy(
+const SellerOrders = lazyWithRetry(() => import("./modules/seller/pages/SellerOrders"));
+const SellerOrderDetail = lazyWithRetry(
   () => import("./modules/seller/pages/SellerOrderDetail"),
 );
-const SellerCategory = lazy(
+const SellerCategory = lazyWithRetry(
   () => import("./modules/seller/pages/SellerCategory"),
 );
-const SellerSubCategory = lazy(
+const SellerSubCategory = lazyWithRetry(
   () => import("./modules/seller/pages/SellerSubCategory"),
 );
-const SellerAddProduct = lazy(
+const SellerAddProduct = lazyWithRetry(
   () => import("./modules/seller/pages/SellerAddProduct"),
 );
-const SellerTaxes = lazy(() => import("./modules/seller/pages/SellerTaxes"));
-const SellerProductList = lazy(
+const SellerTaxes = lazyWithRetry(() => import("./modules/seller/pages/SellerTaxes"));
+const SellerProductList = lazyWithRetry(
   () => import("./modules/seller/pages/SellerProductList"),
 );
-const SellerStockManagement = lazy(
+const SellerStockManagement = lazyWithRetry(
   () => import("./modules/seller/pages/SellerStockManagement"),
 );
-const SellerWallet = lazy(() => import("./modules/seller/pages/SellerWallet"));
-const SellerSalesReport = lazy(
+const SellerWallet = lazyWithRetry(() => import("./modules/seller/pages/SellerWallet"));
+const SellerSalesReport = lazyWithRetry(
   () => import("./modules/seller/pages/SellerSalesReport"),
 );
-const SellerReturnRequest = lazy(
+const SellerReturnRequest = lazyWithRetry(
   () => import("./modules/seller/pages/SellerReturnRequest"),
 );
-const SellerAccountSettings = lazy(
+const SellerAccountSettings = lazyWithRetry(
   () => import("./modules/seller/pages/SellerAccountSettings"),
 );
-const SellerSubscription = lazy(() => import("./modules/seller/pages/SellerSubscription"));
-const SellerLogin = lazy(() => import("./modules/seller/pages/SellerLogin"));
-const SellerSignUp = lazy(() => import("./modules/seller/pages/SellerSignUp"));
-const SellerFAQ = lazy(() => import("./modules/seller/pages/SellerFAQ"));
-const SellerSupport = lazy(() => import("./modules/seller/pages/SellerSupport"));
-const SellerPrivacyPolicy = lazy(() => import("./modules/seller/pages/SellerPrivacyPolicy"));
-const SellerCustomers = lazy(() => import("./modules/seller/pages/SellerCustomers"));
+const SellerSubscription = lazyWithRetry(() => import("./modules/seller/pages/SellerSubscription"));
+const SellerLogin = lazyWithRetry(() => import("./modules/seller/pages/SellerLogin"));
+const SellerSignUp = lazyWithRetry(() => import("./modules/seller/pages/SellerSignUp"));
+const SellerFAQ = lazyWithRetry(() => import("./modules/seller/pages/SellerFAQ"));
+const SellerSupport = lazyWithRetry(() => import("./modules/seller/pages/SellerSupport"));
+const SellerPrivacyPolicy = lazyWithRetry(() => import("./modules/seller/pages/SellerPrivacyPolicy"));
+const SellerCustomers = lazyWithRetry(() => import("./modules/seller/pages/SellerCustomers"));
 
 // Lazy load admin routes
-const AdminLayout = lazy(
+const AdminLayout = lazyWithRetry(
   () => import("./modules/admin/components/AdminLayout"),
 );
-const AdminDashboard = lazy(
+const AdminDashboard = lazyWithRetry(
   () => import("./modules/admin/pages/AdminDashboard"),
 );
-const AdminLogin = lazy(() => import("./modules/admin/pages/AdminLogin"));
-const AdminCategory = lazy(() => import("./modules/admin/pages/AdminCategory"));
-const AdminHeaderCategory = lazy(
+const AdminLogin = lazyWithRetry(() => import("./modules/admin/pages/AdminLogin"));
+const AdminCategory = lazyWithRetry(() => import("./modules/admin/pages/AdminCategory"));
+const AdminHeaderCategory = lazyWithRetry(
   () => import("./modules/admin/pages/AdminHeaderCategory"),
 );
-const AdminSubCategory = lazy(
+const AdminSubCategory = lazyWithRetry(
   () => import("./modules/admin/pages/AdminSubCategory"),
 );
-const AdminTaxes = lazy(() => import("./modules/admin/pages/AdminTaxes"));
-const AdminSellerTransaction = lazy(
+const AdminTaxes = lazyWithRetry(() => import("./modules/admin/pages/AdminTaxes"));
+const AdminSellerTransaction = lazyWithRetry(
   () => import("./modules/admin/pages/AdminSellerTransaction"),
 );
-const AdminStockManagement = lazy(
+const AdminStockManagement = lazyWithRetry(
   () => import("./modules/admin/pages/AdminStockManagement"),
 );
-const AdminSubcategoryOrder = lazy(
+const AdminSubcategoryOrder = lazyWithRetry(
   () => import("./modules/admin/pages/AdminSubcategoryOrder"),
 );
-const AdminManageSellerList = lazy(
+const AdminManageSellerList = lazyWithRetry(
   () => import("./modules/admin/pages/AdminManageSellerList"),
 );
-const AdminCoupon = lazy(() => import("./modules/admin/pages/AdminCoupon"));
-const AdminNotification = lazy(
+const AdminCoupon = lazyWithRetry(() => import("./modules/admin/pages/AdminCoupon"));
+const AdminNotification = lazyWithRetry(
   () => import("./modules/admin/pages/AdminNotification"),
 );
-const AdminSellerLocation = lazy(
+const AdminSellerLocation = lazyWithRetry(
   () => import("./modules/admin/pages/AdminSellerLocation"),
 );
-const AdminWallet = lazy(() => import("./modules/admin/pages/AdminWallet"));
-const AdminManageDeliveryBoy = lazy(
+const AdminWallet = lazyWithRetry(() => import("./modules/admin/pages/AdminWallet"));
+const AdminManageDeliveryBoy = lazyWithRetry(
   () => import("./modules/admin/pages/AdminManageDeliveryBoy"),
 );
-const AdminFundTransfer = lazy(
+const AdminFundTransfer = lazyWithRetry(
   () => import("./modules/admin/pages/AdminFundTransfer"),
 );
-const AdminCashCollection = lazy(
+const AdminCashCollection = lazyWithRetry(
   () => import("./modules/admin/pages/AdminCashCollection"),
 );
-const AdminReturnRequest = lazy(
+const AdminReturnRequest = lazyWithRetry(
   () => import("./modules/admin/pages/AdminReturnRequest"),
 );
-const AdminPaymentList = lazy(
+const AdminPaymentList = lazyWithRetry(
   () => import("./modules/admin/pages/AdminPaymentList"),
 );
-const AdminSmsGateway = lazy(
+const AdminSmsGateway = lazyWithRetry(
   () => import("./modules/admin/pages/AdminSmsGateway"),
 );
-const AdminSystemUser = lazy(
+const AdminSystemUser = lazyWithRetry(
   () => import("./modules/admin/pages/AdminSystemUser"),
 );
-const AdminUsers = lazy(() => import("./modules/admin/pages/AdminUsers"));
-const AdminFAQ = lazy(() => import("./modules/admin/pages/AdminFAQ"));
-const AdminHomeSection = lazy(
+const AdminUsers = lazyWithRetry(() => import("./modules/admin/pages/AdminUsers"));
+const AdminFAQ = lazyWithRetry(() => import("./modules/admin/pages/AdminFAQ"));
+const AdminHomeSection = lazyWithRetry(
   () => import("./modules/admin/pages/AdminHomeSection"),
 );
-const AdminBestsellerCards = lazy(
+const AdminBestsellerCards = lazyWithRetry(
   () => import("./modules/admin/pages/AdminBestsellerCards"),
 );
-const AdminPromoStrip = lazy(
+const AdminPromoStrip = lazyWithRetry(
   () => import("./modules/admin/pages/AdminPromoStrip"),
 );
-const AdminLowestPrices = lazy(
+const AdminLowestPrices = lazyWithRetry(
   () => import("./modules/admin/pages/AdminLowestPrices"),
 );
-const AdminBanners = lazy(() => import("./modules/admin/pages/AdminBanners"));
-const AdminAllOrders = lazy(
+const AdminBanners = lazyWithRetry(() => import("./modules/admin/pages/AdminBanners"));
+const AdminAllOrders = lazyWithRetry(
   () => import("./modules/admin/pages/AdminAllOrders"),
 );
-const AdminPendingOrders = lazy(
+const AdminPendingOrders = lazyWithRetry(
   () => import("./modules/admin/pages/AdminPendingOrders"),
 );
-const AdminReceivedOrders = lazy(
+const AdminReceivedOrders = lazyWithRetry(
   () => import("./modules/admin/pages/AdminReceivedOrders"),
 );
-const AdminProcessedOrders = lazy(
+const AdminProcessedOrders = lazyWithRetry(
   () => import("./modules/admin/pages/AdminProcessedOrders"),
 );
-const AdminShippedOrders = lazy(
+const AdminShippedOrders = lazyWithRetry(
   () => import("./modules/admin/pages/AdminShippedOrders"),
 );
-const AdminOutForDeliveryOrders = lazy(
+const AdminOutForDeliveryOrders = lazyWithRetry(
   () => import("./modules/admin/pages/AdminOutForDeliveryOrders"),
 );
-const AdminDeliveredOrders = lazy(
+const AdminDeliveredOrders = lazyWithRetry(
   () => import("./modules/admin/pages/AdminDeliveredOrders"),
 );
-const AdminCancelledOrders = lazy(
+const AdminCancelledOrders = lazyWithRetry(
   () => import("./modules/admin/pages/AdminCancelledOrders"),
 );
-const AdminPendingRefundOrders = lazy(
+const AdminPendingRefundOrders = lazyWithRetry(
   () => import("./modules/admin/pages/AdminPendingRefundOrders"),
 );
-const AdminCustomerAppPolicy = lazy(
+const AdminCustomerAppPolicy = lazyWithRetry(
   () => import("./modules/admin/pages/AdminCustomerAppPolicy"),
 );
-const AdminDeliveryAppPolicy = lazy(
+const AdminDeliveryAppPolicy = lazyWithRetry(
   () => import("./modules/admin/pages/AdminDeliveryAppPolicy"),
 );
-const AdminSellerAppPolicy = lazy(
+const AdminSellerAppPolicy = lazyWithRetry(
   () => import("./modules/admin/pages/AdminSellerAppPolicy"),
 );
-const AdminOrders = lazy(() => import("./modules/admin/pages/AdminOrders"));
-const AdminOrderDetail = lazy(
+const AdminOrders = lazyWithRetry(() => import("./modules/admin/pages/AdminOrders"));
+const AdminOrderDetail = lazyWithRetry(
   () => import("./modules/admin/pages/AdminOrderDetail"),
 );
-const AdminManageCustomer = lazy(
+const AdminManageCustomer = lazyWithRetry(
   () => import("./modules/admin/pages/AdminManageCustomer"),
 );
-const AdminProfile = lazy(() => import("./modules/admin/pages/AdminProfile"));
-const AdminBillingSettings = lazy(
+const AdminProfile = lazyWithRetry(() => import("./modules/admin/pages/AdminProfile"));
+const AdminBillingSettings = lazyWithRetry(
   () => import("./modules/admin/pages/AdminBillingSettings"),
 );
-const AdminSubscriptionPlans = lazy(
+const AdminSubscriptionPlans = lazyWithRetry(
   () => import("./modules/admin/pages/AdminSubscriptionPlans"),
 );
-const AdminSubscriptionRevenue = lazy(
+const AdminSubscriptionRevenue = lazyWithRetry(
   () => import("./modules/admin/pages/AdminSubscriptionRevenue"),
 );
 
