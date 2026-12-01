@@ -13,6 +13,8 @@ export interface ICategory extends Document {
   status: "Active" | "Inactive";
   parentId?: mongoose.Types.ObjectId;
   headerCategoryId?: mongoose.Types.ObjectId;
+  createdByType?: "Admin" | "Seller";
+  createdBySeller?: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
   getAllDescendants(): Promise<ICategory[]>;
@@ -84,6 +86,18 @@ const CategorySchema = new Schema<ICategory>(
     headerCategoryId: {
       type: Schema.Types.ObjectId,
       ref: "HeaderCategory",
+      default: null,
+    },
+    // Tracks who created this category. Seller-created categories go live
+    // instantly but are flagged so admin can review, edit or delete them.
+    createdByType: {
+      type: String,
+      enum: ["Admin", "Seller"],
+      default: "Admin",
+    },
+    createdBySeller: {
+      type: Schema.Types.ObjectId,
+      ref: "Seller",
       default: null,
     },
   },

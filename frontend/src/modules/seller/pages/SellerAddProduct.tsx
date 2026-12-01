@@ -16,6 +16,8 @@ import {
   getCategories,
   getSubcategories,
   getSubSubCategories,
+  createSellerCategory,
+  createSellerSubcategory,
   Category,
   SubCategory,
   SubSubCategory,
@@ -230,6 +232,62 @@ export default function SellerAddProduct() {
     };
     fetchSubSubs();
   }, [formData.subcategory]);
+
+  // Seller creates a new category under the selected header category, then
+  // it is auto-selected. Returns an error message string on failure, else null.
+  const handleCreateCategory = async (name: string): Promise<string | null> => {
+    if (!formData.headerCategory) return "Please select a header category first";
+    if (!name.trim()) return "Please enter a category name";
+    try {
+      const res = await createSellerCategory({
+        name: name.trim(),
+        headerCategoryId: formData.headerCategory,
+      });
+      if (res.success && res.data) {
+        const created = res.data as any;
+        setCategories((prev) =>
+          prev.some((c) => c._id === created._id) ? prev : [...prev, created]
+        );
+        setFormData((prev) => ({
+          ...prev,
+          category: created._id,
+          subcategory: "",
+          subSubCategory: "",
+        }));
+        return null;
+      }
+      return res.message || "Failed to create category";
+    } catch (err: any) {
+      return err?.response?.data?.message || "Failed to create category";
+    }
+  };
+
+  // Seller creates a new sub-category under the selected category.
+  const handleCreateSubcategory = async (name: string): Promise<string | null> => {
+    if (!formData.category) return "Please select a category first";
+    if (!name.trim()) return "Please enter a sub-category name";
+    try {
+      const res = await createSellerSubcategory({
+        name: name.trim(),
+        categoryId: formData.category,
+      });
+      if (res.success && res.data) {
+        const created = res.data as any;
+        setSubcategories((prev) =>
+          prev.some((c) => c._id === created._id) ? prev : [...prev, created]
+        );
+        setFormData((prev) => ({
+          ...prev,
+          subcategory: created._id,
+          subSubCategory: "",
+        }));
+        return null;
+      }
+      return res.message || "Failed to create sub-category";
+    } catch (err: any) {
+      return err?.response?.data?.message || "Failed to create sub-category";
+    }
+  };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value, type } = e.target;
@@ -553,6 +611,8 @@ export default function SellerAddProduct() {
         categories={categories}
         subcategories={subcategories}
         subSubCategories={subSubCategories}
+        onCreateCategory={handleCreateCategory}
+        onCreateSubcategory={handleCreateSubcategory}
         brands={brands}
         taxes={taxes}
         headerCategories={headerCategories}

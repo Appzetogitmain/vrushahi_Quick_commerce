@@ -2,7 +2,10 @@ import { Request, Response } from "express";
 import Category from "../../../models/Category";
 import SubCategory from "../../../models/SubCategory";
 import Product from "../../../models/Product";
+import HeaderCategory from "../../../models/HeaderCategory";
+import Seller from "../../../models/Seller";
 import { asyncHandler } from "../../../utils/asyncHandler";
+import { sendBroadcastNotification } from "../../../services/notificationService";
 
 /**
  * Get all categories (parent categories only by default)
@@ -461,6 +464,155 @@ export const getSubSubCategories = asyncHandler(
       success: true,
       message: "Sub-subcategories fetched successfully",
       data: subSubCategories,
+    });
+  }
+);
+
+/**
+ * Seller creates a new CATEGORY under an existing header category.
+ * Goes live instantly but is flagged as seller-created and the admin
+ * is notified so they can review, edit or delete it later.
+ */
+export const createSellerCategory = asyncHandler(
+  async (req: Request, res: Response) => {
+    const sellerId = (req as any).user?.userId;
+    const { name, headerCategoryId, image } = req.body;
+
+    if (!name || !name.trim()) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Category name is required" });
+    }
+    if (!headerCategoryId) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Header category is required" });
+    }
+
+    const header = await HeaderCategory.findById(headerCategoryId);
+    if (!header) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Header category not found" });
+    }
+
+    const trimmedName = name.trim();
+
+    // If a category with this name already exists, reuse it instead of
+    // erroring (category name is globally unique in the schema).
+    const existing = await Category.findOne({
+      name: { $regex: `^${trimmedName}$`, $options: "i" },
+    });
+    if (existing) {
+      return res.status(200).json({
+        success: true,
+        message: "Category already exists",
+        data: existing,
+        alreadyExisted: true,
+      });
+    }
+
+    const category = await Category.create({
+      name: trimmedName,
+      image: image || undefined,
+      headerCategoryId,
+      parentId: null,
+      status: "Active",
+      createdByType: "Seller",
+      createdBySeller: sellerId,
+    });
+
+    // Notify admins (non-blocking)
+    try {
+      const seller = await Seller.findById(sellerId).select("storeName");
+      await sendBroadcastNotification(
+        "Admin",
+        "New Category Added by Seller",
+        `Seller "${seller?.storeName || "Unknown"}" created a new category "${trimmedName}" under "${header.name}".`,
+        { type: "System", link: "/admin/category", priority: "Medium" }
+      );
+    } catch (err) {
+      console.error("Error notifying admin of seller category:", err);
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: "Category created successfully",
+      data: category,
+    });
+  }
+);
+
+/**
+ * Seller creates a new SUB-CATEGORY under an existing category.
+ * Stored using the Category model (parentId = category id) to match
+ * how the sub-category dropdown reads its options.
+ */
+export const createSellerSubcategory = asyncHandler(
+  async (req: Request, res: Response) => {
+    const sellerId = (req as any).user?.userId;
+    const { name, categoryId, image } = req.body;
+
+    if (!name || !name.trim()) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Sub-category name is required" });
+    }
+    if (!categoryId) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Parent category is required" });
+    }
+
+    const parent = await Category.findById(categoryId);
+    if (!parent) {
+      return res
+        .status(404)
+        .json({ success: false, message: "Parent category not found" });
+    }
+
+    const trimmedName = name.trim();
+
+    // Reuse an existing sub-category with the same name under this parent.
+    const existing = await Category.findOne({
+      parentId: parent._id,
+      name: { $regex: `^${trimmedName}$`, $options: "i" },
+    });
+    if (existing) {
+      return res.status(200).json({
+        success: true,
+        message: "Sub-category already exists",
+        data: existing,
+        alreadyExisted: true,
+      });
+    }
+
+    const subcategory = await Category.create({
+      name: trimmedName,
+      image: image || undefined,
+      parentId: parent._id,
+      headerCategoryId: parent.headerCategoryId || undefined,
+      status: "Active",
+      createdByType: "Seller",
+      createdBySeller: sellerId,
+    });
+
+    try {
+      const seller = await Seller.findById(sellerId).select("storeName");
+      await sendBroadcastNotification(
+        "Admin",
+        "New Sub-Category Added by Seller",
+        `Seller "${seller?.storeName || "Unknown"}" created a new sub-category "${trimmedName}" under "${parent.name}".`,
+        { type: "System", link: "/admin/subcategory", priority: "Medium" }
+      );
+    } catch (err) {
+      console.error("Error notifying admin of seller sub-category:", err);
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: "Sub-category created successfully",
+      data: subcategory,
     });
   }
 );

@@ -50,6 +50,8 @@ interface ProductWizardProps {
   addVariation: () => void;
   removeVariation: (index: number) => void;
   handleRemoveMainImage: () => void;
+  onCreateCategory?: (name: string) => Promise<string | null>;
+  onCreateSubcategory?: (name: string) => Promise<string | null>;
   isEdit?: boolean;
 }
 
@@ -77,11 +79,21 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
   addVariation,
   removeVariation,
   handleRemoveMainImage,
+  onCreateCategory,
+  onCreateSubcategory,
   isEdit
 }) => {
   const [currentStep, setCurrentStep] = useState(1);
   const [mode, setMode] = useState<"wizard" | "single">("wizard");
   const totalSteps = 5;
+
+  // Inline "create new category / sub-category" state
+  const [showNewCategory, setShowNewCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [creatingCategory, setCreatingCategory] = useState(false);
+  const [showNewSubcategory, setShowNewSubcategory] = useState(false);
+  const [newSubcategoryName, setNewSubcategoryName] = useState("");
+  const [creatingSubcategory, setCreatingSubcategory] = useState(false);
 
   const sanitizeNumberValue = (value: string): string => {
     if (/^0+$/.test(value)) {
@@ -102,6 +114,30 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
 
   const { showToast } = useToast();
   const navigate = useNavigate();
+
+  const submitNewCategory = async () => {
+    if (!onCreateCategory) return;
+    if (!newCategoryName.trim()) { showToast("Please enter a category name", "error"); return; }
+    setCreatingCategory(true);
+    const error = await onCreateCategory(newCategoryName);
+    setCreatingCategory(false);
+    if (error) { showToast(error, "error"); return; }
+    showToast("Category created and selected", "success");
+    setNewCategoryName("");
+    setShowNewCategory(false);
+  };
+
+  const submitNewSubcategory = async () => {
+    if (!onCreateSubcategory) return;
+    if (!newSubcategoryName.trim()) { showToast("Please enter a sub-category name", "error"); return; }
+    setCreatingSubcategory(true);
+    const error = await onCreateSubcategory(newSubcategoryName);
+    setCreatingSubcategory(false);
+    if (error) { showToast(error, "error"); return; }
+    showToast("Sub-category created and selected", "success");
+    setNewSubcategoryName("");
+    setShowNewSubcategory(false);
+  };
 
   const nextStep = () => {
     if (currentStep === 1) {
@@ -225,6 +261,43 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
                       <option key={cat._id} value={cat._id}>{cat.name}</option>
                     ))}
                 </select>
+                {onCreateCategory && formData.headerCategory && !showNewCategory && (
+                  <button
+                    type="button"
+                    onClick={() => setShowNewCategory(true)}
+                    className="mt-2 text-sm font-medium text-teal-600 hover:text-teal-700"
+                  >
+                    + Can't find it? Create a new category
+                  </button>
+                )}
+                {onCreateCategory && showNewCategory && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitNewCategory(); } }}
+                      placeholder="New category name"
+                      autoFocus
+                      className="flex-1 px-3 py-2 border border-neutral-200 rounded-lg focus:ring-2 focus:ring-teal-500 outline-none text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={submitNewCategory}
+                      disabled={creatingCategory}
+                      className="px-3 py-2 bg-teal-600 text-white rounded-lg text-sm font-medium hover:bg-teal-700 disabled:opacity-60"
+                    >
+                      {creatingCategory ? "Adding..." : "Add"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setShowNewCategory(false); setNewCategoryName(""); }}
+                      className="px-3 py-2 text-neutral-500 hover:text-neutral-700 text-sm"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -241,6 +314,43 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
                     <option key={sub._id} value={sub._id}>{sub.subcategoryName || sub.name}</option>
                   ))}
                 </select>
+                {onCreateSubcategory && formData.category && !showNewSubcategory && (
+                  <button
+                    type="button"
+                    onClick={() => setShowNewSubcategory(true)}
+                    className="mt-2 text-sm font-medium text-teal-600 hover:text-teal-700"
+                  >
+                    + Can't find it? Create a new sub-category
+                  </button>
+                )}
+                {onCreateSubcategory && showNewSubcategory && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={newSubcategoryName}
+                      onChange={(e) => setNewSubcategoryName(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitNewSubcategory(); } }}
+                      placeholder="New sub-category name"
+                      autoFocus
+                      className="flex-1 px-3 py-2 border border-neutral-200 rounded-lg focus:ring-2 focus:ring-teal-500 outline-none text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={submitNewSubcategory}
+                      disabled={creatingSubcategory}
+                      className="px-3 py-2 bg-teal-600 text-white rounded-lg text-sm font-medium hover:bg-teal-700 disabled:opacity-60"
+                    >
+                      {creatingSubcategory ? "Adding..." : "Add"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setShowNewSubcategory(false); setNewSubcategoryName(""); }}
+                      className="px-3 py-2 text-neutral-500 hover:text-neutral-700 text-sm"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div>

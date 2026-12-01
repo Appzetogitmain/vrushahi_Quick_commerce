@@ -160,3 +160,41 @@ export const getAllCategoriesWithSubcategories = async (): Promise<
   );
   return response.data;
 };
+
+// ── Seller: create category / sub-category under an existing header ──────────
+// Seller-created categories go live instantly; the admin is notified and can
+// edit or remove them later.
+
+export interface CreateCategoryResult {
+  success: boolean;
+  message: string;
+  data: Category | SubCategory;
+  alreadyExisted?: boolean;
+}
+
+export const createSellerCategory = async (payload: {
+  name: string;
+  headerCategoryId: string;
+  image?: string;
+}): Promise<CreateCategoryResult> => {
+  const response = await api.post<CreateCategoryResult>(
+    "/seller/categories",
+    payload
+  );
+  // New category changes the catalog; clear any cached category lists.
+  try { apiCache.clear(); } catch (_) {}
+  return response.data;
+};
+
+export const createSellerSubcategory = async (payload: {
+  name: string;
+  categoryId: string;
+  image?: string;
+}): Promise<CreateCategoryResult> => {
+  const response = await api.post<CreateCategoryResult>(
+    "/seller/subcategories",
+    payload
+  );
+  try { apiCache.clear(); } catch (_) {}
+  return response.data;
+};
