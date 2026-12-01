@@ -5,25 +5,16 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { getTheme } from "../../../utils/themes";
 import { useLocation } from "../../../hooks/useLocation";
 import { appConfig } from "../../../services/configService";
-import { getCategories } from "../../../services/api/customerProductService";
-import { Category } from "../../../types/domain";
 import { getHeaderCategoriesPublic } from "../../../services/api/headerCategoryService";
 import { getIconByName } from "../../../utils/iconLibrary";
-import CartIconButton from "../../../components/CartIconButton";
 import CustomerNotificationBell from "./CustomerNotificationBell";
-import logoImg from "@assets/vrumarket-logo/WhatsApp_Image_2026-07-29_at_16.30.57-removebg-preview.png";
+import logoImg from "@assets/vrumarket-logo/vrumarket-user-logo.png";
 gsap.registerPlugin(ScrollTrigger);
-
-// Helper function to convert RGB string to RGBA
-const rgbToRgba = (rgb: string, alpha: number) => {
-  if (!rgb) return `rgba(255, 255, 255, ${alpha})`;
-  if (rgb.startsWith('rgba')) return rgb;
-  return rgb.replace('rgb', 'rgba').replace(')', `, ${alpha})`);
-};
 
 interface HomeHeroProps {
   activeTab?: string;
   onTabChange?: (tabId: string) => void;
+  outOfRange?: boolean;
 }
 
 interface Tab {
@@ -64,6 +55,7 @@ const ALL_TAB: Tab = {
 export default function HomeHero({
   activeTab = "all",
   onTabChange,
+  outOfRange = false,
 }: HomeHeroProps) {
   const [tabs, setTabs] = useState<Tab[]>([ALL_TAB]);
 
@@ -101,6 +93,16 @@ export default function HomeHero({
   const [scrollProgress, setScrollProgress] = useState(0);
   const [indicatorStyle, setIndicatorStyle] = useState({ left: 0, width: 0 });
 
+  // Pin the search + category bar to the top of the screen while scrolling.
+  // CSS `position: sticky` cannot be used here: an ancestor in the app shell
+  // uses `overflow-x: hidden`, which makes it a scroll container that never
+  // actually scrolls, so sticky never activates. `position: fixed` plus a
+  // spacer of the same height keeps the bar visible without shifting content.
+  const [isPinned, setIsPinned] = useState(false);
+  const [barHeight, setBarHeight] = useState(0);
+  const barTopRef = useRef(0);
+  const isPinnedRef = useRef(false);
+
   // Format location display text - only show if user has provided location
   const locationDisplayText = useMemo(() => {
     if (userLocation?.address) {
@@ -121,33 +123,21 @@ export default function HomeHero({
     return "";
   }, [userLocation]);
 
-  const [categories, setCategories] = useState<Category[]>([]);
-
-  // Fetch categories for search suggestions
-  useEffect(() => {
-    const fetchCategories = async () => {
-      try {
-        const response = await getCategories();
-        if (response.success && response.data) {
-          setCategories(
-            response.data.map((c: any) => ({
-              ...c,
-              id: c._id || c.id,
-            })),
-          );
-        }
-      } catch (error) {
-        console.error("Error fetching categories for suggestions:", error);
-      }
-    };
-    fetchCategories();
-  }, []);
-
-  // Search suggestions based on active tab or fetched categories
+  // Search suggestions based on the active tab
   const searchSuggestions = useMemo(() => {
-    if (activeTab === "all" && categories.length > 0) {
-      // Use real category names for 'all' tab suggestions
-      return categories.slice(0, 8).map((c) => c.name.toLowerCase());
+    if (activeTab === "all") {
+      // Everyday things people actually shop for, rather than the admin's
+      // category names (which can be niche, e.g. "bridal wear").
+      return [
+        "grocery items",
+        "dairy products",
+        "personal care",
+        "fresh vegetables",
+        "fruits",
+        "snacks & beverages",
+        "household essentials",
+        "baby care",
+      ];
     }
 
     switch (activeTab) {
@@ -279,6 +269,42 @@ export default function HomeHero({
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
+  // Pin / unpin the search + category bar as the top section scrolls away
+  useEffect(() => {
+    const measure = () => {
+      const bar = stickyRef.current;
+      if (!bar) return;
+      // Only measure the natural position while the bar is still in flow.
+      if (!isPinnedRef.current) {
+        const rect = bar.getBoundingClientRect();
+        barTopRef.current = rect.top + window.scrollY;
+        if (rect.height > 0) setBarHeight(rect.height);
+      }
+    };
+
+    const onScroll = () => {
+      if (!stickyRef.current) return;
+      const shouldPin = window.scrollY >= barTopRef.current;
+      if (shouldPin !== isPinnedRef.current) {
+        isPinnedRef.current = shouldPin;
+        setIsPinned(shouldPin);
+      }
+    };
+
+    measure();
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", measure);
+    // Re-measure shortly after mount, once fonts/images settle the layout.
+    const t = setTimeout(measure, 400);
+
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", measure);
+      clearTimeout(t);
+    };
+  }, [locationDisplayText, tabs.length, outOfRange]);
+
   // Update sliding indicator position when activeTab changes and scroll to active tab
   useEffect(() => {
     const updateIndicator = (shouldScroll = true) => {
@@ -360,53 +386,73 @@ export default function HomeHero({
   const heroGradient = `linear-gradient(to bottom right, ${theme.primary[0]}, ${theme.primary[1]}, ${theme.primary[2]})`;
 
   const isHome = activeTab === "all";
+  const deliveryTime = appConfig?.estimatedDeliveryTime || "24 minutes";
 
   return (
-    <div
-      ref={heroRef}
-      style={{
-        background: isHome ? "#cdbae0" : heroGradient,
-        paddingBottom: 0,
-        marginBottom: 0,
-      }}>
-      {/* Top section - Delivery Info */}
-      <div className="pt-8 md:pt-0">
+    <div ref={heroRef} className="contents">
+      {/* Top section - Delivery Info (scrolls away on scroll) */}
+      <div
+        className="pt-8 md:pt-0"
+        style={{ background: isHome ? "#cdbae0" : heroGradient }}>
         <div
           ref={topSectionRef}
-          className="px-4 md:px-6 lg:px-8 pt-2 md:pt-2 pb-0">
-          <div className="flex items-center justify-between mb-1 gap-2">
-            {/* Left: Location and Delivery Time - Clickable */}
-            <div 
-              onClick={() => window.dispatchEvent(new CustomEvent('openLocationPicker'))}
-              className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer group"
-            >
-              
-              <div className="flex flex-row items-center min-w-0 gap-4">
-                <div className={`flex items-center group-hover:opacity-70 transition-opacity`}>
-                  <img src={logoImg} alt="Vrushahi" className="h-14 md:h-20 w-auto object-contain flex-shrink-0" />
+          className="px-4 md:px-6 lg:px-8 pt-2 md:pt-2 pb-1">
+          <div className="flex items-center justify-between gap-2">
+            {/* Left: Logo (not clickable) + Delivery Time + clickable Address */}
+            <div className="flex items-center gap-2 flex-1 min-w-0">
+              <div className="flex flex-row items-center min-w-0 gap-3">
+                {/* Logo - purely decorative, not clickable, no hover effect */}
+                <div className="flex items-center select-none">
+                  <img src={logoImg} alt="Vrushahi" draggable={false} className="h-14 md:h-20 w-auto object-contain flex-shrink-0 pointer-events-none" />
                 </div>
-                {locationDisplayText && (
-                  <div className={`flex items-center gap-1 text-xs group-hover:opacity-70 transition-colors ${isHome ? 'text-black/80 font-medium' : 'opacity-90'}`}>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="flex-shrink-0">
-                      <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" 
-                        fill={isHome ? "rgba(0,0,0,0.6)" : "currentColor"} 
-                      />
-                    </svg>
-                    <span className="truncate pr-2 max-w-[150px]">
-                      {locationDisplayText}
-                    </span>
-                  </div>
-                )}
+                <div className="flex flex-col min-w-0">
+                  {/* Delivery timing — or an out-of-range notice when no store serves this location */}
+                  {outOfRange ? (
+                    <div className={`flex items-center gap-1 ${isHome ? 'text-red-600' : 'text-white'}`}>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="flex-shrink-0">
+                        <path d="M12 2L1 21h22L12 2zm0 14a1 1 0 110 2 1 1 0 010-2zm-1-6h2v5h-2v-5z" fill={isHome ? '#dc2626' : 'currentColor'} />
+                      </svg>
+                      <span className="text-[12px] md:text-sm font-extrabold leading-tight whitespace-nowrap">
+                        Not available in your location
+                      </span>
+                    </div>
+                  ) : (
+                    <div className={`flex items-center gap-1 ${isHome ? 'text-black' : 'text-white'}`}>
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="flex-shrink-0">
+                        <path d="M13 2L4.5 13.5H11L10 22L19.5 10H13L13 2Z" fill={isHome ? '#000000' : 'currentColor'} />
+                      </svg>
+                      <span className="text-[13px] md:text-sm font-extrabold leading-tight whitespace-nowrap">
+                        Delivery in {deliveryTime}
+                      </span>
+                    </div>
+                  )}
+                  {/* Address - the only clickable part */}
+                  {locationDisplayText && (
+                    <button
+                      type="button"
+                      onClick={() => window.dispatchEvent(new CustomEvent('openLocationPicker'))}
+                      className={`flex items-center gap-0.5 mt-0.5 cursor-pointer hover:opacity-70 transition-opacity text-left ${isHome ? 'text-black/70' : 'text-white/90'}`}
+                    >
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="flex-shrink-0">
+                        <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"
+                          fill={isHome ? "rgba(0,0,0,0.55)" : "currentColor"}
+                        />
+                      </svg>
+                      <span className="text-[11px] md:text-xs font-semibold truncate max-w-[150px] md:max-w-[220px]">
+                        {locationDisplayText}
+                      </span>
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="flex-shrink-0 opacity-70">
+                        <path d="M6 9l6 6 6-6" stroke={isHome ? '#000000' : 'currentColor'} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
-            {/* Right: Notification Bell + Cart Icon */}
+            {/* Right: Notification Bell */}
             <div className="flex items-center gap-2 flex-shrink-0">
               <CustomerNotificationBell
-                className={isHome ? 'bg-black/5 hover:bg-black/10' : 'bg-white/20 hover:bg-white/30'}
-                iconColor={isHome ? "#000000" : "currentColor"}
-              />
-              <CartIconButton 
                 className={isHome ? 'bg-black/5 hover:bg-black/10' : 'bg-white/20 hover:bg-white/30'}
                 iconColor={isHome ? "#000000" : "currentColor"}
               />
@@ -416,23 +462,21 @@ export default function HomeHero({
       </div>
 
       {/* Sticky section: Search Bar and Category Tabs - Always sticky */}
+      {/* Spacer keeps the page from jumping when the bar becomes fixed */}
+      {isPinned && <div aria-hidden style={{ height: barHeight }} />}
       <div
         ref={stickyRef}
-        className="sticky top-0 z-50"
+        className={isPinned ? "fixed top-0 left-0 right-0 z-50" : "relative z-50"}
         style={{
+          // Keep the header colour consistent while scrolling. Only add a
+          // subtle shadow once pinned, so it separates from the content.
+          background: isHome ? "#cdbae0" : heroGradient,
           ...(scrollProgress >= 0.1 && {
-            background: isHome 
-              ? `rgba(255, 255, 255, 1)`
-              : `linear-gradient(to bottom right,
-                  ${rgbToRgba(theme.primary[0], 1 - scrollProgress)},
-                  ${rgbToRgba(theme.primary[1], 1 - scrollProgress)},
-                  ${rgbToRgba(theme.primary[2], 1 - scrollProgress)}),
-                  rgba(255, 255, 255, ${scrollProgress})`,
             boxShadow: `0 4px 6px -1px rgba(0, 0, 0, ${scrollProgress * 0.1})`,
-            transition: "background 0.1s ease-out, box-shadow 0.1s ease-out",
+            transition: "box-shadow 0.1s ease-out",
           }),
         }}>
-        <div className="px-4 md:px-6 lg:px-8 pt-1 md:pt-0 pb-1 md:pb-1">
+        <div className="px-4 md:px-6 lg:px-8 pt-3 md:pt-2 pb-1 md:pb-1">
           {/* Search Bar */}
           <div
             onClick={() => navigate("/search")}
@@ -453,13 +497,13 @@ export default function HomeHero({
                 cx="11"
                 cy="11"
                 r="8"
-                stroke={(!isHome && scrollProgress > 0.5) || (isHome && scrollProgress > 0.5) ? "#9ca3af" : "#6b7280"}
+                stroke="#6b7280"
                 strokeWidth="2"
                 strokeLinecap="round"
               />
               <path
                 d="m21 21-4.35-4.35"
-                stroke={(!isHome && scrollProgress > 0.5) || (isHome && scrollProgress > 0.5) ? "#9ca3af" : "#6b7280"}
+                stroke="#6b7280"
                 strokeWidth="2"
                 strokeLinecap="round"
               />
@@ -498,7 +542,7 @@ export default function HomeHero({
           style={{ paddingBottom: 0 }}>
           <div
             ref={tabsContainerRef}
-            className="relative flex gap-1 md:gap-3 overflow-x-auto scrollbar-hide -mx-4 md:mx-0 px-4 md:px-6 lg:px-8 md:justify-center scroll-smooth py-1"
+            className="relative flex gap-3 md:gap-5 overflow-x-auto scrollbar-hide -mx-4 md:mx-0 px-4 md:px-6 lg:px-8 md:justify-center scroll-smooth py-1.5"
             data-padding-bottom="md:8px">
             {/* Sliding Indicator */}
             {indicatorStyle.width > 0 && (
@@ -515,11 +559,7 @@ export default function HomeHero({
 
             {tabs.map((tab) => {
               const isActive = activeTab === tab.id;
-              const tabColor = isActive
-                ? "text-neutral-900"
-                : scrollProgress > 0.5
-                  ? "text-neutral-600"
-                  : "text-neutral-800";
+              const tabColor = isActive ? "text-neutral-900" : "text-neutral-800";
 
               return (
                 <button
@@ -532,19 +572,25 @@ export default function HomeHero({
                     }
                   }}
                   onClick={() => handleTabClick(tab.id)}
-                  className={`flex-shrink-0 flex flex-col md:flex-row items-center justify-center min-w-[60px] md:min-w-fit px-2 md:px-4 py-1 md:py-1.5 relative ${tabColor} z-10 select-none active:scale-95 transition-transform`}
+                  className={`flex-shrink-0 flex flex-col md:flex-row items-center justify-center min-w-[58px] md:min-w-fit px-1 md:px-4 py-1 md:py-1.5 relative ${tabColor} z-10 select-none active:scale-95 transition-transform`}
                   style={{
                     transition: "color 0.3s ease-out, transform 0.1s ease-in-out",
                   }}
                   type="button">
                   <div
-                    className={`mb-0.5 md:hidden w-5 h-5 flex items-center justify-center ${tabColor}`}
+                    className={`mb-1 md:hidden w-10 h-10 rounded-2xl flex items-center justify-center ${tabColor} ${
+                      isActive
+                        ? (isHome ? "bg-black/10" : "bg-white/25")
+                        : (isHome ? "bg-black/[0.04]" : "bg-white/10")
+                    }`}
                     style={{
                       transition:
-                        "color 0.3s ease-out, transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
-                      transform: isActive ? "scale(1.1)" : "scale(1)",
+                        "color 0.3s ease-out, background 0.3s ease-out, transform 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
+                      transform: isActive ? "scale(1.06)" : "scale(1)",
                     }}>
-                    {tab.icon}
+                    <div className="w-[22px] h-[22px] flex items-center justify-center">
+                      {tab.icon}
+                    </div>
                   </div>
                   <span
                     className={`text-[10px] md:text-xs md:whitespace-nowrap ${isActive ? "font-semibold" : "font-medium"}`}

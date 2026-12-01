@@ -177,10 +177,18 @@ export default function Home() {
     );
   }
 
+  // Out of range: user has set a location but no store serves it.
+  const outOfRange =
+    !!location?.latitude &&
+    !loading &&
+    !error &&
+    Array.isArray(homeData?.nearbyStores) &&
+    homeData.nearbyStores.length === 0;
+
   return (
     <div className="bg-white min-h-screen pb-20 md:pb-12" ref={contentRef}>
       {/* Hero Header with Gradient and Tabs */}
-      <HomeHero activeTab={activeTab} onTabChange={setActiveTab} />
+      <HomeHero activeTab={activeTab} onTabChange={setActiveTab} outOfRange={outOfRange} />
 
       <div className="max-w-[1440px] mx-auto">
         {/* Dynamic Banners Carousel */}
