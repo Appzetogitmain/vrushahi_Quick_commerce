@@ -463,7 +463,12 @@ export default function HomeHero({
 
       {/* Sticky section: Search Bar and Category Tabs - Always sticky */}
       {/* Spacer keeps the page from jumping when the bar becomes fixed */}
-      {isPinned && <div aria-hidden style={{ height: barHeight }} />}
+      {isPinned && (
+        <div
+          aria-hidden
+          style={{ height: `calc(${barHeight}px + 14px + env(safe-area-inset-top, 0px))` }}
+        />
+      )}
       <div
         ref={stickyRef}
         className={isPinned ? "fixed top-0 left-0 right-0 z-50" : "relative z-50"}
@@ -471,6 +476,11 @@ export default function HomeHero({
           // Keep the header colour consistent while scrolling. Only add a
           // subtle shadow once pinned, so it separates from the content.
           background: isHome ? "#cdbae0" : heroGradient,
+          // Breathing room at the very top once the bar is pinned, so the
+          // search field does not sit flush against the status bar / screen edge.
+          ...(isPinned && {
+            paddingTop: "calc(14px + env(safe-area-inset-top, 0px))",
+          }),
           ...(scrollProgress >= 0.1 && {
             boxShadow: `0 4px 6px -1px rgba(0, 0, 0, ${scrollProgress * 0.1})`,
             transition: "box-shadow 0.1s ease-out",
