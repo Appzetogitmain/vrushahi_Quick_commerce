@@ -500,7 +500,7 @@ export default function HomeHero({
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="flex-shrink-0">
                     <path d="M12 2L1 21h22L12 2zm0 14a1 1 0 110 2 1 1 0 010-2zm-1-6h2v5h-2v-5z" fill={isHome ? '#dc2626' : 'currentColor'} />
                   </svg>
-                  <span className="text-sm font-extrabold leading-tight whitespace-nowrap">
+                  <span className="text-base lg:text-[17px] font-extrabold leading-tight whitespace-nowrap">
                     Not available in your location
                   </span>
                 </div>
@@ -509,7 +509,7 @@ export default function HomeHero({
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="flex-shrink-0">
                     <path d="M13 2L4.5 13.5H11L10 22L19.5 10H13L13 2Z" fill={isHome ? '#000000' : 'currentColor'} />
                   </svg>
-                  <span className="text-sm font-extrabold leading-tight whitespace-nowrap">
+                  <span className="text-base lg:text-[17px] font-extrabold leading-tight whitespace-nowrap">
                     Delivery in {deliveryTime}
                   </span>
                 </div>
@@ -525,7 +525,7 @@ export default function HomeHero({
                       fill={isHome ? "rgba(0,0,0,0.55)" : "currentColor"}
                     />
                   </svg>
-                  <span className="text-xs font-semibold truncate max-w-[200px]">
+                  <span className="text-sm font-semibold truncate max-w-[220px]">
                     {locationDisplayText}
                   </span>
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="flex-shrink-0 opacity-70">
@@ -567,7 +567,7 @@ export default function HomeHero({
                 strokeLinecap="round"
               />
             </svg>
-            <div className={`flex-1 relative overflow-hidden ${isHome ? 'h-6 md:h-6' : 'h-4 md:h-4'}`}>
+            <div className={`flex-1 relative overflow-hidden ${isHome ? 'h-6 md:h-7' : 'h-4 md:h-7'}`}>
               {searchSuggestions.map((suggestion, index) => {
                 const isActive = index === currentSearchIndex;
                 const prevIndex =
@@ -585,7 +585,7 @@ export default function HomeHero({
                           ? "-translate-y-full opacity-0"
                           : "translate-y-full opacity-0"
                     }`}>
-                    <span className={`truncate ${isHome ? 'text-[15px] md:text-base leading-6 text-gray-500 font-normal' : 'text-xs md:text-xs text-gray-500'}`}>
+                    <span className={`truncate ${isHome ? 'text-[15px] md:text-[17px] md:leading-7 leading-6 text-gray-500 font-normal' : 'text-xs md:text-base text-gray-500'}`}>
                       {isHome ? `Search for ${suggestion}...` : `Search '${suggestion}'`}
                     </span>
                   </div>
@@ -601,7 +601,7 @@ export default function HomeHero({
                 className={isHome ? 'bg-black/5 hover:bg-black/10' : 'bg-white/20 hover:bg-white/30'}
                 iconColor={isHome ? "#000000" : "currentColor"}
               />
-              <span className="text-[11px] font-semibold leading-none">Alerts</span>
+              <span className="text-[12px] font-bold leading-none">Alerts</span>
             </div>
 
             <button
@@ -616,7 +616,7 @@ export default function HomeHero({
                   <path d="M5.5 19.2a7.2 7.2 0 0 1 13 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
                 </svg>
               </span>
-              <span className="text-[11px] font-semibold leading-none">Account</span>
+              <span className="text-[12px] font-bold leading-none">Account</span>
             </button>
           </div>
           </div>
@@ -679,7 +679,7 @@ export default function HomeHero({
                     </div>
                   </div>
                   <span
-                    className={`text-[10px] md:text-xs md:whitespace-nowrap ${isActive ? "font-semibold" : "font-medium"}`}
+                    className={`text-[10px] md:text-[15px] md:whitespace-nowrap ${isActive ? "font-semibold" : "font-medium"}`}
                     style={{
                       transition: "font-weight 0.3s ease-out",
                     }}>
