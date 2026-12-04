@@ -392,7 +392,7 @@ export default function HomeHero({
     <div ref={heroRef} className="contents">
       {/* Top section - Delivery Info (scrolls away on scroll) */}
       <div
-        className="pt-8 md:pt-0"
+        className="pt-8 md:hidden"
         style={{ background: isHome ? "#cdbae0" : heroGradient }}>
         <div
           ref={topSectionRef}
@@ -486,14 +486,63 @@ export default function HomeHero({
             transition: "box-shadow 0.1s ease-out",
           }),
         }}>
-        <div className="px-4 md:px-6 lg:px-8 pt-3 md:pt-2 pb-1 md:pb-1">
+        <div className="px-4 md:px-6 lg:px-8 pt-3 md:pt-3 pb-1 md:pb-4">
+          {/* Desktop: logo + delivery info + search + bell all on one line */}
+          <div className="md:flex md:items-center md:gap-6 md:max-w-7xl md:mx-auto">
+          {/* Logo + delivery info (desktop only - mobile shows it in the section above) */}
+          <div className="hidden md:flex md:items-center md:gap-3 md:flex-shrink-0 md:min-w-0">
+            <div className="flex items-center select-none">
+              <img src={logoImg} alt="Vrushahi" draggable={false} className="h-12 lg:h-14 w-auto object-contain flex-shrink-0 pointer-events-none" />
+            </div>
+            <div className="flex flex-col min-w-0">
+              {outOfRange ? (
+                <div className={`flex items-center gap-1 ${isHome ? 'text-red-600' : 'text-white'}`}>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="flex-shrink-0">
+                    <path d="M12 2L1 21h22L12 2zm0 14a1 1 0 110 2 1 1 0 010-2zm-1-6h2v5h-2v-5z" fill={isHome ? '#dc2626' : 'currentColor'} />
+                  </svg>
+                  <span className="text-sm font-extrabold leading-tight whitespace-nowrap">
+                    Not available in your location
+                  </span>
+                </div>
+              ) : (
+                <div className={`flex items-center gap-1 ${isHome ? 'text-black' : 'text-white'}`}>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="flex-shrink-0">
+                    <path d="M13 2L4.5 13.5H11L10 22L19.5 10H13L13 2Z" fill={isHome ? '#000000' : 'currentColor'} />
+                  </svg>
+                  <span className="text-sm font-extrabold leading-tight whitespace-nowrap">
+                    Delivery in {deliveryTime}
+                  </span>
+                </div>
+              )}
+              {locationDisplayText && (
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent('openLocationPicker'))}
+                  className={`flex items-center gap-0.5 mt-0.5 cursor-pointer hover:opacity-70 transition-opacity text-left ${isHome ? 'text-black/70' : 'text-white/90'}`}
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="flex-shrink-0">
+                    <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"
+                      fill={isHome ? "rgba(0,0,0,0.55)" : "currentColor"}
+                    />
+                  </svg>
+                  <span className="text-xs font-semibold truncate max-w-[200px]">
+                    {locationDisplayText}
+                  </span>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className="flex-shrink-0 opacity-70">
+                    <path d="M6 9l6 6 6-6" stroke={isHome ? '#000000' : 'currentColor'} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* Search Bar */}
           <div
             onClick={() => navigate("/search")}
-            className={`w-full md:w-auto md:max-w-2xl lg:max-w-3xl md:mx-auto flex items-center gap-3 cursor-pointer transition-all duration-300 mb-1 md:mb-1 ${
+            className={`w-full md:flex-1 md:min-w-0 flex items-center gap-3 cursor-pointer transition-all duration-300 mb-1 md:mb-0 ${
               isHome 
-                ? "bg-white rounded-xl shadow-lg px-4 py-2.5 md:px-5 md:py-2.5 hover:shadow-xl hover:scale-[1.01]" 
-                : "bg-white rounded-xl shadow-lg px-3 py-2 md:px-4 md:py-2 hover:shadow-xl"
+                ? "bg-white rounded-xl shadow-lg px-4 py-2.5 md:px-5 md:py-3 hover:shadow-xl hover:scale-[1.01] md:hover:scale-100" 
+                : "bg-white rounded-xl shadow-lg px-3 py-2 md:px-5 md:py-3 hover:shadow-xl"
             }`}
           >
             <svg
@@ -544,6 +593,33 @@ export default function HomeHero({
               })}
             </div>
           </div>
+
+          {/* Actions: notifications, account, cart (desktop only) */}
+          <div className={`hidden md:flex md:items-center md:gap-5 lg:gap-7 md:flex-shrink-0 ${isHome ? 'text-black' : 'text-white'}`}>
+            <div className="flex flex-col items-center gap-0.5">
+              <CustomerNotificationBell
+                className={isHome ? 'bg-black/5 hover:bg-black/10' : 'bg-white/20 hover:bg-white/30'}
+                iconColor={isHome ? "#000000" : "currentColor"}
+              />
+              <span className="text-[11px] font-semibold leading-none">Alerts</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => navigate('/account')}
+              className="flex flex-col items-center gap-0.5 hover:opacity-70 transition-opacity"
+              title="Account">
+              <span className={`p-2 rounded-full transition-all active:scale-90 ${isHome ? 'bg-black/5 hover:bg-black/10' : 'bg-white/20 hover:bg-white/30'}`}>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <circle cx="12" cy="12" r="9.25" stroke="currentColor" strokeWidth="1.5" />
+                  <circle cx="12" cy="10" r="3.25" stroke="currentColor" strokeWidth="1.5" />
+                  <path d="M5.5 19.2a7.2 7.2 0 0 1 13 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                </svg>
+              </span>
+              <span className="text-[11px] font-semibold leading-none">Account</span>
+            </button>
+          </div>
+          </div>
         </div>
 
         {/* Category Tabs */}
@@ -552,7 +628,7 @@ export default function HomeHero({
           style={{ paddingBottom: 0 }}>
           <div
             ref={tabsContainerRef}
-            className="relative flex gap-3 md:gap-5 overflow-x-auto scrollbar-hide -mx-4 md:mx-0 px-4 md:px-6 lg:px-8 md:justify-center scroll-smooth py-1.5"
+            className="relative flex gap-3 md:gap-6 overflow-x-auto scrollbar-hide -mx-4 md:mx-0 px-4 md:px-6 lg:px-8 md:max-w-7xl md:mx-auto scroll-smooth py-1.5"
             data-padding-bottom="md:8px">
             {/* Sliding Indicator */}
             {indicatorStyle.width > 0 && (
@@ -588,7 +664,7 @@ export default function HomeHero({
                   }}
                   type="button">
                   <div
-                    className={`mb-1 md:hidden w-10 h-10 rounded-2xl flex items-center justify-center ${tabColor} ${
+                    className={`mb-1 md:mb-0 md:mr-2 w-10 h-10 md:w-auto md:h-auto md:bg-transparent md:rounded-none rounded-2xl flex items-center justify-center ${tabColor} ${
                       isActive
                         ? (isHome ? "bg-black/10" : "bg-white/25")
                         : (isHome ? "bg-black/[0.04]" : "bg-white/10")
