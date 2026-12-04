@@ -4,6 +4,7 @@ import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { getTheme } from "../../../utils/themes";
 import { useLocation } from "../../../hooks/useLocation";
+import { useAuth } from "../../../context/AuthContext";
 import { appConfig } from "../../../services/configService";
 import { getHeaderCategoriesPublic } from "../../../services/api/headerCategoryService";
 import { getIconByName } from "../../../utils/iconLibrary";
@@ -83,6 +84,8 @@ export default function HomeHero({
   }, []);
   const navigate = useNavigate();
   const { location: userLocation } = useLocation();
+  const { isAuthenticated, user } = useAuth();
+  const showNotificationBell = isAuthenticated && user?.userType === "Customer";
   const heroRef = useRef<HTMLDivElement>(null);
   const topSectionRef = useRef<HTMLDivElement>(null);
   const stickyRef = useRef<HTMLDivElement>(null);
@@ -452,10 +455,12 @@ export default function HomeHero({
 
             {/* Right: Notification Bell */}
             <div className="flex items-center gap-2 flex-shrink-0">
-              <CustomerNotificationBell
-                className={isHome ? 'bg-black/5 hover:bg-black/10' : 'bg-white/20 hover:bg-white/30'}
-                iconColor={isHome ? "#000000" : "currentColor"}
-              />
+{showNotificationBell && (
+                <CustomerNotificationBell
+                  className={isHome ? 'bg-black/5 hover:bg-black/10' : 'bg-white/20 hover:bg-white/30'}
+                  iconColor={isHome ? "#000000" : "currentColor"}
+                />
+              )}
             </div>
           </div>
         </div>
@@ -596,13 +601,15 @@ export default function HomeHero({
 
           {/* Actions: notifications, account, cart (desktop only) */}
           <div className={`hidden md:flex md:items-center md:gap-5 lg:gap-7 md:flex-shrink-0 ${isHome ? 'text-black' : 'text-white'}`}>
-            <div className="flex flex-col items-center gap-0.5">
-              <CustomerNotificationBell
-                className={isHome ? 'bg-black/5 hover:bg-black/10' : 'bg-white/20 hover:bg-white/30'}
-                iconColor={isHome ? "#000000" : "currentColor"}
-              />
-              <span className="text-[12px] font-bold leading-none">Alerts</span>
-            </div>
+            {showNotificationBell && (
+              <div className="flex flex-col items-center gap-0.5">
+                <CustomerNotificationBell
+                  className={isHome ? 'bg-black/5 hover:bg-black/10' : 'bg-white/20 hover:bg-white/30'}
+                  iconColor={isHome ? "#000000" : "currentColor"}
+                />
+                <span className="text-[12px] font-bold leading-none">Alerts</span>
+              </div>
+            )}
 
             <button
               type="button"
@@ -616,7 +623,7 @@ export default function HomeHero({
                   <path d="M5.5 19.2a7.2 7.2 0 0 1 13 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
                 </svg>
               </span>
-              <span className="text-[12px] font-bold leading-none">Account</span>
+              <span className="text-[12px] font-bold leading-none">{isAuthenticated ? "Account" : "Login"}</span>
             </button>
           </div>
           </div>
