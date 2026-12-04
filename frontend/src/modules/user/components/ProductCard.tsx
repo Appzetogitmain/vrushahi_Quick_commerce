@@ -311,15 +311,15 @@ function ProductCardInner({
     >
       <div
         onClick={handleCardClick}
-        className="relative cursor-pointer aspect-[1/0.75] flex-shrink-0 w-full bg-gray-50 flex items-center justify-center"
+        className="relative cursor-pointer aspect-[1/0.85] flex-shrink-0 w-full bg-neutral-50/70 border-b border-gray-100/80"
       >
-        <div className="w-full h-full overflow-hidden">
+        <div className="absolute inset-0 overflow-hidden p-2 sm:p-2.5 flex items-center justify-center">
           {product.imageUrl || product.mainImage || (product.variations && product.variations.find((v: any) => !!v.image)?.image) ? (
             <img
               ref={imageRef}
               src={getImageUrl(product.imageUrl || product.mainImage || product.variations?.find((v: any) => !!v.image)?.image)}
               alt={product.name || product.productName || 'Product'}
-              className="block w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
+              className="w-full h-full object-contain transition-transform duration-500 group-hover:scale-105"
               referrerPolicy="no-referrer"
             />
           ) : (
@@ -421,9 +421,9 @@ function ProductCardInner({
         </div>
       </div>
 
-      <div className="px-2 pb-1.5 pt-2.5 flex-1 flex flex-col relative" onClick={handleCardClick}>
+      <div className="px-2.5 pb-2 pt-5 flex-1 flex flex-col relative" onClick={handleCardClick}>
         {/* Product Name */}
-        <h3 className="text-[11px] md:text-[12px] font-bold text-gray-800 leading-[1.3] line-clamp-2 mb-1 group-hover:text-[#ff3269] transition-colors pr-4 h-[28px] md:h-[32px]">
+        <h3 className="text-[11px] md:text-[12px] font-bold text-gray-800 leading-[1.3] line-clamp-2 mb-1 group-hover:text-[#ff3269] transition-colors h-[29px] md:h-[32px]">
           {product.name || product.productName || ''}
         </h3>
 
@@ -437,7 +437,7 @@ function ProductCardInner({
         </p>
 
         {/* Pricing */}
-        <div className="flex items-center gap-1 mb-0.5 flex-wrap">
+        <div className="flex items-center gap-1 mb-0.5 flex-wrap min-h-[18px]">
           <span className="text-[11px] md:text-[12px] font-black text-gray-900">
             ₹{displayPrice.toLocaleString('en-IN')}
           </span>

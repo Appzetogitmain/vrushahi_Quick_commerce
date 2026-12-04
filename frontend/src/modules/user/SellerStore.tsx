@@ -162,77 +162,96 @@ export default function SellerStore() {
                 </div>
             </nav>
 
-            {/* Store header: banner + logo on the left, details on the right (desktop) */}
-            <div className="max-w-7xl mx-auto md:px-8 md:mt-6 md:grid md:grid-cols-2 lg:grid-cols-[1.1fr_1fr] md:gap-6 md:items-stretch md:mb-8">
+            {/* Store header: fixed-size banner + logo on the left, matching-height details on the right (desktop) */}
+            <div className="max-w-7xl mx-auto md:px-8 md:mt-6 md:grid md:grid-cols-2 lg:grid-cols-[1.15fr_1fr] md:gap-6 md:items-stretch md:mb-8">
 
-            {/* Left: Store Banner & Logo */}
-            <div className="relative md:h-full">
-                <div className="w-full aspect-[3.5/1] md:aspect-auto md:h-full md:min-h-[260px] lg:min-h-[300px] bg-gray-200 overflow-hidden md:rounded-3xl shadow-lg">
-                    <img
-                        src={seller?.storeBanner || seller?.banner || '/assets/default-store-banner.png'}
-                        alt="Store Banner"
-                        className="w-full h-full object-cover transition-transform duration-1000 group-hover:scale-105"
-                    />
-                </div>
-                
-                {/* Overlapping Logo - Nudged slightly down */}
-                <div className="absolute -bottom-6 md:-bottom-7 left-6 md:left-8 z-20">
-                    <div className="w-24 h-24 md:w-28 md:h-28 lg:w-32 lg:h-32 rounded-full border-4 md:border-[6px] border-white bg-white shadow-2xl overflow-hidden flex items-center justify-center p-1 md:p-1.5">
+            {/* Left: Fixed-Size Store Background Banner & Logo */}
+            <div className="relative group w-full h-[190px] sm:h-[220px] md:h-[280px] lg:h-[300px] bg-neutral-200 overflow-hidden md:rounded-3xl shadow-md border border-neutral-200/60">
+                <img
+                    src={(seller?.storeBanner || seller?.banner) ? getImageUrl(seller.storeBanner || seller.banner) : '/assets/default-store-banner.png'}
+                    alt={`${seller.storeName} Banner`}
+                    onError={(e) => {
+                        const target = e.currentTarget;
+                        if (!target.src.endsWith('/assets/default-store-banner.png')) {
+                            target.src = '/assets/default-store-banner.png';
+                        }
+                    }}
+                    className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
+                />
+
+                {/* Subtle gradient scrim for crisp contrast on any background image */}
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-black/25" />
+
+                {/* Closed Store Overlay */}
+                {seller.isShopOpen === false && (
+                    <div className="absolute inset-0 bg-black/45 backdrop-blur-[2px] flex items-center justify-center z-10">
+                        <span className="bg-white/95 text-neutral-900 text-xs md:text-sm font-black px-4 py-1.5 rounded-full uppercase tracking-widest shadow-lg">
+                            Currently Closed
+                        </span>
+                    </div>
+                )}
+
+                {/* Store Logo anchored inside bottom-left of fixed banner */}
+                <div className="absolute bottom-3.5 left-4 md:bottom-5 md:left-5 z-20">
+                    <div className="w-16 h-16 sm:w-20 sm:h-20 md:w-24 md:h-24 rounded-full border-[3px] md:border-4 border-white bg-white shadow-xl overflow-hidden flex items-center justify-center transition-transform duration-500 group-hover:scale-105">
                         {seller.logo ? (
                             <img
                                 src={getImageUrl(seller.logo)}
                                 alt={seller.storeName}
-                                className="w-full h-full object-contain rounded-full"
+                                className="w-full h-full object-cover"
                             />
                         ) : (
-                            <div className="w-full h-full flex items-center justify-center text-3xl md:text-5xl font-black text-gray-300 capitalize bg-neutral-50 rounded-full">
+                            <div className="w-full h-full flex items-center justify-center text-2xl sm:text-3xl md:text-4xl font-black text-neutral-400 uppercase bg-gradient-to-br from-neutral-100 to-neutral-200">
                                 {seller.storeName.charAt(0)}
                             </div>
                         )}
                     </div>
                 </div>
 
-                {/* Rating Overlay Pill - Compacted */}
-                <div className="absolute top-3 right-3 md:top-4 md:right-4 z-20">
-                    <div className="bg-black/55 backdrop-blur-md px-2.5 py-1 md:px-3 md:py-1.5 rounded-full shadow-lg flex items-center gap-1.5">
+                {/* Rating Overlay Pill */}
+                <div className="absolute top-3.5 right-3.5 md:top-4 md:right-4 z-20">
+                    <div className="bg-black/60 backdrop-blur-md border border-white/15 px-3 py-1.5 rounded-full shadow-lg flex items-center gap-1.5">
                         <svg className="fill-[#ffb800] w-3.5 h-3.5 md:w-4 md:h-4" viewBox="0 0 24 24">
                             <path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.27 5.82 21 7 14.14l-5-4.87 6.91-1.01L12 2z" />
                         </svg>
                         <span className="text-xs md:text-sm font-bold text-white leading-none">
                             {seller.rating && seller.rating > 0 ? Number(seller.rating).toFixed(1) : 'New'}
                         </span>
+                        {seller.reviewsCount > 0 && (
+                            <span className="text-[11px] font-medium text-white/75 leading-none">
+                                ({seller.reviewsCount})
+                            </span>
+                        )}
                     </div>
                 </div>
             </div>
 
             {/* Right: Store details */}
-            <div className="px-4 md:px-0 pt-4 md:pt-0 pb-2 md:pb-0 transition-all md:h-full">
-                <div className="bg-white rounded-3xl p-3.5 md:p-6 shadow-sm border border-gray-100 md:h-full md:flex md:flex-col md:justify-center">
-                    <div className="flex flex-col md:flex-row md:items-start justify-between gap-3 mb-3 md:mb-5">
-                        <div className="flex-1">
-                            <h1 className="text-lg md:text-3xl font-bold text-neutral-900 tracking-tight mb-1 mt-[2px]">
-                                {seller.storeName}
-                            </h1>
-                            <p className="text-xs md:text-base text-neutral-500 font-medium italic border-l-4 border-pink-200 pl-4 max-w-2xl">
-                                "{seller.storeDescription || 'Premium quality, delivered instantly.'}"
-                            </p>
-                        </div>
+            <div className="px-4 md:px-0 pt-3 md:pt-0 pb-2 md:pb-0 transition-all md:h-[280px] lg:h-[300px]">
+                <div className="bg-white rounded-2xl md:rounded-3xl p-4 md:p-5 lg:p-6 shadow-sm border border-neutral-100 md:h-full flex flex-col justify-between gap-3">
+                    <div>
+                        <h1 className="text-xl md:text-2xl lg:text-[28px] font-extrabold text-neutral-900 tracking-tight leading-tight line-clamp-1 mb-1.5">
+                            {seller.storeName}
+                        </h1>
+                        <p className="text-xs md:text-sm text-neutral-500 font-medium italic border-l-[3px] border-pink-300 pl-3 line-clamp-2 max-w-2xl">
+                            "{seller.storeDescription || 'Premium quality, delivered instantly.'}"
+                        </p>
                     </div>
                     
-                    <div className="grid grid-cols-1 gap-2.5 md:gap-3">
+                    <div className="grid grid-cols-1 gap-2.5">
                         {/* Location & Distance */}
-                        <div className="flex items-center gap-3 bg-neutral-50 px-3.5 py-2.5 md:px-5 md:py-4 rounded-2xl md:rounded-[1.5rem] border border-neutral-100 hover:border-pink-100 transition-colors group">
-                            <div className="w-8 h-8 md:w-11 md:h-11 rounded-lg md:rounded-xl bg-white flex items-center justify-center text-neutral-400 shadow-sm group-hover:text-pink-500 transition-colors">
-                                <svg className="w-5 h-5 md:w-8 md:h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <div className="flex items-center gap-3 bg-neutral-50/80 px-3.5 py-2.5 md:px-4 md:py-3 rounded-2xl border border-neutral-100 hover:border-pink-100 transition-colors group">
+                            <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-white flex items-center justify-center text-neutral-400 shadow-sm flex-shrink-0 group-hover:text-pink-500 transition-colors">
+                                <svg className="w-4 h-4 md:w-5 md:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                                     <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
                                     <circle cx="12" cy="10" r="3" />
                                 </svg>
                             </div>
                             <div className="flex-1 min-w-0">
-                                <p className="text-sm md:text-base font-bold text-neutral-700 truncate mb-1">
+                                <p className="text-xs md:text-sm font-bold text-neutral-700 truncate mb-0.5">
                                     {seller.address || 'Location Details'}
                                 </p>
-                                <div className="flex items-center gap-3">
+                                <div className="flex items-center gap-2.5">
                                     <span className="text-[10px] md:text-xs font-black text-emerald-600 uppercase tracking-wider">0.0 KM Nearby</span>
                                     <div className="w-1.5 h-1.5 rounded-full bg-neutral-300" />
                                     <span className="text-[10px] md:text-xs font-black text-sky-600 uppercase tracking-wider">{seller.deliveryTime || '24 MINS'}</span>
@@ -241,25 +260,25 @@ export default function SellerStore() {
                         </div>
 
                         {/* Operating Hours */}
-                        <div className="flex items-center gap-3 bg-pink-50/50 px-3.5 py-2.5 md:px-5 md:py-4 rounded-2xl md:rounded-[1.5rem] border border-pink-100/50 hover:bg-pink-50 transition-colors group">
-                            <div className="w-8 h-8 md:w-11 md:h-11 rounded-lg md:rounded-xl bg-white flex items-center justify-center text-[#ff3269] shadow-sm">
-                                <svg className="w-5 h-5 md:w-8 md:h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <div className="flex items-center gap-3 bg-pink-50/45 px-3.5 py-2.5 md:px-4 md:py-3 rounded-2xl border border-pink-100/60 hover:bg-pink-50/80 transition-colors group">
+                            <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-white flex items-center justify-center text-[#ff3269] shadow-sm flex-shrink-0">
+                                <svg className="w-4 h-4 md:w-5 md:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                                     <circle cx="12" cy="12" r="10" />
                                     <path d="M12 6v6l4 2" />
                                 </svg>
                             </div>
-                            <div className="flex-1">
-                                <div className="flex items-center gap-3 mb-0.5">
-                                    <span className="text-sm md:text-base font-black text-neutral-800">
+                            <div className="flex-1 min-w-0">
+                                <div className="flex items-center gap-2.5 mb-0.5">
+                                    <span className="text-xs md:text-sm font-black text-neutral-800">
                                         {seller.workingHours?.open || '09:00 AM'} — {seller.workingHours?.close || '09:00 PM'}
                                     </span>
-                                    <span className={`text-[10px] md:text-xs font-black px-2 py-1 rounded-lg uppercase tracking-wider ${
+                                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-md uppercase tracking-wider ${
                                         seller.isShopOpen !== false ? 'bg-emerald-500 text-white shadow-sm' : 'bg-red-500 text-white shadow-sm'
                                     }`}>
                                         {seller.isShopOpen !== false ? 'Open' : 'Closed'}
                                     </span>
                                 </div>
-                                <p className="text-[10px] md:text-xs text-pink-400 font-bold uppercase tracking-widest truncate">
+                                <p className="text-[10px] md:text-xs text-pink-500/80 font-bold uppercase tracking-widest truncate">
                                     {seller.workingHours?.workingDays?.length > 0 
                                         ? [...seller.workingHours.workingDays]
                                             .sort((a, b) => {
