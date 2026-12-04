@@ -223,6 +223,7 @@ export default function LowestPricesEver({ activeTab = 'all', products: adminPro
             style={{ scrollSnapAlign: 'start' }}
           >
             <ProductCard
+              showShareIcon={false}
               product={product}
               categoryStyle={true}
               showBadge={true}

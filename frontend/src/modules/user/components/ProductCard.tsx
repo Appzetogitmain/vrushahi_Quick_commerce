@@ -21,6 +21,7 @@ interface ProductCardProps {
   showPackBadge?: boolean;
   showStockInfo?: boolean;
   showHeartIcon?: boolean;
+  showShareIcon?: boolean;
   showRating?: boolean;
   showVegetarianIcon?: boolean;
   showOptionsText?: boolean;
@@ -36,6 +37,7 @@ function ProductCardInner({
   showPackBadge = false,
   showStockInfo = false,
   showHeartIcon = false,
+  showShareIcon = true,
   showRating = false,
   showVegetarianIcon = false,
   showOptionsText = false,
@@ -338,6 +340,7 @@ function ProductCardInner({
 
         {/* Top Right Actions: Share & Wishlist */}
         <div className="absolute top-1.5 right-1.5 z-30 flex items-center gap-1">
+          {showShareIcon && (
           <button
             onClick={handleShare}
             title="Share Product"
@@ -351,6 +354,7 @@ function ProductCardInner({
               <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
             </svg>
           </button>
+          )}
           {showHeartIcon && (
             <button
               onClick={toggleWishlist}

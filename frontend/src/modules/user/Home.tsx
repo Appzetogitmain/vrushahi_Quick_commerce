@@ -272,6 +272,7 @@ export default function Home() {
                     {filteredProducts.map((product) => (
                       <div key={product.id} className="w-full">
                         <ProductCard
+                          showShareIcon={false}
                           product={product}
                           categoryStyle={true}
                           showBadge={true}
@@ -352,6 +353,7 @@ export default function Home() {
                                   {section.data.map((product: any) => (
                                     <div key={product.id || product._id} className="w-[115px] md:w-[135px] shrink-0">
                                       <ProductCard
+                                        showShareIcon={false}
                                         product={product}
                                         categoryStyle={true}
                                         showBadge={true}
