@@ -13,6 +13,7 @@ import CategoryNotFound from "./components/CategoryNotFound";
 import SortModal from "./components/SortModal";
 import NoProductsFound from "./components/NoProductsFound";
 import CartIconButton from "../../components/CartIconButton";
+import PageLoader from "../../components/PageLoader";
 
 
 export default function CategoryPage() {
@@ -215,7 +216,9 @@ export default function CategoryPage() {
   }, [products]);
 
   if ((categoryLoading || loading) && !products.length && !category) {
-    return null; // Let global IconLoader handle it
+    // Show a visible loader: the global route loader is time-based and stops
+    // after ~1s, which would leave a blank screen on a slow response.
+    return <PageLoader />;
   }
 
   if (error && !products.length && !category) {

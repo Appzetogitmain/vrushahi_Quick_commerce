@@ -122,6 +122,17 @@ export default function Cart() {
           <div className="lg:col-span-2 space-y-4">
             {cart.items.map((item) => {
               const { displayPrice, mrp, hasDiscount } = calculateProductPrice(item.product, item.variant);
+              // `item.variant` holds the variation id for API-loaded items but the
+              // variant TITLE for locally added ones, so derive both and pass both:
+              // matching on either one keeps the controls working in all cases.
+              const variantId =
+                (item.product as any).variantId ||
+                (item.product as any).selectedVariant?._id ||
+                item.variant;
+              const variantTitle =
+                (item.product as any).variantTitle ||
+                (item.product as any).pack ||
+                item.variant;
               return (
                 <div
                   key={item.product.id + (item.variant || '')}
@@ -151,11 +162,7 @@ export default function Cart() {
                             {item.product.name}
                           </h3>
                           <button
-                            onClick={() => {
-                              const variantId = (item.product as any).variantId || (item.product as any).selectedVariant?._id || item.variant;
-                              const variantTitle = (item.product as any).variantTitle || item.product.pack;
-                              removeFromCart(item.product.id, variantId, variantTitle);
-                            }}
+                            onClick={() => removeFromCart(item.product.id, variantId, variantTitle)}
                             className="text-neutral-300 hover:text-red-500 transition-colors p-1"
                             aria-label="Remove item"
                           >
@@ -196,7 +203,7 @@ export default function Cart() {
                         {/* Quantity Controls */}
                         <div className="flex items-center bg-neutral-100/50 rounded-xl p-1 border border-neutral-100">
                           <button
-                            onClick={() => updateQuantity(item.product.id, item.quantity - 1, item.variant)}
+                            onClick={() => updateQuantity(item.product.id, item.quantity - 1, variantId, variantTitle)}
                             className="w-8 h-8 md:w-10 md:h-10 flex items-center justify-center text-neutral-600 hover:bg-white hover:text-[#ff3269] rounded-lg transition-all font-black"
                           >
                             −
@@ -205,7 +212,7 @@ export default function Cart() {
                             {item.quantity}
                           </span>
                           <button
-                            onClick={() => updateQuantity(item.product.id, item.quantity + 1, item.variant)}
+                            onClick={() => updateQuantity(item.product.id, item.quantity + 1, variantId, variantTitle)}
                             className="w-8 h-8 md:w-10 md:h-10 flex items-center justify-center text-neutral-600 hover:bg-white hover:text-[#ff3269] rounded-lg transition-all font-black"
                           >
                             +

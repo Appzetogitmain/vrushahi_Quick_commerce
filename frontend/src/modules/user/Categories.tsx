@@ -5,6 +5,7 @@ import { getImageUrl } from "../../services/api/uploadService";
 import Button from "../../components/ui/button";
 import categoryHeroImgV3 from "../../assets/category_hero_v3.png";
 import { motion } from "framer-motion";
+import PageLoader from "../../components/PageLoader";
 
 
 const ArrowLeftIcon = ({ className }: { className?: string }) => (
@@ -54,7 +55,9 @@ export default function Categories() {
   }, []);
 
   if (loading && !categories.length) {
-    return null; // Let global IconLoader handle it
+    // Show a visible loader: the global route loader is time-based and stops
+    // after ~1s, which would leave a blank screen on a slow response.
+    return <PageLoader />;
   }
 
   if (error && !categories.length) {

@@ -250,6 +250,12 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
                     <option key={hc._id} value={hc._id}>{hc.name}</option>
                   ))}
                 </select>
+                {headerCategories.length === 0 && (
+                  <p className="mt-1.5 text-xs text-rose-600">
+                    Couldn't load header categories. Please refresh the page — if this
+                    keeps happening, sign in again.
+                  </p>
+                )}
               </div>
 
               <div>

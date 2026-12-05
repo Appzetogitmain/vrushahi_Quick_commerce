@@ -177,3 +177,35 @@ export async function deleteImage(publicId: string): Promise<void> {
     throw new Error(response.data.message || "Failed to delete file");
   }
 }
+
+/**
+ * Square-cropped variant of a product image, for card thumbnails.
+ *
+ * Product cards render a square box. Portrait sources (most of the catalogue)
+ * letterbox inside it and leave wide empty side margins, so ask for a
+ * subject-aware square crop instead:
+ *   - Cloudinary: `c_fill,ar_1:1,g_auto` crops around the detected subject.
+ *   - Server uploads: the `-sq.webp` file written at upload time.
+ *   - Anything else: returned unchanged.
+ *
+ * The `-sq` file does not exist for images uploaded before this was added, so
+ * callers should fall back to getImageUrl(path) on error.
+ */
+export function getSquareImageUrl(path: string | undefined | null): string {
+  if (!path) return "";
+
+  // Cloudinary: insert the transformation right after /upload/
+  if (path.includes("res.cloudinary.com") && path.includes("/upload/")) {
+    return path.replace(
+      "/upload/",
+      "/upload/c_fill,ar_1:1,g_auto,q_auto,f_auto/"
+    );
+  }
+
+  // Locally uploaded images: the squared sibling written by the upload service
+  if (/^\/uploads\/.+\.(webp|jpe?g|png|gif|avif)$/i.test(path)) {
+    return getImageUrl(path.replace(/\.[^.]+$/, "") + "-sq.webp");
+  }
+
+  return getImageUrl(path);
+}

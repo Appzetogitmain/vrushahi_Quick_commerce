@@ -11,7 +11,7 @@ import Button from '../../../components/ui/button';
 import Badge from '../../../components/ui/badge';
 import StarRating from '../../../components/ui/StarRating';
 import { calculateProductPrice } from '../../../utils/priceUtils';
-import { getImageUrl } from '../../../services/api/uploadService';
+import { getImageUrl, getSquareImageUrl } from '../../../services/api/uploadService';
 
 
 interface ProductCardProps {
@@ -301,6 +301,11 @@ function ProductCardInner({
   };
 
 
+  const rawImageSrc =
+    product.imageUrl ||
+    product.mainImage ||
+    product.variations?.find((v: any) => !!v.image)?.image;
+
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.95 }}
@@ -311,16 +316,22 @@ function ProductCardInner({
     >
       <div
         onClick={handleCardClick}
-        className="relative cursor-pointer aspect-[1/0.85] flex-shrink-0 w-full bg-neutral-50/70 border-b border-gray-100/80"
+        className="relative cursor-pointer aspect-square flex-shrink-0 w-full bg-neutral-50/70 border-b border-gray-100/80"
       >
-        <div className="absolute inset-0 overflow-hidden p-2 sm:p-2.5 flex items-center justify-center">
-          {product.imageUrl || product.mainImage || (product.variations && product.variations.find((v: any) => !!v.image)?.image) ? (
+        <div className="absolute inset-0 overflow-hidden p-1 sm:p-1.5 flex items-center justify-center">
+          {rawImageSrc ? (
             <img
               ref={imageRef}
-              src={getImageUrl(product.imageUrl || product.mainImage || product.variations?.find((v: any) => !!v.image)?.image)}
+              src={getSquareImageUrl(rawImageSrc)}
               alt={product.name || product.productName || 'Product'}
               className="w-full h-full object-contain transition-transform duration-500 group-hover:scale-105"
               referrerPolicy="no-referrer"
+              onError={(e) => {
+                // Older uploads have no "-sq" variant: fall back to the original
+                const img = e.currentTarget as HTMLImageElement;
+                const original = getImageUrl(rawImageSrc);
+                if (img.src !== original) img.src = original;
+              }}
             />
           ) : (
             <div className="w-full h-full flex items-center justify-center bg-gray-50 text-gray-400 text-2xl font-bold">
@@ -382,7 +393,7 @@ function ProductCardInner({
         </div>
 
         {/* Floating ADD Button Overlay - Exactly sitting on the border */}
-        <div className="absolute -bottom-4 right-1.5 z-20">
+        <div className="absolute -bottom-3 right-1.5 z-20">
           {inCartQty === 0 ? (
             <button
               ref={addButtonRef}
@@ -421,7 +432,7 @@ function ProductCardInner({
         </div>
       </div>
 
-      <div className="px-2.5 pb-2 pt-5 flex-1 flex flex-col relative" onClick={handleCardClick}>
+      <div className="px-2.5 pb-2 pt-4 flex-1 flex flex-col relative" onClick={handleCardClick}>
         {/* Product Name */}
         <h3 className="text-[11px] md:text-[12px] font-bold text-gray-800 leading-[1.3] line-clamp-2 mb-1 group-hover:text-[#ff3269] transition-colors h-[29px] md:h-[32px]">
           {product.name || product.productName || ''}

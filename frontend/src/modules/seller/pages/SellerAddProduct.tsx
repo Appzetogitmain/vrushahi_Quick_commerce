@@ -116,22 +116,41 @@ export default function SellerAddProduct() {
   // Fetch initial data
   useEffect(() => {
     const fetchData = async () => {
-      try {
-        const [catRes, taxRes, brandRes, headerRes] = await Promise.all([
-          getCategories(),
-          getActiveTaxes(),
-          getBrands(),
-          getHeaderCategoriesPublic(),
-        ]);
+      // Each dropdown is loaded independently: a failure in one request
+      // (e.g. an auth-protected one) must not blank out the others.
+      const [catRes, taxRes, brandRes, headerRes] = await Promise.allSettled([
+        getCategories(),
+        getActiveTaxes(),
+        getBrands(),
+        getHeaderCategoriesPublic(),
+      ]);
 
-        if (catRes.success) setCategories(catRes.data);
-        if (taxRes.success) setTaxes(taxRes.data);
-        if (brandRes.success) setBrands(brandRes.data);
-        if (Array.isArray(headerRes)) {
-            setHeaderCategories(headerRes.filter(hc => hc.status === "Published"));
+      if (catRes.status === "fulfilled" && catRes.value.success) {
+        setCategories(catRes.value.data);
+      } else if (catRes.status === "rejected") {
+        console.error("Error fetching categories:", catRes.reason);
+      }
+
+      if (taxRes.status === "fulfilled" && taxRes.value.success) {
+        setTaxes(taxRes.value.data);
+      } else if (taxRes.status === "rejected") {
+        console.error("Error fetching taxes:", taxRes.reason);
+      }
+
+      if (brandRes.status === "fulfilled" && brandRes.value.success) {
+        setBrands(brandRes.value.data);
+      } else if (brandRes.status === "rejected") {
+        console.error("Error fetching brands:", brandRes.reason);
+      }
+
+      if (headerRes.status === "fulfilled") {
+        if (Array.isArray(headerRes.value)) {
+          setHeaderCategories(
+            headerRes.value.filter((hc) => hc.status === "Published")
+          );
         }
-      } catch (err) {
-        console.error("Error fetching form data:", err);
+      } else {
+        console.error("Error fetching header categories:", headerRes.reason);
       }
     };
     fetchData();

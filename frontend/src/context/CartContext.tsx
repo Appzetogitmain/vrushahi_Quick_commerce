@@ -491,8 +491,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       const targetVariantTitle = String(variantTitle || "");
 
       if (targetVariantId || targetVariantTitle) {
-        const itemVariantId = String(itemProxy.variantId || itemProxy.selectedVariant?._id || "");
-        const itemVariantTitle = String(itemProxy.variantTitle || itemProxy.pack || "");
+        const itemVariantId = String(itemProxy.variantId || itemProxy.selectedVariant?._id || item.variant || "");
+        const itemVariantTitle = String(itemProxy.variantTitle || itemProxy.pack || item.variant || "");
         return (targetVariantId && itemVariantId === targetVariantId) ||
                (targetVariantTitle && itemVariantTitle === targetVariantTitle);
       }
@@ -538,8 +538,20 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const previousItems = [...items];
     setItems((prevItems) =>
       prevItems.filter(item => item?.product).map((item) => {
-        const isTarget = String(item.product.id || item.product._id) === String(productId) &&
-          (!variantId || String((item.product as any).variantId || item.variant || (item.product as any).selectedVariant?._id) === String(variantId));
+        const itemProxy = item.product as any;
+        const itemVariantId = String(
+          itemProxy.variantId || itemProxy.selectedVariant?._id || item.variant || ""
+        );
+        const itemVariantTitle = String(
+          itemProxy.variantTitle || itemProxy.pack || item.variant || ""
+        );
+        // `variant` holds the id on API-loaded items but the title on locally
+        // added ones, so treat a match on either as the same line item.
+        const isTarget =
+          String(item.product.id || item.product._id) === String(productId) &&
+          ((!variantId && !variantTitle) ||
+            (!!variantId && itemVariantId === String(variantId)) ||
+            (!!variantTitle && itemVariantTitle === String(variantTitle)));
 
         if (isTarget) {
           return { ...item, quantity };
@@ -568,8 +580,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
       const targetVariantTitle = String(variantTitle || "");
 
       if (targetVariantId || targetVariantTitle) {
-        const itemVariantId = String(itemProxy.variantId || itemProxy.selectedVariant?._id || "");
-        const itemVariantTitle = String(itemProxy.variantTitle || itemProxy.pack || "");
+        const itemVariantId = String(itemProxy.variantId || itemProxy.selectedVariant?._id || item.variant || "");
+        const itemVariantTitle = String(itemProxy.variantTitle || itemProxy.pack || item.variant || "");
         return (targetVariantId && itemVariantId === targetVariantId) ||
                (targetVariantTitle && itemVariantTitle === targetVariantTitle);
       }

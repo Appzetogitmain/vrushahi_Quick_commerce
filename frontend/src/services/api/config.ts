@@ -37,14 +37,28 @@ if (import.meta.env.DEV || !import.meta.env.VITE_API_BASE_URL) {
   console.log('[API Config] Secure Context:', window.isSecureContext ? '✅ Yes' : '❌ No (FCM will fail on mobile)');
 }
 
+// Request timeouts.
+// Without a timeout a hung request never settles, so loading states stay stuck
+// forever and the page can end up blank. Uploads get a much longer budget.
+export const DEFAULT_API_TIMEOUT_MS = 45000; // 45s
+export const UPLOAD_API_TIMEOUT_MS = 300000; // 5 min for file uploads
+
 // Create axios instance
 const api: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
+  timeout: DEFAULT_API_TIMEOUT_MS,
 });
 
 // Request interceptor - Add token to requests
 api.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
+    // File uploads are legitimately slow - don't hold them to the default timeout
+    if (typeof FormData !== "undefined" && config.data instanceof FormData) {
+      config.timeout = config.timeout && config.timeout > DEFAULT_API_TIMEOUT_MS
+        ? config.timeout
+        : UPLOAD_API_TIMEOUT_MS;
+    }
+
     const token = localStorage.getItem("authToken");
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;

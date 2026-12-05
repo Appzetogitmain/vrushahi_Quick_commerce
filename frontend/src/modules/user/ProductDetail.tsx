@@ -129,8 +129,14 @@ export default function ProductDetail() {
       } catch (error: any) {
         console.error("Failed to fetch product", error);
         setProduct(null);
+        const isTimeout =
+          error.code === "ECONNABORTED" ||
+          /timeout/i.test(error.message || "");
         setError(
-          error.message || "Something went wrong while fetching product details"
+          isTimeout
+            ? "This is taking longer than usual. Please check your connection and try again."
+            : error.message ||
+              "Something went wrong while fetching product details"
         );
       } finally {
         setLoading(false);
@@ -286,7 +292,45 @@ export default function ProductDetail() {
   const inCartQty = cartItem?.quantity || 0;
 
   if (loading && !product) {
-    return null; // Let the global IconLoader handle this
+    // Render a skeleton rather than nothing: the global loader is time-based and
+    // disappears after ~1s, which previously left a blank white screen.
+    return (
+      <div className="min-h-screen bg-white animate-pulse">
+        {/* Image area */}
+        <div className="w-full aspect-square bg-neutral-200" />
+
+        <div className="p-4 space-y-4">
+          {/* Title */}
+          <div className="h-6 bg-neutral-200 rounded w-3/4" />
+          <div className="h-4 bg-neutral-200 rounded w-1/2" />
+
+          {/* Price */}
+          <div className="flex items-center gap-3 pt-2">
+            <div className="h-7 bg-neutral-200 rounded w-24" />
+            <div className="h-5 bg-neutral-200 rounded w-16" />
+          </div>
+
+          {/* Pack options */}
+          <div className="flex gap-2 pt-2">
+            <div className="h-10 bg-neutral-200 rounded-lg w-20" />
+            <div className="h-10 bg-neutral-200 rounded-lg w-20" />
+            <div className="h-10 bg-neutral-200 rounded-lg w-20" />
+          </div>
+
+          {/* Description lines */}
+          <div className="space-y-2 pt-4">
+            <div className="h-4 bg-neutral-200 rounded w-full" />
+            <div className="h-4 bg-neutral-200 rounded w-5/6" />
+            <div className="h-4 bg-neutral-200 rounded w-2/3" />
+          </div>
+        </div>
+
+        {/* Sticky add-to-cart bar */}
+        <div className="fixed bottom-0 left-0 right-0 p-4 bg-white border-t border-neutral-100">
+          <div className="h-12 bg-neutral-200 rounded-xl w-full" />
+        </div>
+      </div>
+    );
   }
 
   if (error && !product) {
@@ -430,7 +474,7 @@ export default function ProductDetail() {
       </div>
 
       {/* Scrollable content */}
-      <div className="pt-16 pb-24 md:pb-32 lg:px-4 max-w-[1240px] mx-auto overflow-x-hidden relative">
+      <div className="pt-14 pb-24 md:pb-32 lg:px-4 max-w-[1240px] mx-auto overflow-x-hidden relative">
         {/* Location Availability Banner */}
         {!isAvailableAtLocation && (
           <div className="bg-amber-50 border-l-4 border-amber-500 px-4 py-3 mx-4 mt-4 rounded-r-lg">
@@ -463,7 +507,7 @@ export default function ProductDetail() {
           </div>
         )}
 
-        <div className="md:flex md:gap-8 md:py-6 lg:p-8 md:items-start w-full">
+        <div className="md:flex md:gap-8 md:py-3 lg:px-8 lg:py-4 md:items-start w-full">
           {/* Left Column - Image Gallery */}
           <div className="md:w-[45%] lg:w-[42%] md:sticky md:top-28 flex-shrink-0 z-20">
             {/* Product Image Gallery */}

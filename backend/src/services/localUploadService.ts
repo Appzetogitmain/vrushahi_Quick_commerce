@@ -82,6 +82,38 @@ async function optimizeImage(
 }
 
 /**
+ * Square thumbnail written next to every uploaded image as `<name>-sq.webp`.
+ * Product cards show images in a square box; without this, portrait sources are
+ * letterboxed and leave wide empty margins. `position: "attention"` makes Sharp
+ * crop around the busiest region, so the product stays in frame.
+ * Best effort: a failure here must never fail the upload.
+ */
+export const SQUARE_THUMB_SUFFIX = "-sq.webp";
+const SQUARE_THUMB_SIZE = 600;
+
+async function writeSquareThumbnail(
+  buffer: Buffer,
+  absFilePath: string
+): Promise<void> {
+  if (!sharp) return;
+
+  const thumbPath = absFilePath.replace(/\.[^.]+$/, "") + SQUARE_THUMB_SUFFIX;
+  try {
+    const data = await sharp(buffer)
+      .resize(SQUARE_THUMB_SIZE, SQUARE_THUMB_SIZE, {
+        fit: "cover",
+        position: "attention",
+        withoutEnlargement: true,
+      })
+      .webp({ quality: 80 })
+      .toBuffer();
+    fs.writeFileSync(thumbPath, data);
+  } catch (err) {
+    console.warn("⚠️  Square thumbnail generation failed:", err);
+  }
+}
+
+/**
  * Save a buffer to disk and return the relative URL path stored in DB.
  */
 async function saveBufferToDisk(
@@ -129,6 +161,11 @@ async function saveBufferToDisk(
 
   // Write to disk
   fs.writeFileSync(absFilePath, fileBuffer);
+
+  // Square variant for product cards (best effort, never blocks the upload)
+  if (isImage) {
+    await writeSquareThumbnail(fileBuffer, absFilePath);
+  }
 
   // Relative path for DB storage (no domain)
   const relativePath = `/${actualFolder}/${filename}`.replace(/\/\//g, "/");
