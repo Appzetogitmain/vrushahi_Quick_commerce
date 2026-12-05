@@ -160,7 +160,7 @@ export default function SellerWallet() {
                     .filter((c: any) => c.status === 'Pending')
                     .map((c: any) => ({
                       _id: c.id || c._id,
-                      description: `Order #${c.orderId?.substring(0, 8) || 'Unknown'} (Pending)`,
+                      description: `Order ${c.orderId || 'Unknown'} (Pending)`,
                       amount: c.orderAmount - c.amount, // Calculate Net Earning: Order Amount - Commission Fee
                       type: 'Credit',
                       createdAt: c.createdAt,

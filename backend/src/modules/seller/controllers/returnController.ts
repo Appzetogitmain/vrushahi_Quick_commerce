@@ -171,7 +171,8 @@ export const getReturnRequests = asyncHandler(
         image: productImage,
 
         // Frontend expectations (SellerReturnRequest.tsx)
-        orderItemId: item?._id || 'N/A',
+        // Short, readable item reference (matches the Sales Report format)
+        orderItemId: item?._id ? item._id.toString().slice(-6).toUpperCase() : 'N/A',
         product: item?.productName || 'Unknown Product',
         variant: variantText,
         price: item?.unitPrice || 0,

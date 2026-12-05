@@ -705,7 +705,9 @@ export const getCommissionSummary = async (
         const query =
             userType === "SELLER" ? { seller: userId } : { deliveryBoy: userId };
 
-        const commissions = await Commission.find(query).sort({ createdAt: -1 });
+        const commissions = await Commission.find(query)
+            .populate("order", "orderNumber")
+            .sort({ createdAt: -1 });
 
         const summary = {
             total: 0,
@@ -714,7 +716,11 @@ export const getCommissionSummary = async (
             count: commissions.length,
             commissions: commissions.map((c) => ({
                 id: c._id,
-                orderId: c.order,
+                // Human-facing order number (ORD-xxxxxxxx), not the raw ObjectId
+                orderId:
+                    (c.order as any)?.orderNumber ||
+                    (c.order as any)?._id?.toString() ||
+                    c.order?.toString(),
                 amount: c.commissionAmount,
                 rate: c.commissionRate,
                 orderAmount: c.orderAmount,

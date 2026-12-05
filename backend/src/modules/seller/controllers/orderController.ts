@@ -206,9 +206,29 @@ export const getOrderById = asyncHandler(
          }
       }
 
+      // Resolve product image: prefer the matched variation's image, then product main image,
+      // then the first variation that has an image, then the first gallery image.
+      let image = '';
+      if (product) {
+        const matchedVariation = Array.isArray(product.variations)
+          ? product.variations.find((v: any) =>
+              v.value === unit || v.title === unit || v.pack === unit || v.name === unit
+            )
+          : null;
+        image =
+          (matchedVariation && matchedVariation.image) ||
+          product.mainImage ||
+          (Array.isArray(product.variations)
+            ? (product.variations.find((v: any) => !!v.image)?.image || '')
+            : '') ||
+          (Array.isArray(product.galleryImages) ? (product.galleryImages[0] || '') : '') ||
+          '';
+      }
+
       return {
         srNo: item._id.toString().slice(-4), // Use last 4 chars of ID as srNo
         product: item.productName || 'Unknown Product',
+        image,
         soldBy: (item.seller as any)?.storeName || 'N/A',
         unit: unit,
         price: item.basePrice ? item.basePrice : (item.unitPrice || 0),

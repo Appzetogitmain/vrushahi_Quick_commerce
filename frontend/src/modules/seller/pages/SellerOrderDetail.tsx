@@ -7,6 +7,7 @@ import {
 } from "../../../services/api/orderService";
 import { useSellerSocket } from "../hooks/useSellerSocket";
 import jsPDF from "jspdf";
+import { getImageUrl } from "../../../services/api/uploadService";
 
 export default function SellerOrderDetail() {
   const { id } = useParams<{ id: string }>();
@@ -126,6 +127,10 @@ export default function SellerOrderDetail() {
     );
   }
 
+  // The raw order _id is a 24-char ObjectId; show a short, readable stub instead.
+  const shortOrderId = (id: string) =>
+    id && /^[a-f\d]{24}$/i.test(id) ? `#${id.slice(-6).toUpperCase()}` : id;
+
   const formatDate = (dateString: string) => {
     const date = new Date(dateString + "T00:00:00");
     const day = date.getDate();
@@ -215,7 +220,7 @@ export default function SellerOrderDetail() {
     });
     doc.setFontSize(10);
     doc.setFont("helvetica", "normal");
-    doc.text(`Order ID: ${orderDetail.id}`, rightX, yPos - 14, {
+    doc.text(`Order ID: ${shortOrderId(orderDetail.id)}`, rightX, yPos - 14, {
       align: "right",
     });
     doc.text(
@@ -609,7 +614,8 @@ export default function SellerOrderDetail() {
                 Invoice #{orderDetail.invoiceNumber}
               </div>
               <div className="text-sm text-neutral-600 mb-1">
-                <span className="font-medium">Order ID:</span> {orderDetail.id}
+                <span className="font-medium">Order ID:</span>{" "}
+                <span title={orderDetail.id}>{shortOrderId(orderDetail.id)}</span>
               </div>
               <div className="text-sm text-neutral-600 mb-3">
                 <span className="font-medium">Delivery Date:</span>{" "}
@@ -664,7 +670,23 @@ export default function SellerOrderDetail() {
                       {item.srNo}
                     </td>
                     <td className="px-4 py-3 text-sm text-neutral-900">
-                      {item.product}
+                      <div className="flex items-center gap-3">
+                        {item.image ? (
+                          <img
+                            src={getImageUrl(item.image)}
+                            alt={item.product}
+                            className="w-10 h-10 rounded-lg object-cover border border-neutral-200 flex-shrink-0 bg-neutral-50"
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).style.display = "none";
+                            }}
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-lg border border-neutral-200 bg-neutral-100 flex items-center justify-center text-[10px] text-neutral-400 flex-shrink-0">
+                            N/A
+                          </div>
+                        )}
+                        <span>{item.product}</span>
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-sm text-neutral-900">
                       {formatUnit(item.unit, item.qty)}
