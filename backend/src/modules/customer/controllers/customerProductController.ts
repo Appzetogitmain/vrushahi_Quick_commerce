@@ -210,7 +210,69 @@ export const getProducts = async (req: Request, res: Response) => {
     }
 
     if (minDiscount) {
-      query.discount = { $gte: Number(minDiscount) };
+      // The stored `discount` field is derived from compareAtPrice and is unreliable,
+      // so match on the discount customers actually get: variation price vs discPrice,
+      // falling back to top-level mrp vs price.
+      const minDiscountValue = Number(minDiscount);
+      const variationDiscount = {
+        $max: {
+          $map: {
+            input: { $ifNull: ["$variations", []] },
+            as: "v",
+            in: {
+              $cond: [
+                {
+                  $and: [
+                    { $gt: ["$$v.discPrice", 0] },
+                    { $gt: ["$$v.price", "$$v.discPrice"] },
+                  ],
+                },
+                {
+                  $multiply: [
+                    {
+                      $divide: [
+                        { $subtract: ["$$v.price", "$$v.discPrice"] },
+                        "$$v.price",
+                      ],
+                    },
+                    100,
+                  ],
+                },
+                0,
+              ],
+            },
+          },
+        },
+      };
+      const topLevelDiscount = {
+        $cond: [
+          {
+            $and: [
+              { $gt: [{ $ifNull: ["$mrp", 0] }, 0] },
+              { $gt: ["$mrp", "$price"] },
+            ],
+          },
+          {
+            $multiply: [
+              { $divide: [{ $subtract: ["$mrp", "$price"] }, "$mrp"] },
+              100,
+            ],
+          },
+          0,
+        ],
+      };
+
+      query.$expr = {
+        $gte: [
+          {
+            $max: [
+              { $ifNull: [variationDiscount, 0] },
+              topLevelDiscount,
+            ],
+          },
+          minDiscountValue,
+        ],
+      };
     }
 
     if (search) {

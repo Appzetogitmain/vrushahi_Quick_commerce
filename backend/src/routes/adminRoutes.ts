@@ -356,6 +356,15 @@ router.get(
   "/lowest-prices-products",
   lowestPricesController.getLowestPricesProducts,
 );
+// NOTE: keep /settings above /:id so it is not captured as an id param
+router.get(
+  "/lowest-prices-products/settings",
+  lowestPricesController.getLowestPricesSettings,
+);
+router.put(
+  "/lowest-prices-products/settings",
+  lowestPricesController.updateLowestPricesSettings,
+);
 router.get(
   "/lowest-prices-products/:id",
   lowestPricesController.getLowestPricesProductById,
@@ -365,16 +374,16 @@ router.post(
   lowestPricesController.createLowestPricesProduct,
 );
 router.put(
+  "/lowest-prices-products/reorder",
+  lowestPricesController.reorderLowestPricesProducts,
+);
+router.put(
   "/lowest-prices-products/:id",
   lowestPricesController.updateLowestPricesProduct,
 );
 router.delete(
   "/lowest-prices-products/:id",
   lowestPricesController.deleteLowestPricesProduct,
-);
-router.put(
-  "/lowest-prices-products/reorder",
-  lowestPricesController.reorderLowestPricesProducts,
 );
 
 // ==================== PromoStrip Routes ====================

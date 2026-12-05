@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import LowestPricesProduct from "../../../models/LowestPricesProduct";
 import Product from "../../../models/Product";
 import mongoose from "mongoose";
+import AppSettings from "../../../models/AppSettings";
 
 // Get all lowest prices products
 export const getLowestPricesProducts = async (_req: Request, res: Response) => {
@@ -258,3 +259,79 @@ export const reorderLowestPricesProducts = async (req: Request, res: Response) =
     }
 };
 
+
+// ==================== Section Settings ====================
+
+const DEFAULT_SECTION_SETTINGS = {
+    enabled: true,
+    autoFill: true,
+    autoFillLimit: 10,
+};
+
+// Get the "Lowest Prices Ever" section settings (visibility + auto-fill)
+export const getLowestPricesSettings = async (_req: Request, res: Response) => {
+    try {
+        const settings = await AppSettings.getSettings();
+
+        return res.status(200).json({
+            success: true,
+            data: { ...DEFAULT_SECTION_SETTINGS, ...(settings.lowestPricesSection || {}) },
+        });
+    } catch (error: any) {
+        return res.status(500).json({
+            success: false,
+            message: "Error fetching lowest prices settings",
+            error: error.message,
+        });
+    }
+};
+
+// Update the "Lowest Prices Ever" section settings
+export const updateLowestPricesSettings = async (req: Request, res: Response) => {
+    try {
+        const { enabled, autoFill, autoFillLimit } = req.body;
+
+        const settings = await AppSettings.getSettings();
+        const current = { ...DEFAULT_SECTION_SETTINGS, ...(settings.lowestPricesSection || {}) };
+
+        if (enabled !== undefined) {
+            if (typeof enabled !== "boolean") {
+                return res.status(400).json({ success: false, message: "'enabled' must be a boolean" });
+            }
+            current.enabled = enabled;
+        }
+
+        if (autoFill !== undefined) {
+            if (typeof autoFill !== "boolean") {
+                return res.status(400).json({ success: false, message: "'autoFill' must be a boolean" });
+            }
+            current.autoFill = autoFill;
+        }
+
+        if (autoFillLimit !== undefined) {
+            const limit = Number(autoFillLimit);
+            if (!Number.isFinite(limit) || limit < 1 || limit > 50) {
+                return res.status(400).json({
+                    success: false,
+                    message: "'autoFillLimit' must be a number between 1 and 50",
+                });
+            }
+            current.autoFillLimit = Math.floor(limit);
+        }
+
+        settings.lowestPricesSection = current;
+        await settings.save();
+
+        return res.status(200).json({
+            success: true,
+            message: "Lowest prices settings updated successfully",
+            data: current,
+        });
+    } catch (error: any) {
+        return res.status(500).json({
+            success: false,
+            message: "Error updating lowest prices settings",
+            error: error.message,
+        });
+    }
+};

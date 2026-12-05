@@ -116,6 +116,13 @@ export interface IAppSettings extends Document {
   maintenanceMode: boolean;
   maintenanceMessage?: string;
 
+  // "Lowest Prices Ever" home section
+  lowestPricesSection: {
+    enabled: boolean;      // Hide the whole section on the storefront when false
+    autoFill: boolean;     // Auto-show top-discounted products when admin picked none
+    autoFillLimit: number; // How many products the auto-fill should show
+  };
+
   // Updated By
   updatedBy?: mongoose.Types.ObjectId;
 
@@ -418,6 +425,13 @@ const AppSettingsSchema = new Schema<IAppSettings>(
     maintenanceMessage: {
       type: String,
       trim: true,
+    },
+
+    // "Lowest Prices Ever" home section
+    lowestPricesSection: {
+      enabled: { type: Boolean, default: true },
+      autoFill: { type: Boolean, default: true },
+      autoFillLimit: { type: Number, default: 10, min: 1, max: 50 },
     },
 
     // Updated By

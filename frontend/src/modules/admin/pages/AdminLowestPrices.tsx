@@ -6,6 +6,9 @@ import {
     deleteLowestPricesProduct,
     type LowestPricesProduct,
     type LowestPricesProductFormData,
+    getLowestPricesSettings,
+    updateLowestPricesSettings,
+    type LowestPricesSettings,
 } from "../../../services/api/admin/adminLowestPricesService";
 import { getProducts, type Product } from "../../../services/api/admin/adminProductService";
 
@@ -27,6 +30,14 @@ export default function AdminLowestPrices() {
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
 
+    // Section settings (visibility + auto-fill)
+    const [sectionSettings, setSectionSettings] = useState<LowestPricesSettings>({
+        enabled: true,
+        autoFill: true,
+        autoFillLimit: 10,
+    });
+    const [savingSettings, setSavingSettings] = useState(false);
+
     // Pagination
     const [rowsPerPage, setRowsPerPage] = useState(10);
     const [currentPage, setCurrentPage] = useState(1);
@@ -35,7 +46,43 @@ export default function AdminLowestPrices() {
     useEffect(() => {
         fetchLowestPricesProducts();
         fetchAvailableProducts();
+        fetchSectionSettings();
     }, []);
+
+    const fetchSectionSettings = async () => {
+        try {
+            const response = await getLowestPricesSettings();
+            if (response.success && response.data) {
+                setSectionSettings(response.data);
+            }
+        } catch (err) {
+            console.error("Error fetching lowest prices settings:", err);
+        }
+    };
+
+    const saveSectionSettings = async (changes: Partial<LowestPricesSettings>) => {
+        const previous = sectionSettings;
+        // Optimistic update so the switch feels instant
+        setSectionSettings({ ...previous, ...changes });
+        setSavingSettings(true);
+        setError("");
+        try {
+            const response = await updateLowestPricesSettings(changes);
+            if (response.success && response.data) {
+                setSectionSettings(response.data);
+                setSuccess("Section settings updated");
+                setTimeout(() => setSuccess(""), 3000);
+            } else {
+                setSectionSettings(previous);
+                setError(response.message || "Failed to update section settings");
+            }
+        } catch (err) {
+            setSectionSettings(previous);
+            setError("Failed to update section settings");
+        } finally {
+            setSavingSettings(false);
+        }
+    };
 
     const fetchLowestPricesProducts = async () => {
         try {
@@ -215,6 +262,115 @@ export default function AdminLowestPrices() {
                     )}
                 </div>
             )}
+
+            {/* Section Settings */}
+            <div className="px-6 pb-4">
+                <div className="bg-white rounded-lg shadow-sm border border-neutral-200 p-5">
+                    <div className="flex flex-col gap-4">
+                        {/* Show / hide the whole section */}
+                        <div className="flex items-start justify-between gap-4">
+                            <div>
+                                <div className="text-sm font-semibold text-neutral-800">
+                                    Show "Lowest Prices Ever" section
+                                </div>
+                                <p className="text-xs text-neutral-500 mt-1">
+                                    Turn off to hide this section completely from the customer home page.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                role="switch"
+                                aria-checked={sectionSettings.enabled}
+                                disabled={savingSettings}
+                                onClick={() => saveSectionSettings({ enabled: !sectionSettings.enabled })}
+                                className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
+                                    sectionSettings.enabled ? "bg-green-600" : "bg-neutral-300"
+                                }`}>
+                                <span
+                                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                                        sectionSettings.enabled ? "translate-x-6" : "translate-x-1"
+                                    }`}
+                                />
+                            </button>
+                        </div>
+
+                        <div className="border-t border-neutral-100" />
+
+                        {/* Auto-fill */}
+                        <div className="flex items-start justify-between gap-4">
+                            <div>
+                                <div
+                                    className={`text-sm font-semibold ${
+                                        sectionSettings.enabled ? "text-neutral-800" : "text-neutral-400"
+                                    }`}>
+                                    Auto-fill with top discounted products
+                                </div>
+                                <p className="text-xs text-neutral-500 mt-1">
+                                    When you haven't selected any product below, show the products with the
+                                    highest actual discount instead of leaving the section empty.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                role="switch"
+                                aria-checked={sectionSettings.autoFill}
+                                disabled={savingSettings || !sectionSettings.enabled}
+                                onClick={() => saveSectionSettings({ autoFill: !sectionSettings.autoFill })}
+                                className={`relative inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
+                                    sectionSettings.autoFill && sectionSettings.enabled
+                                        ? "bg-green-600"
+                                        : "bg-neutral-300"
+                                }`}>
+                                <span
+                                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                                        sectionSettings.autoFill ? "translate-x-6" : "translate-x-1"
+                                    }`}
+                                />
+                            </button>
+                        </div>
+
+                        {/* Auto-fill limit */}
+                        {sectionSettings.enabled && sectionSettings.autoFill && (
+                            <div className="flex items-center gap-3">
+                                <label className="text-xs font-medium text-neutral-600">
+                                    Number of auto-filled products
+                                </label>
+                                <input
+                                    type="number"
+                                    min={1}
+                                    max={50}
+                                    value={sectionSettings.autoFillLimit}
+                                    disabled={savingSettings}
+                                    onChange={(e) =>
+                                        setSectionSettings({
+                                            ...sectionSettings,
+                                            autoFillLimit: Number(e.target.value),
+                                        })
+                                    }
+                                    onBlur={(e) => {
+                                        const value = Math.min(Math.max(Number(e.target.value) || 10, 1), 50);
+                                        saveSectionSettings({ autoFillLimit: value });
+                                    }}
+                                    className="w-20 px-2 py-1 border border-neutral-300 rounded text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+                                />
+                            </div>
+                        )}
+
+                        {/* Current state hint */}
+                        {!sectionSettings.enabled ? (
+                            <div className="text-xs text-red-600 bg-red-50 border border-red-100 rounded px-3 py-2">
+                                This section is hidden from customers right now.
+                            </div>
+                        ) : lowestPricesProducts.filter((p) => p.isActive).length === 0 ? (
+                            <div className="text-xs text-blue-700 bg-blue-50 border border-blue-100 rounded px-3 py-2">
+                                {sectionSettings.autoFill
+                                    ? `No products selected — customers are seeing the ${sectionSettings.autoFillLimit} most discounted products automatically.`
+                                    : "No products selected and auto-fill is off — this section is empty for customers."}
+                            </div>
+                        ) : null}
+                    </div>
+                </div>
+            </div>
 
             {/* Page Content */}
             <div className="flex-1 px-6 pb-6">

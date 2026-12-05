@@ -248,13 +248,15 @@ export default function Home() {
           </div>
         ) : null}
 
-        {/* LOWEST PRICES EVER Section */}
-        <div className="md:px-4 lg:px-8">
-          <LowestPricesEver
-            activeTab={activeTab}
-            products={homeData.lowestPrices}
-          />
-        </div>
+        {/* LOWEST PRICES EVER Section - hidden when admin disabled it or it has no products */}
+        {homeData.lowestPrices && homeData.lowestPrices.length > 0 ? (
+          <div className="md:px-4 lg:px-8">
+            <LowestPricesEver
+              activeTab={activeTab}
+              products={homeData.lowestPrices}
+            />
+          </div>
+        ) : null}
 
         <div
           ref={contentRef}

@@ -90,3 +90,36 @@ export const reorderLowestPricesProducts = async (
     return response.data;
 };
 
+
+// ==================== Section Settings ====================
+
+export interface LowestPricesSettings {
+    enabled: boolean;      // Show/hide the whole section on the storefront
+    autoFill: boolean;     // Auto-show top-discounted products when none are selected
+    autoFillLimit: number; // How many products auto-fill shows
+}
+
+export interface LowestPricesSettingsResponse {
+    success: boolean;
+    message?: string;
+    data?: LowestPricesSettings;
+}
+
+// Get the "Lowest Prices Ever" section settings
+export const getLowestPricesSettings = async (): Promise<LowestPricesSettingsResponse> => {
+    const response = await api.get<LowestPricesSettingsResponse>(
+        "/admin/lowest-prices-products/settings"
+    );
+    return response.data;
+};
+
+// Update the "Lowest Prices Ever" section settings
+export const updateLowestPricesSettings = async (
+    settings: Partial<LowestPricesSettings>
+): Promise<LowestPricesSettingsResponse> => {
+    const response = await api.put<LowestPricesSettingsResponse>(
+        "/admin/lowest-prices-products/settings",
+        settings
+    );
+    return response.data;
+};

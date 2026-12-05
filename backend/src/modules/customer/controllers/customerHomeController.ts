@@ -9,6 +9,7 @@ import BestsellerCard from "../../../models/BestsellerCard";
 import LowestPricesProduct from "../../../models/LowestPricesProduct";
 import PromoStrip from "../../../models/PromoStrip";
 import Banner from "../../../models/Banner";
+import AppSettings from "../../../models/AppSettings";
 import mongoose from "mongoose";
 import { cache } from "../../../utils/cache";
 import { findSellersWithinRange } from "../../../utils/locationHelper";
@@ -292,67 +293,206 @@ export const getHomeContent = async (req: Request, res: Response) => {
       }),
     );
 
-    // 2. Lowest Prices Products - Get admin-selected products
-    // We fetch these irrespective of location radius to show preview on home page
-    const lowestPricesProductsQuery: any = {
-      isActive: true,
+    // 2. Lowest Prices Products
+    // Priority: admin-selected products -> auto-filled top-discounted products.
+    // The whole section can be switched off by the admin.
+    const appSettings = await AppSettings.getSettings();
+    const lowestPricesSettings = {
+      enabled: true,
+      autoFill: true,
+      autoFillLimit: 10,
+      ...((appSettings as any).lowestPricesSection || {}),
     };
 
-    const lowestPricesProducts = await LowestPricesProduct.find(
-      lowestPricesProductsQuery,
-    )
-      .populate({
-        path: "product",
-        select:
-          "productName mainImage variations netQuantity price mrp discount status publish category subcategory seller",
-        match: {
-          status: "Active",
-          publish: true,
-          // Removed location filter to show preview images irrespective of radius
+    const LOWEST_PRICES_PRODUCT_FIELDS =
+      "productName mainImage variations netQuantity price mrp discount status publish category subcategory seller";
+
+    // Best real discount for a product: variation price vs discPrice first
+    // (this is what the storefront actually charges), then top-level mrp vs price.
+    const bestDiscountOf = (product: any): number => {
+      const fromVariations = (product.variations || []).reduce(
+        (best: number, v: any) => {
+          const mrp = Number(v?.price) || 0;
+          const sell = Number(v?.discPrice) || 0;
+          if (mrp > 0 && sell > 0 && mrp > sell) {
+            return Math.max(best, Math.round(((mrp - sell) / mrp) * 100));
+          }
+          return best;
         },
+        0,
+      );
+      if (fromVariations > 0) return fromVariations;
+
+      const mrp = Number(product.mrp) || 0;
+      const price = Number(product.price) || 0;
+      if (mrp > 0 && price > 0 && mrp > price) {
+        return Math.round(((mrp - price) / mrp) * 100);
+      }
+      return 0;
+    };
+
+    const toLowestPricesCard = (product: any) => {
+      // Check if the product's seller is within range.
+      // If no location provided (nearbySellerIds is empty), all products are available.
+      const isAvailable =
+        nearbySellerIds && nearbySellerIds.length > 0 && product.seller
+          ? nearbySellerIds.some(
+            (id) => id.toString() === product.seller.toString(),
+          )
+          : true; // Default available when no location sent
+
+      const fallbackImage =
+        product.mainImage ||
+        product.variations?.find((v: any) => !!v.image)?.image ||
+        "";
+
+      return {
+        id: product._id.toString(),
+        _id: product._id.toString(),
+        productName: product.productName,
+        name: product.productName,
+        mainImage: fallbackImage,
+        imageUrl: fallbackImage,
+        price: product.price,
+        mrp: product.mrp || product.price,
+        // Keep variations so the card can show the real discounted price
+        variations: product.variations || [],
+        discount: bestDiscountOf(product) || product.discount || 0,
+        categoryId: product.category?.toString() || "",
+        subcategory: product.subcategory?.toString() || "",
+        status: product.status,
+        publish: product.publish,
+        isAvailable,
+        seller: product.seller,
+      };
+    };
+
+    let validLowestPricesProducts: any[] = [];
+
+    if (lowestPricesSettings.enabled) {
+      // We fetch these irrespective of location radius to show preview on home page
+      const lowestPricesProducts = await LowestPricesProduct.find({
+        isActive: true,
       })
-      .sort({ order: 1 })
-      .lean();
+        .populate({
+          path: "product",
+          select: LOWEST_PRICES_PRODUCT_FIELDS,
+          match: {
+            status: "Active",
+            publish: true,
+            // Removed location filter to show preview images irrespective of radius
+          },
+        })
+        .sort({ order: 1 })
+        .lean();
 
-    // Filter out any products that were null (due to match condition)
-    const validLowestPricesProducts = lowestPricesProducts
-      .filter((item: any) => item.product !== null)
-      .map((item: any) => {
-        const product = item.product;
-        // Check if the product's seller is within range
-        // Check if the product's seller is within range.
-        // If no location provided (nearbySellerIds is empty), all products are available.
-        const isAvailable =
-          nearbySellerIds && nearbySellerIds.length > 0 && product.seller
-            ? nearbySellerIds.some(
-              (id) => id.toString() === product.seller.toString(),
-            )
-            : true; // Default available when no location sent
+      // Filter out any products that were null (due to match condition)
+      validLowestPricesProducts = lowestPricesProducts
+        .filter((item: any) => item.product !== null)
+        .map((item: any) => toLowestPricesCard(item.product));
 
-        const fallbackImage = product.mainImage || product.variations?.find((v: any) => !!v.image)?.image || "";
+      // Nothing curated by the admin: fall back to the genuinely most-discounted products.
+      if (
+        validLowestPricesProducts.length === 0 &&
+        lowestPricesSettings.autoFill
+      ) {
+        const limit = Math.min(
+          Math.max(Number(lowestPricesSettings.autoFillLimit) || 10, 1),
+          50,
+        );
 
-        return {
-          id: product._id.toString(),
-          _id: product._id.toString(),
-          productName: product.productName,
-          name: product.productName,
-          mainImage: fallbackImage,
-          imageUrl: fallbackImage,
-          price: product.price,
-          mrp: product.mrp || product.price,
-          discount:
-            product.discount ||
-            (product.mrp && product.price
-              ? Math.round(((product.mrp - product.price) / product.mrp) * 100)
-              : 0),
-          categoryId: product.category?.toString() || "",
-          subcategory: product.subcategory?.toString() || "",
-          status: product.status,
-          publish: product.publish,
-          isAvailable,
-          seller: product.seller,
-        };
-      });
+        const discountedProducts = await Product.aggregate([
+          { $match: { status: "Active", publish: true } },
+          {
+            $addFields: {
+              _variationDiscount: {
+                $max: {
+                  $map: {
+                    input: { $ifNull: ["$variations", []] },
+                    as: "v",
+                    in: {
+                      $cond: [
+                        {
+                          $and: [
+                            { $gt: ["$$v.discPrice", 0] },
+                            { $gt: ["$$v.price", "$$v.discPrice"] },
+                          ],
+                        },
+                        {
+                          $multiply: [
+                            {
+                              $divide: [
+                                { $subtract: ["$$v.price", "$$v.discPrice"] },
+                                "$$v.price",
+                              ],
+                            },
+                            100,
+                          ],
+                        },
+                        0,
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          },
+          {
+            $addFields: {
+              _bestDiscount: {
+                $cond: [
+                  { $gt: [{ $ifNull: ["$_variationDiscount", 0] }, 0] },
+                  "$_variationDiscount",
+                  {
+                    $cond: [
+                      {
+                        $and: [
+                          { $gt: [{ $ifNull: ["$mrp", 0] }, 0] },
+                          { $gt: ["$mrp", "$price"] },
+                        ],
+                      },
+                      {
+                        $multiply: [
+                          {
+                            $divide: [
+                              { $subtract: ["$mrp", "$price"] },
+                              "$mrp",
+                            ],
+                          },
+                          100,
+                        ],
+                      },
+                      0,
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+          { $match: { _bestDiscount: { $gt: 0 } } },
+          { $sort: { _bestDiscount: -1, createdAt: -1 } },
+          { $limit: limit },
+          {
+            $project: {
+              productName: 1,
+              mainImage: 1,
+              variations: 1,
+              netQuantity: 1,
+              price: 1,
+              mrp: 1,
+              discount: 1,
+              status: 1,
+              publish: 1,
+              category: 1,
+              subcategory: 1,
+              seller: 1,
+            },
+          },
+        ]);
+
+        validLowestPricesProducts = discountedProducts.map(toLowestPricesCard);
+      }
+    }
 
     // 3. Categories for Tiles (Grocery, Snacks, etc)
     const categories = await Category.find({
@@ -670,7 +810,7 @@ export const getHomeContent = async (req: Request, res: Response) => {
       success: true,
       data: {
         bestsellers,
-        lowestPrices: validLowestPricesProducts, // Admin-selected products for LowestPricesEver section
+        lowestPrices: validLowestPricesProducts, // Admin-selected, else auto-filled top-discounted products
         categories,
         // Dynamic sections created by admin
         homeSections: dynamicSections,
