@@ -926,10 +926,6 @@ function AppContent() {
                                     }
                                   />
                                   <Route
-                                    path="/stores"
-                                    element={<Stores />}
-                                  />
-                                  <Route
                                     path="/store/:sellerId"
                                     element={<SellerStore />}
                                   />

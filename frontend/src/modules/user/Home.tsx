@@ -45,7 +45,6 @@ export default function Home() {
     trending: [],
     cookingIdeas: [],
   });
-  const [showAllStores, setShowAllStores] = useState(false);
 
   const [products, setProducts] = useState<any[]>([]);
 
@@ -206,11 +205,13 @@ export default function Home() {
                 {activeTab === "all" ? "Stores Near You" : `${activeTab} Stores Near You`}
               </h2>
               {homeData.nearbyStores && homeData.nearbyStores.length > 0 && (
-                <div 
-                  onClick={() => setShowAllStores(!showAllStores)}
+                <button
+                  type="button"
+                  onClick={() => navigate("/stores")}
+                  aria-label="View all stores"
                   className="flex items-center gap-2 text-[#8b5cf6] font-bold text-xs md:text-base cursor-pointer hover:underline bg-violet-50 px-3 md:px-4 py-1.5 md:py-2 rounded-full transition-all hover:bg-violet-100 flex-shrink-0"
                 >
-                  <span>{showAllStores ? "Show Less" : "View All"}</span>
+                  <span>View All</span>
                   <svg 
                     width="16" 
                     height="16" 
@@ -218,20 +219,15 @@ export default function Home() {
                     fill="none" 
                     stroke="currentColor" 
                     strokeWidth="3"
-                    className={`transition-transform duration-300 ${showAllStores ? 'rotate-90' : ''}`}
                   >
                     <path d="M9 18l6-6-6-6" />
                   </svg>
-                </div>
+                </button>
               )}
             </div>
             
             {homeData.nearbyStores && homeData.nearbyStores.length > 0 ? (
-              <div className={`
-                ${showAllStores 
-                  ? 'grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-5' 
-                  : 'grid grid-flow-col auto-cols-[140px] md:auto-cols-[210px] lg:auto-cols-[230px] gap-3 md:gap-5 pb-6 items-stretch overflow-x-auto hide-scrollbar -mx-4 px-4 md:mx-0 md:px-0 scroll-smooth'}
-              `}>
+              <div className="grid grid-flow-col auto-cols-[140px] md:auto-cols-[210px] lg:auto-cols-[230px] gap-3 md:gap-5 pb-6 items-stretch overflow-x-auto hide-scrollbar -mx-4 px-4 md:mx-0 md:px-0 scroll-smooth">
                 {homeData.nearbyStores.map((store: any) => (
                   <div key={store.id} className="h-full w-full">
                     <StoreCard store={store} />
