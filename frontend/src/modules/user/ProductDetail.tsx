@@ -507,9 +507,9 @@ export default function ProductDetail() {
           </div>
         )}
 
-        <div className="md:flex md:gap-8 md:py-3 lg:px-8 lg:py-4 md:items-start w-full">
+        <div className="md:flex md:gap-8 md:py-0 lg:px-8 lg:py-0 md:items-start w-full">
           {/* Left Column - Image Gallery */}
-          <div className="md:w-[45%] lg:w-[42%] md:sticky md:top-28 flex-shrink-0 z-20">
+          <div className="md:w-[45%] lg:w-[42%] md:sticky md:top-[68px] flex-shrink-0 z-20">
             {/* Product Image Gallery */}
             <div className="relative w-full bg-gradient-to-br from-neutral-100 to-neutral-200 overflow-hidden md:rounded-[2rem] md:shadow-sm md:border md:border-neutral-200 group/gallery">
               
