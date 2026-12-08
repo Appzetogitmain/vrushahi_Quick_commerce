@@ -86,7 +86,56 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Keep other open tabs in step: signing in as a different role in one tab
+  // replaces the single stored session, so a stale tab must not keep showing
+  // the old user (its requests would go out with the new role's token).
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== "authToken" && event.key !== "userData") return;
+
+      const storedToken = getAuthToken();
+      const storedUser = localStorage.getItem("userData");
+
+      if (storedToken && storedUser) {
+        try {
+          setToken(storedToken);
+          setUser(JSON.parse(storedUser));
+          setIsAuthenticated(true);
+          return;
+        } catch {
+          // fall through to signed-out state
+        }
+      }
+
+      setToken(null);
+      setUser(null);
+      setIsAuthenticated(false);
+    };
+
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, []);
+
   const login = (newToken: string, userData: User) => {
+    // One session per browser: if a different role (Customer / Seller /
+    // Delivery / Admin) is already signed in here, tear that session down
+    // first so its FCM registration and cached data don't leak into the new
+    // one. Storage keys stay "authToken" / "userData" so the Flutter wrapper
+    // keeps working unchanged.
+    const previousRaw = localStorage.getItem("userData");
+    if (previousRaw) {
+      try {
+        const previous = JSON.parse(previousRaw);
+        const previousType = previous?.userType || previous?.role;
+        const nextType = (userData as any)?.userType || (userData as any)?.role;
+        if (previousType && nextType && previousType !== nextType) {
+          removeAuthToken();
+        }
+      } catch {
+        removeAuthToken();
+      }
+    }
+
     setToken(newToken);
     setUser(userData);
     setIsAuthenticated(true);

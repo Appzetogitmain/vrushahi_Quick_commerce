@@ -327,7 +327,7 @@ function AppContent() {
                         <Route
                           path="/login"
                           element={
-                            <PublicRoute>
+                            <PublicRoute userType="Customer">
                               <Suspense fallback={<IconLoader forceShow />}>
                                 <Login />
                               </Suspense>
@@ -338,7 +338,7 @@ function AppContent() {
                         <Route
                           path="/seller/login"
                           element={
-                            <PublicRoute>
+                            <PublicRoute userType="Seller">
                               <Suspense fallback={<IconLoader forceShow />}>
                                 <SellerLogin />
                               </Suspense>
@@ -348,7 +348,7 @@ function AppContent() {
                         <Route
                           path="/seller/signup"
                           element={
-                            <PublicRoute>
+                            <PublicRoute userType="Seller">
                               <Suspense fallback={<IconLoader forceShow />}>
                                 <SellerSignUp />
                               </Suspense>
@@ -358,7 +358,7 @@ function AppContent() {
                         <Route
                           path="/delivery/login"
                           element={
-                            <PublicRoute>
+                            <PublicRoute userType="Delivery">
                               <Suspense fallback={<IconLoader forceShow />}>
                                 <DeliveryLogin />
                               </Suspense>
@@ -368,7 +368,7 @@ function AppContent() {
                         <Route
                           path="/delivery/signup"
                           element={
-                            <PublicRoute>
+                            <PublicRoute userType="Delivery">
                               <Suspense fallback={<IconLoader forceShow />}>
                                 <DeliverySignUp />
                               </Suspense>
@@ -378,7 +378,7 @@ function AppContent() {
                         <Route
                           path="/admin/login"
                           element={
-                            <PublicRoute>
+                            <PublicRoute userType="Admin">
                               <Suspense fallback={<IconLoader forceShow />}>
                                 <AdminLogin />
                               </Suspense>

@@ -94,7 +94,10 @@ export default function HomeHero({
   const [currentSearchIndex, setCurrentSearchIndex] = useState(0);
   const [, setIsSticky] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
-  const [indicatorStyle, setIndicatorStyle] = useState({ left: 0, width: 0 });
+  const [indicatorStyle, setIndicatorStyle] = useState({ left: 0, width: 0, top: 0 });
+  // The strip repeats its tabs so sideways scrolling never dead-ends; only
+  // turned on once the categories actually overflow the row.
+  const [loopTabs, setLoopTabs] = useState(false);
 
   // Pin the search + category bar to the top of the screen while scrolling.
   // CSS `position: sticky` cannot be used here: an ancestor in the app shell
@@ -320,10 +323,13 @@ export default function HomeHero({
           // This ensures the indicator stays aligned even when container scrolls
           const left = activeTabButton.offsetLeft;
           const width = activeTabButton.offsetWidth;
+          // On desktop the strip wraps onto several rows, so the underline has
+          // to follow the active tab's row instead of sitting at the bottom.
+          const top = activeTabButton.offsetTop + activeTabButton.offsetHeight - 4;
 
           // Ensure valid values
           if (width > 0) {
-            setIndicatorStyle({ left, width });
+            setIndicatorStyle({ left, width, top });
           }
 
           // Scroll the container to bring the active tab into view (only when tab changes)
@@ -379,6 +385,135 @@ export default function HomeHero({
     };
   }, [activeTab]);
 
+  // Measure whether the category strip overflows; only then is it worth
+  // repeating the tabs so the user can keep swiping without hitting an end.
+  useEffect(() => {
+    const container = tabsContainerRef.current;
+    if (!container) return;
+
+    const measureOverflow = () => {
+      const singlePassWidth = loopTabs
+        ? container.scrollWidth / 2
+        : container.scrollWidth;
+      setLoopTabs(singlePassWidth > container.clientWidth + 8);
+    };
+
+    measureOverflow();
+    window.addEventListener("resize", measureOverflow);
+    const t = setTimeout(measureOverflow, 400);
+
+    return () => {
+      window.removeEventListener("resize", measureOverflow);
+      clearTimeout(t);
+    };
+  }, [tabs.length, loopTabs]);
+
+  // Endless sideways scrolling: the tabs are rendered twice, so when the user
+  // passes the end of the first pass we silently jump back by one pass and the
+  // list appears to run forever in both directions.
+  useEffect(() => {
+    const container = tabsContainerRef.current;
+    if (!container || !loopTabs) return;
+
+    const handleLoopScroll = () => {
+      const half = container.scrollWidth / 2;
+      if (half <= 0) return;
+
+      let next: number | null = null;
+      if (container.scrollLeft >= half) next = container.scrollLeft - half;
+      else if (container.scrollLeft <= 0) next = container.scrollLeft + half;
+      if (next === null) return;
+
+      // Jump without animating, otherwise smooth scrolling fights the loop.
+      const previousBehavior = container.style.scrollBehavior;
+      container.style.scrollBehavior = "auto";
+      container.scrollLeft = next;
+      container.style.scrollBehavior = previousBehavior;
+    };
+
+    container.addEventListener("scroll", handleLoopScroll, { passive: true });
+    return () => container.removeEventListener("scroll", handleLoopScroll);
+  }, [loopTabs, tabs.length]);
+
+  // Marquee: the strip drifts along on its own so every category comes past
+  // without the user having to swipe. It pauses while they interact with it
+  // (hover, drag, pick a tab) and picks up again once they stop.
+  useEffect(() => {
+    const container = tabsContainerRef.current;
+    if (!container || !loopTabs) return;
+
+    const prefersReducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    if (prefersReducedMotion) return;
+
+    const SPEED = 24; // pixels per second
+    const RESUME_DELAY = 2000; // quiet time before drifting again
+
+    let frame = 0;
+    let lastTime = 0;
+    let paused = false;
+    let resumeTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const pause = () => {
+      paused = true;
+      if (resumeTimer) clearTimeout(resumeTimer);
+    };
+    const resumeSoon = () => {
+      if (resumeTimer) clearTimeout(resumeTimer);
+      resumeTimer = setTimeout(() => {
+        paused = false;
+        lastTime = 0;
+      }, RESUME_DELAY);
+    };
+    const pauseThenResume = () => {
+      pause();
+      resumeSoon();
+    };
+
+    const step = (time: number) => {
+      frame = requestAnimationFrame(step);
+      if (paused || document.hidden) {
+        lastTime = time;
+        return;
+      }
+      if (!lastTime) {
+        lastTime = time;
+        return;
+      }
+      const elapsed = time - lastTime;
+      lastTime = time;
+
+      // Move without animation so the loop's wrap-around stays invisible.
+      const previousBehavior = container.style.scrollBehavior;
+      container.style.scrollBehavior = "auto";
+      container.scrollLeft += (SPEED * elapsed) / 1000;
+      container.style.scrollBehavior = previousBehavior;
+    };
+
+    frame = requestAnimationFrame(step);
+
+    container.addEventListener("pointerenter", pause);
+    container.addEventListener("pointerleave", resumeSoon);
+    container.addEventListener("pointerdown", pause);
+    container.addEventListener("pointerup", resumeSoon);
+    container.addEventListener("touchstart", pause, { passive: true });
+    container.addEventListener("touchend", pauseThenResume, { passive: true });
+    container.addEventListener("wheel", pauseThenResume, { passive: true });
+
+    return () => {
+      cancelAnimationFrame(frame);
+      if (resumeTimer) clearTimeout(resumeTimer);
+      container.removeEventListener("pointerenter", pause);
+      container.removeEventListener("pointerleave", resumeSoon);
+      container.removeEventListener("pointerdown", pause);
+      container.removeEventListener("pointerup", resumeSoon);
+      container.removeEventListener("touchstart", pause);
+      container.removeEventListener("touchend", pauseThenResume);
+      container.removeEventListener("wheel", pauseThenResume);
+    };
+  }, [loopTabs, tabs.length]);
+
   const handleTabClick = (tabId: string) => {
     if (activeTab === tabId) return; // Already active
     onTabChange?.(tabId);
@@ -387,6 +522,9 @@ export default function HomeHero({
   const activeTabData = tabs.find(t => t.id === activeTab);
   const theme = getTheme(activeTabData?.theme || activeTab || "all");
   const heroGradient = `linear-gradient(to bottom right, ${theme.primary[0]}, ${theme.primary[1]}, ${theme.primary[2]})`;
+
+  // One pass normally, two when the strip loops.
+  const tabPasses = loopTabs ? [0, 1] : [0];
 
   const isHome = activeTab === "all";
   const deliveryTime = appConfig?.estimatedDeliveryTime || "24 minutes";
@@ -601,6 +739,22 @@ export default function HomeHero({
 
           {/* Actions: notifications, account, cart (desktop only) */}
           <div className={`hidden md:flex md:items-center md:gap-5 lg:gap-7 md:flex-shrink-0 ${isHome ? 'text-black' : 'text-white'}`}>
+            <button
+              type="button"
+              onClick={() => navigate('/categories')}
+              className="flex flex-col items-center gap-0.5 hover:opacity-70 transition-opacity"
+              title="All categories">
+              <span className={`p-2 rounded-full transition-all active:scale-90 ${isHome ? 'bg-black/5 hover:bg-black/10' : 'bg-white/20 hover:bg-white/30'}`}>
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                  <rect x="3.75" y="3.75" width="6.5" height="6.5" rx="2" stroke="currentColor" strokeWidth="1.5" />
+                  <rect x="13.75" y="3.75" width="6.5" height="6.5" rx="2" stroke="currentColor" strokeWidth="1.5" />
+                  <rect x="3.75" y="13.75" width="6.5" height="6.5" rx="2" stroke="currentColor" strokeWidth="1.5" />
+                  <rect x="13.75" y="13.75" width="6.5" height="6.5" rx="2" stroke="currentColor" strokeWidth="1.5" />
+                </svg>
+              </span>
+              <span className="text-[12px] font-bold leading-none">Categories</span>
+            </button>
+
             {showNotificationBell && (
               <div className="flex flex-col items-center gap-0.5">
                 <CustomerNotificationBell
@@ -631,8 +785,29 @@ export default function HomeHero({
 
         {/* Category Tabs */}
         <div
-          className="border-b border-neutral-400/40 w-full"
+          className="border-b border-neutral-400/40 w-full relative"
           style={{ paddingBottom: 0 }}>
+          {/* Mobile: the header actions row is hidden, so the way into the full
+              category list sits pinned at the end of the strip. */}
+          {loopTabs && (
+            <button
+              type="button"
+              onClick={() => navigate('/categories')}
+              aria-label="All categories"
+              className="md:hidden absolute right-0 top-0 bottom-0 z-30 pl-6 pr-3 flex items-center"
+              style={{
+                background: `linear-gradient(to right, transparent, ${isHome ? "#cdbae0" : theme.primary[2]} 40%)`,
+              }}>
+              <span className="w-9 h-9 rounded-full bg-black/10 flex items-center justify-center text-neutral-900 active:scale-90 transition-transform">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                  <rect x="3.75" y="3.75" width="6.5" height="6.5" rx="2" stroke="currentColor" strokeWidth="1.8" />
+                  <rect x="13.75" y="3.75" width="6.5" height="6.5" rx="2" stroke="currentColor" strokeWidth="1.8" />
+                  <rect x="3.75" y="13.75" width="6.5" height="6.5" rx="2" stroke="currentColor" strokeWidth="1.8" />
+                  <rect x="13.75" y="13.75" width="6.5" height="6.5" rx="2" stroke="currentColor" strokeWidth="1.8" />
+                </svg>
+              </span>
+            </button>
+          )}
           <div
             ref={tabsContainerRef}
             className="relative flex gap-3 md:gap-6 overflow-x-auto scrollbar-hide -mx-4 md:mx-0 px-4 md:px-6 lg:px-8 md:max-w-7xl md:mx-auto scroll-smooth py-1.5"
@@ -640,24 +815,30 @@ export default function HomeHero({
             {/* Sliding Indicator */}
             {indicatorStyle.width > 0 && (
               <div
-                className="absolute bottom-1 h-1 bg-neutral-900 rounded-t-lg transition-all duration-300 ease-out pointer-events-none"
+                className="absolute h-1 bg-neutral-900 rounded-t-lg transition-all duration-300 ease-out pointer-events-none"
                 style={{
                   left: `${indicatorStyle.left}px`,
                   width: `${indicatorStyle.width}px`,
-                  transition: "left 0.3s cubic-bezier(0.4, 0, 0.2, 1), width 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
+                  top: `${indicatorStyle.top}px`,
+                  transition: "left 0.3s cubic-bezier(0.4, 0, 0.2, 1), width 0.3s cubic-bezier(0.4, 0, 0.2, 1), top 0.3s cubic-bezier(0.4, 0, 0.2, 1)",
                   zIndex: 0,
                 }}
               />
             )}
 
-            {tabs.map((tab) => {
+            {tabPasses.map((pass) =>
+              tabs.map((tab) => {
               const isActive = activeTab === tab.id;
               const tabColor = isActive ? "text-neutral-900" : "text-neutral-800";
 
               return (
                 <button
-                  key={tab.id}
+                  key={`${tab.id}-${pass}`}
+                  aria-hidden={pass > 0}
+                  tabIndex={pass > 0 ? -1 : undefined}
                   ref={(el) => {
+                    // Only the first pass drives the underline position.
+                    if (pass > 0) return;
                     if (el) {
                       tabRefs.current.set(tab.id, el);
                     } else {
@@ -694,7 +875,8 @@ export default function HomeHero({
                   </span>
                 </button>
               );
-            })}
+              })
+            )}
           </div>
         </div>
       </div>
