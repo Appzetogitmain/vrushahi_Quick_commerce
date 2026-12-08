@@ -7,7 +7,7 @@ import OTPInput from '../../components/OTPInput';
 import PolicyModal from '../../components/PolicyModal';
 import Lottie from 'lottie-react';
 import groceryAnimation from '../../../assets/animation/Grocery-animation.json';
-import logoImg from '@assets/vrumarket-logo/WhatsApp_Image_2026-07-29_at_16.30.57-removebg-preview.png';
+import logoImg from '@assets/vrumarket-logo/vrumarket-user-logo.png';
 
 export default function Login() {
   const navigate = useNavigate();
@@ -20,6 +20,22 @@ export default function Login() {
   const [showPolicy, setShowPolicy] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
   const [policyType, setPolicyType] = useState<{ type: 'customer' | 'delivery' | 'seller', title?: string }>({ type: 'customer' });
+  // On phones the on-screen keyboard covers the lower half of the screen. When
+  // a field takes focus we shrink the artwork and scroll the field into view so
+  // it never ends up behind the keyboard.
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const inputSectionRef = useRef<HTMLDivElement>(null);
+
+  const handleFieldFocus = () => {
+    setKeyboardOpen(true);
+    // Wait for the keyboard animation and the layout shrink before scrolling.
+    setTimeout(() => {
+      inputSectionRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }, 350);
+  };
 
   useEffect(() => {
     let interval: NodeJS.Timeout;
@@ -84,7 +100,7 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-green-50 to-green-100 flex flex-col relative overflow-x-hidden overflow-y-auto">
+    <div className="min-h-screen min-h-[100svh] bg-gradient-to-br from-green-50 to-green-100 flex flex-col relative overflow-x-hidden overflow-y-auto">
 
       {/* Background Decorative Elements */}
       <div className="absolute top-[-10%] left-[-10%] w-64 h-64 bg-green-200 rounded-full mix-blend-multiply filter blur-3xl opacity-30 animate-blob pointer-events-none"></div>
@@ -92,30 +108,45 @@ export default function Login() {
       <div className="absolute bottom-[-10%] left-[20%] w-64 h-64 bg-yellow-200 rounded-full mix-blend-multiply filter blur-3xl opacity-30 animate-blob animation-delay-4000 pointer-events-none"></div>
 
       {/* Main Content Wrapper */}
-      <div className="flex-1 flex flex-col items-center justify-center w-full p-4 min-h-[500px] relative z-10">
+      <div className="flex-1 flex flex-col items-center justify-center w-full p-4 sm:min-h-[500px] relative z-10">
         {/* Main Card */}
-        <div className="w-full max-w-md bg-white/80 backdrop-blur-xl rounded-3xl shadow-2xl overflow-hidden border border-white/50 relative transition-all duration-300">
+        <div className="w-full max-w-md bg-white/90 backdrop-blur-xl rounded-[28px] shadow-[0_24px_60px_-20px_rgba(76,29,149,0.25)] overflow-hidden border border-white/60 relative transition-all duration-300">
 
         {/* Animation Section */}
         <div className="w-full bg-gradient-to-b from-white/50 to-transparent p-6 pb-0 flex flex-col items-center">
           {/* Logo */}
-          <div className="mb-2">
+          <div className="mb-1">
             <img
               src={logoImg}
-              alt="Vrushahi"
-              className="h-16 w-auto object-contain drop-shadow-md mix-blend-multiply"
+              alt="VruMarket"
+              draggable={false}
+              className={`w-auto object-contain select-none pointer-events-none transition-all duration-300 sm:h-32 ${
+                keyboardOpen ? 'h-16' : 'h-28'
+              }`}
             />
           </div>
 
           {/* Lottie Animation */}
-          <div className="w-64 h-64 sm:w-72 sm:h-72">
+          <div
+            className={`-mt-2 overflow-hidden transition-all duration-300 sm:w-60 sm:h-60 sm:opacity-100 ${
+              keyboardOpen ? 'w-0 h-0 opacity-0' : 'w-52 h-52 opacity-100'
+            }`}>
             <Lottie animationData={groceryAnimation} loop={true} />
           </div>
 
-          <h2 className="text-2xl font-bold text-neutral-800 text-center mt-[-20px] mb-2">
+          {/* The negative margin closes the gap under the animation's padding.
+              With the animation collapsed it would ride up onto the logo, so
+              it only applies while the artwork is showing. */}
+          <h2
+            className={`text-[26px] sm:text-3xl font-black tracking-tight text-neutral-800 text-center mb-2 sm:mt-[-16px] ${
+              keyboardOpen ? 'mt-3' : 'mt-[-16px]'
+            }`}>
             {showOTP ? 'Verification' : 'Welcome Back!'}
           </h2>
-          <p className="text-neutral-500 text-center text-sm mb-6 px-8 leading-relaxed">
+          <p
+            className={`text-neutral-500 text-center text-sm px-6 leading-relaxed transition-all duration-300 ${
+              keyboardOpen ? 'mb-4' : 'mb-6'
+            }`}>
             {showOTP
               ? `Enter the code sent to +91 ${mobileNumber}`
               : 'Groceries delivered in 24 minutes. Login to continue.'}
@@ -123,18 +154,23 @@ export default function Login() {
         </div>
 
         {/* Input Section */}
-        <div className="px-8 pb-8">
+        <div
+          ref={inputSectionRef}
+          className="px-8 pb-8 scroll-mt-4"
+          onFocusCapture={handleFieldFocus}
+          onBlurCapture={() => setKeyboardOpen(false)}>
           {!showOTP ? (
             <div className="space-y-4">
               <div className="relative group">
-                <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                  <span className="text-neutral-400 font-medium text-lg">+91</span>
+                <div className="absolute inset-y-0 left-0 pl-4 pr-3 flex items-center pointer-events-none">
+                  <span className="text-neutral-600 font-semibold text-lg">+91</span>
+                  <span className="ml-3 h-6 w-px bg-neutral-200" />
                 </div>
                 <input
                   type="tel"
                   value={mobileNumber}
                   onChange={(e) => setMobileNumber(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                  className="block w-full pl-14 pr-4 py-4 bg-neutral-50 border border-neutral-200 rounded-xl text-lg font-medium text-neutral-900 placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-[#ba9af7]/50 focus:border-[#ba9af7] transition-all"
+                  className="block w-full pl-[72px] pr-4 py-4 bg-neutral-50 border border-neutral-200 rounded-2xl text-lg font-semibold tracking-wide text-neutral-900 placeholder:font-normal placeholder-neutral-400 focus:outline-none focus:ring-4 focus:ring-[#ba9af7]/25 focus:border-[#ba9af7] focus:bg-white transition-all"
                   placeholder="Enter mobile number"
                   maxLength={10}
                   disabled={loading}
@@ -155,9 +191,9 @@ export default function Login() {
               <button
                 onClick={handleContinue}
                 disabled={mobileNumber.length !== 10 || loading}
-                className={`w-full py-3 px-6 rounded-[1rem] font-semibold text-lg shadow-lg hover:shadow-xl transform hover:-translate-y-0.5 transition-all duration-200 ${mobileNumber.length === 10 && !loading
-                  ? 'bg-[#ba9af7] text-white'
-                  : 'bg-neutral-200 text-neutral-400 cursor-not-allowed'
+                className={`w-full py-3.5 px-6 rounded-2xl font-bold text-lg transition-all duration-200 ${mobileNumber.length === 10 && !loading
+                  ? 'bg-[#ba9af7] text-white shadow-lg shadow-[#ba9af7]/40 hover:bg-[#a985f3] hover:shadow-xl hover:-translate-y-0.5 active:translate-y-0'
+                  : 'bg-neutral-100 text-neutral-400 cursor-not-allowed'
                   }`}
               >
                 {loading ? (

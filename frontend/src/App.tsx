@@ -38,6 +38,8 @@ const Invoice = lazyWithRetry(() => import("./modules/user/Invoice"));
 const Login = lazyWithRetry(() => import("./modules/user/Login"));
 
 const AboutUs = lazyWithRetry(() => import("./modules/user/AboutUs"));
+const DeliverWithUs = lazyWithRetry(() => import("./modules/user/DeliverWithUs"));
+const SellOnVruMarket = lazyWithRetry(() => import("./modules/user/SellOnVruMarket"));
 const Support = lazyWithRetry(() => import("./modules/user/Support"));
 const FAQ = lazyWithRetry(() => import("./modules/user/FAQ"));
 const Wishlist = lazyWithRetry(() => import("./modules/user/Wishlist"));
@@ -854,6 +856,14 @@ function AppContent() {
                                         <Account />
                                       </ProtectedRoute>
                                     }
+                                  />
+                                  <Route
+                                    path="/deliver-with-us"
+                                    element={<DeliverWithUs />}
+                                  />
+                                  <Route
+                                    path="/sell-on-vrumarket"
+                                    element={<SellOnVruMarket />}
                                   />
                                   <Route
                                     path="/about-us"

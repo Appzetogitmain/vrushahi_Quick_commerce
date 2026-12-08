@@ -31,9 +31,9 @@ const HELP_LINKS: FooterLink[] = [
 ];
 
 const PARTNER_LINKS: FooterLink[] = [
-  { label: 'Sell on VruMarket', to: '/seller/signup' },
+  { label: 'Sell on VruMarket', to: '/sell-on-vrumarket' },
   { label: 'Seller Login', to: '/seller/login' },
-  { label: 'Deliver with Us', to: '/delivery/signup' },
+  { label: 'Deliver with Us', to: '/deliver-with-us' },
   { label: 'Delivery Partner Login', to: '/delivery/login' },
 ];
 
