@@ -395,7 +395,13 @@ export default function HomeHero({
       const singlePassWidth = loopTabs
         ? container.scrollWidth / 2
         : container.scrollWidth;
-      setLoopTabs(singlePassWidth > container.clientWidth + 8);
+      // Loop when one pass already overflows, or - on wide screens, where the
+      // tabs often fit - when there are enough of them that two passes do.
+      // Without this the strip never scrolls at all on a large monitor.
+      const overflows = singlePassWidth > container.clientWidth + 8;
+      const canLoopWide =
+        tabs.length >= 5 && singlePassWidth * 2 > container.clientWidth + 8;
+      setLoopTabs(overflows || canLoopWide);
     };
 
     measureOverflow();
@@ -454,6 +460,10 @@ export default function HomeHero({
     let lastTime = 0;
     let paused = false;
     let resumeTimer: ReturnType<typeof setTimeout> | undefined;
+    // Track the offset ourselves as a float: writing sub-pixel increments
+    // straight to scrollLeft gets rounded away on some browsers / zoom
+    // levels, and the strip then never moves at all.
+    let offset = container.scrollLeft;
 
     const pause = () => {
       paused = true;
@@ -484,17 +494,23 @@ export default function HomeHero({
       const elapsed = time - lastTime;
       lastTime = time;
 
+      // Re-sync if something else moved the strip (a tap, the loop wrap).
+      if (Math.abs(container.scrollLeft - offset) > 2) {
+        offset = container.scrollLeft;
+      }
+      offset += (SPEED * elapsed) / 1000;
+
       // Move without animation so the loop's wrap-around stays invisible.
       const previousBehavior = container.style.scrollBehavior;
       container.style.scrollBehavior = "auto";
-      container.scrollLeft += (SPEED * elapsed) / 1000;
+      container.scrollLeft = offset;
       container.style.scrollBehavior = previousBehavior;
     };
 
     frame = requestAnimationFrame(step);
 
-    container.addEventListener("pointerenter", pause);
-    container.addEventListener("pointerleave", resumeSoon);
+    // No pause on hover: a cursor parked over the header would otherwise
+    // freeze the strip indefinitely. Only real interaction pauses it.
     container.addEventListener("pointerdown", pause);
     container.addEventListener("pointerup", resumeSoon);
     container.addEventListener("touchstart", pause, { passive: true });
@@ -504,8 +520,6 @@ export default function HomeHero({
     return () => {
       cancelAnimationFrame(frame);
       if (resumeTimer) clearTimeout(resumeTimer);
-      container.removeEventListener("pointerenter", pause);
-      container.removeEventListener("pointerleave", resumeSoon);
       container.removeEventListener("pointerdown", pause);
       container.removeEventListener("pointerup", resumeSoon);
       container.removeEventListener("touchstart", pause);
@@ -787,27 +801,6 @@ export default function HomeHero({
         <div
           className="border-b border-neutral-400/40 w-full relative"
           style={{ paddingBottom: 0 }}>
-          {/* Mobile: the header actions row is hidden, so the way into the full
-              category list sits pinned at the end of the strip. */}
-          {loopTabs && (
-            <button
-              type="button"
-              onClick={() => navigate('/categories')}
-              aria-label="All categories"
-              className="md:hidden absolute right-0 top-0 bottom-0 z-30 pl-6 pr-3 flex items-center"
-              style={{
-                background: `linear-gradient(to right, transparent, ${isHome ? "#cdbae0" : theme.primary[2]} 40%)`,
-              }}>
-              <span className="w-9 h-9 rounded-full bg-black/10 flex items-center justify-center text-neutral-900 active:scale-90 transition-transform">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                  <rect x="3.75" y="3.75" width="6.5" height="6.5" rx="2" stroke="currentColor" strokeWidth="1.8" />
-                  <rect x="13.75" y="3.75" width="6.5" height="6.5" rx="2" stroke="currentColor" strokeWidth="1.8" />
-                  <rect x="3.75" y="13.75" width="6.5" height="6.5" rx="2" stroke="currentColor" strokeWidth="1.8" />
-                  <rect x="13.75" y="13.75" width="6.5" height="6.5" rx="2" stroke="currentColor" strokeWidth="1.8" />
-                </svg>
-              </span>
-            </button>
-          )}
           <div
             ref={tabsContainerRef}
             className="relative flex gap-3 md:gap-6 overflow-x-auto scrollbar-hide -mx-4 md:mx-0 px-4 md:px-6 lg:px-8 md:max-w-7xl md:mx-auto scroll-smooth py-1.5"
