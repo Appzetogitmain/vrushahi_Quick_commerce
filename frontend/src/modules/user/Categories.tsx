@@ -92,7 +92,7 @@ export default function Categories() {
         </div>
 
         {/* Content Row */}
-        <div className="relative z-10 w-full max-w-7xl mx-auto flex items-center px-4 md:px-12 py-4">
+        <div className="relative z-10 w-full max-w-[1760px] mx-auto flex items-center px-4 md:px-12 py-4">
           {/* Back Button */}
           <motion.div whileTap={{ scale: 0.9 }}>
             <Button
@@ -132,7 +132,7 @@ export default function Categories() {
       </div>
 
       {/* Categories Grid - Responsive Columns */}
-      <div className="mt-8 md:mt-16 px-4 max-w-7xl mx-auto">
+      <div className="mt-8 md:mt-16 px-4 max-w-[1760px] mx-auto">
         {categories && categories.length > 0 ? (
           <div className="grid grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-y-8 md:gap-y-12 gap-x-3 md:gap-x-6">
             {categories.map((category) => (

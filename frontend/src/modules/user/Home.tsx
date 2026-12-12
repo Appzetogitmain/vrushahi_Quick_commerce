@@ -13,6 +13,7 @@ import { getHeaderCategoriesPublic } from "../../services/api/headerCategoryServ
 import { useLocation } from "../../hooks/useLocation";
 import { useLoading } from "../../context/LoadingContext";
 import PageLoader from "../../components/PageLoader";
+import ScrollHintBar from "../../components/ScrollHintBar";
 
 import { useThemeContext } from "../../context/ThemeContext";
 import { useAuth } from "../../context/AuthContext";
@@ -25,6 +26,7 @@ export default function Home() {
   const activeTab = activeCategory; // mapping for existing code compatibility
   const setActiveTab = setActiveCategory;
   const contentRef = useRef<HTMLDivElement>(null);
+  const nearbyStoresRef = useRef<HTMLDivElement>(null);
   const { user, isAuthenticated } = useAuth();
 
   // Get user's first name for personalization
@@ -189,7 +191,7 @@ export default function Home() {
       {/* Hero Header with Gradient and Tabs */}
       <HomeHero activeTab={activeTab} onTabChange={setActiveTab} outOfRange={outOfRange} />
 
-      <div className="max-w-[1440px] mx-auto">
+      <div className="max-w-[1760px] mx-auto">
         {/* Dynamic Banners Carousel */}
         {activeTab === "all" &&
           homeData.promoBanners &&
@@ -227,13 +229,23 @@ export default function Home() {
             </div>
             
             {homeData.nearbyStores && homeData.nearbyStores.length > 0 ? (
-              <div className="grid grid-flow-col auto-cols-[140px] md:auto-cols-[210px] lg:auto-cols-[230px] gap-3 md:gap-5 pb-6 items-stretch overflow-x-auto hide-scrollbar -mx-4 px-4 md:mx-0 md:px-0 scroll-smooth">
-                {homeData.nearbyStores.map((store: any) => (
-                  <div key={store.id} className="h-full w-full">
-                    <StoreCard store={store} />
-                  </div>
-                ))}
-              </div>
+              <>
+                <div
+                  ref={nearbyStoresRef}
+                  className="grid grid-flow-col auto-cols-[140px] md:auto-cols-[210px] lg:auto-cols-[230px] gap-3 md:gap-5 pb-4 items-stretch overflow-x-auto hide-scrollbar -mx-4 px-4 md:mx-0 md:px-0 scroll-smooth">
+                  {homeData.nearbyStores.map((store: any) => (
+                    <div key={store.id} className="h-full w-full">
+                      <StoreCard store={store} />
+                    </div>
+                  ))}
+                </div>
+                {/* Tells people the row keeps going sideways. */}
+                <ScrollHintBar
+                  targetRef={nearbyStoresRef}
+                  deps={[homeData.nearbyStores.length, activeTab]}
+                  className="mb-2"
+                />
+              </>
             ) : (
               <div className="py-12 md:py-24 text-center bg-violet-50/20 rounded-[2.5rem] border-2 border-dashed border-violet-100/50 max-w-4xl mx-auto">
                 <div className="w-16 h-16 bg-white rounded-full flex items-center justify-center mx-auto mb-4 shadow-sm text-2xl">🏪</div>

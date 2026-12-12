@@ -78,18 +78,29 @@ export default function CategoryTileSection({
   };
 
   const getGridCols = () => {
-    switch (columns) {
-      case 2: return "grid-cols-2";
-      case 3: return "grid-cols-3";
-      case 4: return "grid-cols-4";
-      case 6: return "grid-cols-6";
-      case 8: return "grid-cols-8";
-      default: return "grid-cols-4";
-    }
+    // Mobile keeps the configured column count. On desktop the same count
+    // would blow the tiles up to several hundred pixels wide, so the grid
+    // fans out into many more, smaller columns instead.
+    const mobile = (() => {
+      switch (columns) {
+        case 2: return "grid-cols-2";
+        case 3: return "grid-cols-3";
+        case 4: return "grid-cols-4";
+        case 6: return "grid-cols-6";
+        case 8: return "grid-cols-8";
+        default: return "grid-cols-4";
+      }
+    })();
+
+    // Bestseller tiles carry extra content, so they stay wider.
+    if (showProductCount) return `${mobile} md:grid-cols-5 lg:grid-cols-6`;
+    return `${mobile} md:grid-cols-7 lg:grid-cols-9 xl:grid-cols-10`;
   };
 
   const gridCols = getGridCols();
-  const gapClass = columns >= 6 ? "gap-1.5 md:gap-2.5" : "gap-2.5 md:gap-4";
+  const gapClass = showProductCount
+    ? (columns >= 6 ? "gap-1.5 md:gap-2.5" : "gap-2.5 md:gap-4")
+    : "gap-2.5 md:gap-x-3 md:gap-y-5";
 
   if (variant === 'featured') {
     const isSmall = size === 'small';
@@ -209,12 +220,16 @@ export default function CategoryTileSection({
                       handleTileClick(tile);
                     }
                   }}
-                  className={`block bg-white rounded-xl shadow-sm border border-neutral-200 hover:shadow-md transition-shadow h-full ${showProductCount ? "px-2.5" : "px-1.5"
+                  className={`block h-full transition-shadow ${showProductCount
+                    ? "bg-white rounded-xl shadow-sm border border-neutral-200 hover:shadow-md px-2.5"
+                    : "bg-white rounded-xl shadow-sm border border-neutral-200 hover:shadow-md px-1.5 md:bg-transparent md:rounded-2xl md:shadow-none md:border-0 md:hover:shadow-none md:px-0"
                     }`}>
                   {/* Image - Single image for non-bestsellers, 2x2 grid for bestsellers */}
                   <div
-                    className={`w-full rounded-lg overflow-hidden ${showProductCount ? "h-32 md:h-36 mb-2" : "aspect-square"
-                      } ${tile.bgColor || "bg-purple-50"}`}>
+                    className={`w-full overflow-hidden ${showProductCount
+                      ? `rounded-lg h-32 md:h-36 mb-2 ${tile.bgColor || "bg-purple-50"}`
+                      : `rounded-lg md:rounded-2xl aspect-square md:bg-neutral-100 ${tile.bgColor || "bg-purple-50"}`
+                      }`}>
                     {hasImages ? (
                       showProductCount ? (
                         // Bestsellers: 2x2 grid
@@ -246,7 +261,7 @@ export default function CategoryTileSection({
                         <img
                           src={getImageUrl(images[0])}
                           alt={tile.name}
-                          className="block w-full h-full object-cover rounded-lg"
+                          className="block w-full h-full object-cover md:object-contain md:p-2 rounded-lg md:rounded-2xl"
                           onError={(e) => {
                             // Hide broken image and show fallback
                             const target = e.target as HTMLImageElement;
@@ -284,8 +299,8 @@ export default function CategoryTileSection({
 
                 {/* Category name - outside card for non-bestsellers */}
                 {!showProductCount && (
-                  <div className="mt-1.5 text-center">
-                    <span className="text-xs font-semibold text-neutral-900 line-clamp-2 leading-tight">
+                  <div className="mt-1.5 md:mt-2 text-center px-0.5">
+                    <span className="text-xs md:text-[13px] font-semibold md:font-medium text-neutral-900 line-clamp-2 leading-tight md:leading-snug">
                       {tile.name}
                     </span>
                   </div>

@@ -151,7 +151,7 @@ export default function Search() {
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto">
+      <div className="max-w-[1760px] mx-auto">
         <AnimatePresence mode="wait">
           {searchQuery.trim() ? (
             <motion.div 

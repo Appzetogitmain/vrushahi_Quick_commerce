@@ -786,6 +786,7 @@ export default function AdminHomeSection() {
                                         <th className="p-4">Type</th>
                                         <th className="p-4">Categories</th>
                                         <th className="p-4">Columns</th>
+                                        <th className="p-4">Item Limit</th>
                                         <th className="p-4">Status</th>
                                         <th className="p-4">Action</th>
                                     </tr>
@@ -794,7 +795,7 @@ export default function AdminHomeSection() {
                                     {loadingSections ? (
                                         <tr>
                                             <td
-                                                colSpan={7}
+                                                colSpan={9}
                                                 className="p-8 text-center text-neutral-400"
                                             >
                                                 Loading sections...
@@ -803,7 +804,7 @@ export default function AdminHomeSection() {
                                     ) : displayedSections.length === 0 ? (
                                         <tr>
                                             <td
-                                                colSpan={7}
+                                                colSpan={9}
                                                 className="p-8 text-center text-neutral-400"
                                             >
                                                 No sections found. Create your first section!
@@ -838,6 +839,14 @@ export default function AdminHomeSection() {
                                                         : "All"}
                                                 </td>
                                                 <td className="p-4">{section.columns}</td>
+                                                <td className="p-4">
+                                                    <span
+                                                        title="Only this many items are shown on the storefront, sorted by order. Raise it to show more."
+                                                        className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800"
+                                                    >
+                                                        {section.limit}
+                                                    </span>
+                                                </td>
                                                 <td className="p-4">
                                                     <span
                                                         className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${section.isActive

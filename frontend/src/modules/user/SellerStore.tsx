@@ -131,7 +131,7 @@ export default function SellerStore() {
             <nav className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 bg-white ${
                 scrolled ? 'shadow-md py-1.5 md:py-2' : 'border-b border-gray-100 py-2 md:py-3'
             }`}>
-                <div className="max-w-7xl mx-auto px-4 md:px-8 flex items-center gap-3 md:gap-6">
+                <div className="max-w-[1760px] mx-auto px-4 md:px-8 flex items-center gap-3 md:gap-6">
                     <button 
                         onClick={() => navigate(-1)}
                         className="shrink-0 w-9 h-9 md:w-10 md:h-10 rounded-full flex items-center justify-center transition-all bg-gray-100 text-gray-900 border border-gray-200 hover:bg-gray-200 hover:border-gray-300 active:scale-95"
@@ -194,7 +194,7 @@ export default function SellerStore() {
             </nav>
 
             {/* Store header: fixed-size banner + logo on the left, matching-height details on the right (desktop) */}
-            <div className="max-w-7xl mx-auto md:px-8 md:mt-6 md:grid md:grid-cols-2 lg:grid-cols-[1.15fr_1fr] md:gap-6 md:items-stretch md:mb-8">
+            <div className="max-w-[1760px] mx-auto md:px-8 md:mt-6 md:grid md:grid-cols-2 lg:grid-cols-[1.15fr_1fr] md:gap-6 md:items-stretch md:mb-8">
 
             {/* Left: Fixed-Size Store Background Banner & Logo */}
             <div className="relative group w-full h-[190px] sm:h-[220px] md:h-[280px] lg:h-[300px] bg-neutral-200 overflow-hidden md:rounded-3xl shadow-md border border-neutral-200/60">
@@ -330,7 +330,7 @@ export default function SellerStore() {
 
             {/* Filters and Sort Bar - Responsive */}
             <div className="sticky top-[52px] md:top-[76px] z-40 bg-white/80 backdrop-blur-lg shadow-sm border-b border-gray-100 transition-all">
-                <div className="max-w-7xl mx-auto px-4 md:px-8 py-4 md:py-3 flex gap-3 overflow-x-auto hide-scrollbar scroll-smooth">
+                <div className="max-w-[1760px] mx-auto px-4 md:px-8 py-4 md:py-3 flex gap-3 overflow-x-auto hide-scrollbar scroll-smooth">
                     <button 
                         onClick={() => setIsFilterOpen(true)}
                         className={`flex items-center gap-2 px-6 py-3 rounded-2xl border shadow-sm text-sm md:text-base font-bold active:scale-95 transition-all whitespace-nowrap ${
@@ -368,7 +368,7 @@ export default function SellerStore() {
             </div>
 
             {/* Menu Sections - Expand the grid on desktop */}
-            <div className="max-w-7xl mx-auto px-4 md:px-8 py-10 md:py-8">
+            <div className="max-w-[1760px] mx-auto px-4 md:px-8 py-10 md:py-8">
                 {loading ? (
                     <div className="flex flex-col items-center justify-center py-32">
                         <div className="w-16 h-16 border-4 border-pink-100 border-t-[#ff3269] rounded-full animate-spin" />
