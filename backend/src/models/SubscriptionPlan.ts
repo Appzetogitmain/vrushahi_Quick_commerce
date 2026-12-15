@@ -8,6 +8,9 @@ export interface ISubscriptionPlan extends Document {
   savings: number;
   description?: string;
   isActive: boolean;
+  /** Soft delete: hidden everywhere, but kept so past subscriptions still resolve their plan */
+  isDeleted: boolean;
+  deletedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -44,6 +47,13 @@ const subscriptionPlanSchema = new Schema<ISubscriptionPlan>(
     isActive: {
       type: Boolean,
       default: true,
+    },
+    isDeleted: {
+      type: Boolean,
+      default: false,
+    },
+    deletedAt: {
+      type: Date,
     },
   },
   { timestamps: true }

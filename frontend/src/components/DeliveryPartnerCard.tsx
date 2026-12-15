@@ -1,5 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion'
 import { useState, useCallback } from 'react'
+import { getImageUrl } from '../services/api/uploadService'
 
 interface DeliveryPartner {
     name?: string
@@ -65,7 +66,7 @@ export default function DeliveryPartnerCard({
                     <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-violet-400 to-[#8b5cf6] flex items-center justify-center overflow-hidden shadow-sm shadow-violet-100">
                         {partner?.profileImage ? (
                             <img
-                                src={partner.profileImage}
+                                src={getImageUrl(partner.profileImage)}
                                 alt={partner.name}
                                 className="w-full h-full object-cover"
                             />

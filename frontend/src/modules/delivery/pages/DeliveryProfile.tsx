@@ -5,6 +5,8 @@ import DeliveryBottomNav from '../components/DeliveryBottomNav';
 import { useDeliveryUser } from '../context/DeliveryUserContext';
 import { getDeliveryProfile, updateProfile, resubmitProfile } from '../../../services/api/delivery/deliveryService';
 import { useToast } from '../../../context/ToastContext';
+import { uploadDocumentPublic, getImageUrl } from '../../../services/api/uploadService';
+import { prepareFileForUpload } from '../../../utils/imageUpload';
 
 export default function DeliveryProfile() {
   const navigate = useNavigate();
@@ -156,10 +158,17 @@ export default function DeliveryProfile() {
     }
   };
 
-  const handlePvUpload = async (file: File) => {
+  const handlePvUpload = async (picked: File) => {
+    // Validates type + 5 MB limit and compresses photos before upload
+    const prepared = await prepareFileForUpload(picked, { allowPdf: true });
+    if (!prepared.file) {
+      showToast(prepared.error || "Invalid document file", "error");
+      return;
+    }
+    const file = prepared.file;
+
     try {
       setIsUploadingPv(true);
-      const { uploadDocumentPublic } = await import('../../../services/api/uploadService');
       const result = await uploadDocumentPublic(file, 'vrushahi/delivery/documents');
       
       // Update local state
@@ -498,7 +507,7 @@ export default function DeliveryProfile() {
                     <span className="text-green-700 text-sm font-bold uppercase tracking-tight">Verified / Uploaded</span>
                   </div>
                   <a 
-                    href={profileData.policeVerificationForm} 
+                    href={getImageUrl(profileData.policeVerificationForm)}
                     target="_blank" 
                     rel="noopener noreferrer"
                     className="text-teal-600 text-xs font-bold underline"

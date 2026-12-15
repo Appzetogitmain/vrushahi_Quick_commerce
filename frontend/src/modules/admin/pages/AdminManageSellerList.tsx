@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { getImageUrl } from '../../../services/api/uploadService';
 import { getAllSellers, updateSellerStatus, deleteSeller, Seller as SellerType, updateSeller, blockSeller, unblockSeller } from '../../../services/api/sellerService';
 import SellerServiceMap from '../components/SellerServiceMap';
 
@@ -485,7 +486,9 @@ export default function AdminManageSellerList() {
     };
 
     const handleImagePreview = (imageUrl: string) => {
-        setPreviewImage(imageUrl);
+        // Stored paths are relative (/uploads/...): resolve against the API host,
+        // otherwise the browser looks for them on the frontend domain.
+        setPreviewImage(getImageUrl(imageUrl));
         setIsPreviewModalOpen(true);
     };
 
@@ -692,7 +695,7 @@ export default function AdminManageSellerList() {
                                             </td>
                                             <td className="p-4 align-middle">
                                                 <img
-                                                    src={(seller.logo && seller.logo.trim() !== '') ? seller.logo : FALLBACK_LOGO}
+                                                    src={(seller.logo && seller.logo.trim() !== '') ? getImageUrl(seller.logo) : FALLBACK_LOGO}
                                                     alt={seller.storeName}
                                                     className="w-10 h-10 object-cover rounded cursor-pointer hover:opacity-80 transition-opacity"
                                                     loading="lazy"
@@ -1275,7 +1278,7 @@ export default function AdminManageSellerList() {
                                                 <div>
                                                     <label className="text-xs text-neutral-500 block mb-2">Real Store Image</label>
                                                     {editingSeller.storeImage.endsWith('.pdf') ? (
-                                                        <a href={editingSeller.storeImage} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
+                                                        <a href={getImageUrl(editingSeller.storeImage)} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
                                                             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mb-2">
                                                                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
                                                                 <polyline points="14 2 14 8 20 8"></polyline>
@@ -1284,7 +1287,7 @@ export default function AdminManageSellerList() {
                                                         </a>
                                                     ) : (
                                                         <img 
-                                                            src={editingSeller.storeImage} 
+                                                            src={getImageUrl(editingSeller.storeImage)} 
                                                             alt="Real Store Image" 
                                                             className="w-full h-32 object-cover rounded-lg border border-neutral-200 cursor-pointer hover:opacity-80 transition-opacity" 
                                                             onClick={() => handleImagePreview(editingSeller.storeImage!)}
@@ -1296,7 +1299,7 @@ export default function AdminManageSellerList() {
                                                 <div>
                                                     <label className="text-xs text-neutral-500 block mb-2">Business License</label>
                                                     {editingSeller.businessLicense.endsWith('.pdf') ? (
-                                                        <a href={editingSeller.businessLicense} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
+                                                        <a href={getImageUrl(editingSeller.businessLicense)} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
                                                             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mb-2">
                                                                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
                                                                 <polyline points="14 2 14 8 20 8"></polyline>
@@ -1305,7 +1308,7 @@ export default function AdminManageSellerList() {
                                                         </a>
                                                     ) : (
                                                         <img 
-                                                            src={editingSeller.businessLicense} 
+                                                            src={getImageUrl(editingSeller.businessLicense)} 
                                                             alt="Business License" 
                                                             className="w-full h-32 object-cover rounded-lg border border-neutral-200 cursor-pointer hover:opacity-80 transition-opacity" 
                                                             onClick={() => handleImagePreview(editingSeller.businessLicense!)}
@@ -1317,7 +1320,7 @@ export default function AdminManageSellerList() {
                                                 <div>
                                                     <label className="text-xs text-neutral-500 block mb-2">Owner Photo</label>
                                                     <img 
-                                                        src={editingSeller.profile} 
+                                                        src={getImageUrl(editingSeller.profile)} 
                                                         alt="Owner" 
                                                         className="w-full h-32 object-cover rounded-lg border border-neutral-200 cursor-pointer hover:opacity-80 transition-opacity" 
                                                         onClick={() => handleImagePreview(editingSeller.profile!)}
@@ -1328,7 +1331,7 @@ export default function AdminManageSellerList() {
                                                 <div>
                                                     <label className="text-xs text-neutral-500 block mb-2">ID Proof (Aadhar/PAN)</label>
                                                     {editingSeller.idProof.endsWith('.pdf') ? (
-                                                        <a href={editingSeller.idProof} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
+                                                        <a href={getImageUrl(editingSeller.idProof)} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
                                                             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mb-2">
                                                                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
                                                                 <polyline points="14 2 14 8 20 8"></polyline>
@@ -1337,7 +1340,7 @@ export default function AdminManageSellerList() {
                                                         </a>
                                                     ) : (
                                                         <img 
-                                                            src={editingSeller.idProof} 
+                                                            src={getImageUrl(editingSeller.idProof)} 
                                                             alt="ID Proof" 
                                                             className="w-full h-32 object-cover rounded-lg border border-neutral-200 cursor-pointer hover:opacity-80 transition-opacity" 
                                                             onClick={() => handleImagePreview(editingSeller.idProof!)}
@@ -1349,7 +1352,7 @@ export default function AdminManageSellerList() {
                                                 <div>
                                                     <label className="text-xs text-neutral-500 block mb-2">Address Proof</label>
                                                     {editingSeller.addressProof.endsWith('.pdf') ? (
-                                                        <a href={editingSeller.addressProof} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
+                                                        <a href={getImageUrl(editingSeller.addressProof)} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
                                                             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mb-2">
                                                                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
                                                                 <polyline points="14 2 14 8 20 8"></polyline>
@@ -1358,7 +1361,7 @@ export default function AdminManageSellerList() {
                                                         </a>
                                                     ) : (
                                                         <img 
-                                                            src={editingSeller.addressProof} 
+                                                            src={getImageUrl(editingSeller.addressProof)} 
                                                             alt="Address Proof" 
                                                             className="w-full h-32 object-cover rounded-lg border border-neutral-200 cursor-pointer hover:opacity-80 transition-opacity" 
                                                             onClick={() => handleImagePreview(editingSeller.addressProof!)}

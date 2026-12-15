@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { getImageUrl } from '../../../services/api/uploadService';
 import {
     getDeliveryBoys,
     updateDeliveryBoyStatus,
@@ -884,7 +885,7 @@ export default function AdminManageDeliveryBoy() {
                                         <p className="text-xs text-neutral-500 uppercase">Police Verification</p>
                                         {selectedDeliveryBoy.policeVerificationForm ? (
                                             <a
-                                                href={selectedDeliveryBoy.policeVerificationForm}
+                                                href={getImageUrl(selectedDeliveryBoy.policeVerificationForm)}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
                                                 className="text-sm text-teal-600 font-bold hover:underline flex items-center mt-1"
@@ -973,7 +974,7 @@ export default function AdminManageDeliveryBoy() {
                                         <p className="text-xs text-neutral-500 uppercase mb-1">Driving License</p>
                                         {selectedDeliveryBoy.drivingLicense ? (
                                             <a 
-                                                href={selectedDeliveryBoy.drivingLicense} 
+                                                href={getImageUrl(selectedDeliveryBoy.drivingLicense)} 
                                                 target="_blank" 
                                                 rel="noopener noreferrer"
                                                 className="text-sm text-blue-600 hover:underline flex items-center gap-1"
@@ -991,7 +992,7 @@ export default function AdminManageDeliveryBoy() {
                                         <p className="text-xs text-neutral-500 uppercase mb-1">National ID Card</p>
                                         {selectedDeliveryBoy.nationalIdentityCard ? (
                                             <a 
-                                                href={selectedDeliveryBoy.nationalIdentityCard} 
+                                                href={getImageUrl(selectedDeliveryBoy.nationalIdentityCard)} 
                                                 target="_blank" 
                                                 rel="noopener noreferrer"
                                                 className="text-sm text-blue-600 hover:underline flex items-center gap-1"

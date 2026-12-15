@@ -4,10 +4,10 @@
   "description": "Kosil Backend API Server",
   "main": "dist/server.js",
   "scripts": {
-    "build": "node init && tsc",
+    "build": "tsc",
     "postinstall": "npm run build",
-    "start": "node init && node dist/server.js",
-    "dev": "node init && tsx watch src/server.ts",
+    "start": "node dist/server.js",
+    "dev": "tsx watch src/server.ts",
     "test": "tsx test-auth.ts",
     "test:auth": "tsx src/scripts/testAuth.ts",
     "test:integration": "tsx src/scripts/test-frontend-backend-auth.ts",
@@ -71,5 +71,9 @@
     "@types/mongoose": "^5.11.96",
     "@types/socket.io": "^3.0.1",
     "tsx": "^4.7.0"
+  },
+  "allowScripts": {
+    "esbuild@0.27.1": true,
+    "bcrypt@6.0.0": true
   }
 }

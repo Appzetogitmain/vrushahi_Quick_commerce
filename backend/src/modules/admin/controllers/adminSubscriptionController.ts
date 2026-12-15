@@ -2,13 +2,27 @@ import { Request, Response } from 'express';
 import { asyncHandler } from '../../../utils/asyncHandler';
 import SubscriptionPlan from '../../../models/SubscriptionPlan';
 import SellerSubscription from '../../../models/SellerSubscription';
+import Seller from '../../../models/Seller';
 import { getSubscriptionStats } from '../../../services/subscriptionService';
+
+/**
+ * Error carrying its HTTP status. The global error handler reads
+ * err.statusCode; a bare res.status(400) before throwing was overwritten to 500.
+ */
+function httpError(statusCode: number, message: string) {
+  const err: any = new Error(message);
+  err.statusCode = statusCode;
+  return err;
+}
+
+/** Plans that have not been (soft) deleted */
+const notDeleted = { isDeleted: { $ne: true } };
 
 // @desc    Get all subscription plans
 // @route   GET /api/admin/subscription-plans
 // @access  Private/Admin
 export const getSubscriptionPlans = asyncHandler(async (_req: Request, res: Response) => {
-  const plans = await SubscriptionPlan.find().sort({ duration: 1, actualPrice: 1 });
+  const plans = await SubscriptionPlan.find(notDeleted).sort({ duration: 1, actualPrice: 1 });
   res.json({ success: true, data: plans });
 });
 
@@ -35,7 +49,7 @@ export const createSubscriptionPlan = asyncHandler(async (req: Request, res: Res
 // @route   PUT /api/admin/subscription-plans/:id
 // @access  Private/Admin
 export const updateSubscriptionPlan = asyncHandler(async (req: Request, res: Response) => {
-  const plan = await SubscriptionPlan.findById(req.params.id);
+  const plan = await SubscriptionPlan.findOne({ _id: req.params.id, ...notDeleted });
 
   if (plan) {
     plan.name = req.body.name || plan.name;
@@ -48,8 +62,7 @@ export const updateSubscriptionPlan = asyncHandler(async (req: Request, res: Res
     const updatedPlan = await plan.save();
     res.json({ success: true, data: updatedPlan });
   } else {
-    res.status(404);
-    throw new Error('Subscription plan not found');
+    throw httpError(404, 'Subscription plan not found');
   }
 });
 
@@ -57,15 +70,14 @@ export const updateSubscriptionPlan = asyncHandler(async (req: Request, res: Res
 // @route   PATCH /api/admin/subscription-plans/:id/toggle
 // @access  Private/Admin
 export const toggleSubscriptionPlanStatus = asyncHandler(async (req: Request, res: Response) => {
-  const plan = await SubscriptionPlan.findById(req.params.id);
+  const plan = await SubscriptionPlan.findOne({ _id: req.params.id, ...notDeleted });
 
   if (plan) {
     plan.isActive = !plan.isActive;
     const updatedPlan = await plan.save();
     res.json({ success: true, data: updatedPlan });
   } else {
-    res.status(404);
-    throw new Error('Subscription plan not found');
+    throw httpError(404, 'Subscription plan not found');
   }
 });
 
@@ -73,22 +85,53 @@ export const toggleSubscriptionPlanStatus = asyncHandler(async (req: Request, re
 // @route   DELETE /api/admin/subscription-plans/:id
 // @access  Private/Admin
 export const deleteSubscriptionPlan = asyncHandler(async (req: Request, res: Response) => {
-  const plan = await SubscriptionPlan.findById(req.params.id);
+  const plan = await SubscriptionPlan.findOne({ _id: req.params.id, isDeleted: { $ne: true } });
+  if (!plan) throw httpError(404, 'Subscription plan not found');
 
-  if (plan) {
-    // Check if any seller is using this plan
-    const usageCount = await SellerSubscription.countDocuments({ plan: plan._id });
-    if (usageCount > 0) {
-      res.status(400);
-      throw new Error('Cannot delete plan because it is being used by sellers. Consider disabling it instead.');
-    }
-
-    await plan.deleteOne();
-    res.json({ success: true, message: 'Plan removed' });
-  } else {
-    res.status(404);
-    throw new Error('Subscription plan not found');
+  // 1. Never remove a plan someone is currently paying for / using.
+  const activeCount = await SellerSubscription.countDocuments({
+    plan: plan._id,
+    status: 'Active',
+    expiryDate: { $gt: new Date() },
+  });
+  if (activeCount > 0) {
+    throw httpError(
+      400,
+      `Cannot delete this plan: ${activeCount} seller(s) have an active subscription on it. Disable it instead so no new sellers can buy it.`
+    );
   }
+
+  // 2. Nor one a seller has chosen and is still waiting to pay for.
+  const waitingSellers = await Seller.find(
+    { selectedPlanId: plan._id, subscriptionStatus: { $in: ['Pending', 'Active'] } },
+    { storeName: 1 }
+  ).limit(5);
+  if (waitingSellers.length > 0) {
+    const names = waitingSellers.map((s: any) => s.storeName).join(', ');
+    throw httpError(
+      400,
+      `Cannot delete this plan: seller(s) ${names} selected it and have not completed payment yet. Disable it instead.`
+    );
+  }
+
+  // 3. Expired/cancelled history only: archive instead of erasing, so past
+  //    subscriptions and payment records still show which plan they were.
+  const historyCount = await SellerSubscription.countDocuments({ plan: plan._id });
+  if (historyCount > 0) {
+    plan.isDeleted = true;
+    plan.isActive = false;
+    plan.deletedAt = new Date();
+    await plan.save();
+    res.json({
+      success: true,
+      message: `Plan deleted. Its ${historyCount} past subscription record(s) are kept for history.`,
+    });
+    return;
+  }
+
+  // 4. Never used: remove it completely.
+  await plan.deleteOne();
+  res.json({ success: true, message: 'Plan deleted' });
 });
 
 // @desc    Get subscription statistics

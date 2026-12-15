@@ -5,7 +5,8 @@ import { useNavigate } from 'react-router-dom';
 import { getSellerProfile, updateSellerProfile, sendDeleteOtp, deleteSellerAccount } from '../../../services/api/auth/sellerAuthService';
 import { useAuth } from '../../../context/AuthContext';
 import { getCategories, Category } from '../../../services/api/categoryService';
-import { uploadImage } from '../../../services/api/uploadService';
+import { uploadImage, getImageUrl } from '../../../services/api/uploadService';
+import { prepareFileForUpload } from '../../../utils/imageUpload';
 import GoogleMapsAutocomplete from '../../../components/GoogleMapsAutocomplete';
 import LocationPickerMap from '../../../components/LocationPickerMap';
 import { calculateProfileCompletion } from '../utils/profileCompletion';
@@ -235,19 +236,21 @@ const SellerAccountSettings = () => {
   };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'logo' | 'storeBanner' | 'profile' | 'storeImage' | 'idProof' | 'businessLicense') => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const picked = e.target.files?.[0];
+    e.target.value = ''; // allow re-selecting the same file after an error
+    if (!picked) return;
 
-    // Check file size (1MB = 1048576 bytes)
-    if (file.size > 1048576) {
-      showToast('Image size must be less than 1MB', 'error');
+    // Validates type + 5 MB limit and compresses the photo before upload
+    const prepared = await prepareFileForUpload(picked);
+    if (!prepared.file) {
+      showToast(prepared.error || 'Invalid image', 'error');
       return;
     }
 
     try {
       setSaveLoading(true);
-      
-      const result = await uploadImage(file, 'vrushahi/sellers');
+
+      const result = await uploadImage(prepared.file, 'vrushahi/sellers');
       
       setSellerData(prev => ({
         ...prev,
@@ -586,7 +589,7 @@ const SellerAccountSettings = () => {
                           <div className="relative group">
                             <div className="absolute inset-0 bg-gradient-to-tr from-teal-500 to-emerald-500 rounded-full blur opacity-25 group-hover:opacity-40 transition-opacity"></div>
                             <img
-                              src={sellerData.profile || 'https://placehold.co/150'}
+                              src={getImageUrl(sellerData.profile) || 'https://placehold.co/150'}
                               alt="Profile"
                               className="relative w-32 h-32 rounded-full object-cover border-4 border-white shadow-md bg-white"
                             />
@@ -654,7 +657,7 @@ const SellerAccountSettings = () => {
                           <div className="relative group flex-shrink-0">
                             <div className="w-24 h-24 rounded-xl bg-gray-50 border border-gray-200 flex items-center justify-center overflow-hidden">
                               <img
-                                src={sellerData.logo || 'https://placehold.co/100'}
+                                src={getImageUrl(sellerData.logo) || 'https://placehold.co/100'}
                                 alt="Store Logo"
                                 className="w-full h-full object-contain"
                               />
@@ -780,7 +783,7 @@ const SellerAccountSettings = () => {
                           <label className="text-sm font-semibold text-gray-700 ml-1">Store Banner <span className="text-xs font-normal text-teal-700">(Recommended: 3:1 wide, e.g. 1200x400px)</span></label>
                           <div className="relative group rounded-xl overflow-hidden bg-gray-100 border-2 border-dashed border-gray-300 aspect-[21/9] transition-all hover:border-teal-300">
                             <img
-                              src={sellerData.storeBanner || 'https://placehold.co/1200x400?text=Store+Banner'}
+                              src={getImageUrl(sellerData.storeBanner) || 'https://placehold.co/1200x400?text=Store+Banner'}
                               alt="Store Banner"
                               className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                             />
@@ -808,7 +811,7 @@ const SellerAccountSettings = () => {
                           <label className="text-sm font-semibold text-gray-700 ml-1">Real Store Image <span className="text-xs font-normal text-teal-700">(Recommended: 4:3, e.g. 800x600px)</span></label>
                           <div className="relative group rounded-xl overflow-hidden bg-gray-100 border-2 border-dashed border-gray-300 aspect-video transition-all hover:border-teal-300">
                             <img
-                              src={sellerData.storeImage || 'https://placehold.co/800x450?text=Store+Image'}
+                              src={getImageUrl(sellerData.storeImage) || 'https://placehold.co/800x450?text=Store+Image'}
                               alt="Real Store Image"
                               className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                             />
@@ -906,7 +909,7 @@ const SellerAccountSettings = () => {
                               <label className="text-sm font-semibold text-gray-700 ml-1">ID Proof (Aadhar/PAN)</label>
                               <div className="relative group rounded-xl overflow-hidden bg-gray-100 border-2 border-dashed border-gray-300 aspect-[4/3] transition-all hover:border-teal-300">
                                 <img
-                                  src={sellerData.idProof || 'https://placehold.co/400x300?text=ID+Proof'}
+                                  src={getImageUrl(sellerData.idProof) || 'https://placehold.co/400x300?text=ID+Proof'}
                                   alt="ID Proof"
                                   className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                                 />
@@ -930,7 +933,7 @@ const SellerAccountSettings = () => {
                               <label className="text-sm font-semibold text-gray-700 ml-1">Business License</label>
                               <div className="relative group rounded-xl overflow-hidden bg-gray-100 border-2 border-dashed border-gray-300 aspect-[4/3] transition-all hover:border-teal-300">
                                 <img
-                                  src={sellerData.businessLicense || 'https://placehold.co/400x300?text=Business+License'}
+                                  src={getImageUrl(sellerData.businessLicense) || 'https://placehold.co/400x300?text=Business+License'}
                                   alt="Business License"
                                   className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                                 />
