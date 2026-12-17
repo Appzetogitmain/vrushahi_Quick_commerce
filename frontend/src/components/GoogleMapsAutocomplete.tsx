@@ -4,7 +4,7 @@ import { GOOGLE_MAPS_LOADER_OPTIONS } from '../utils/googleMapsLoader';
 
 interface GoogleMapsAutocompleteProps {
   value: string;
-  onChange: (address: string, lat: number, lng: number, placeName: string, components?: { city?: string; state?: string }) => void;
+  onChange: (address: string, lat: number, lng: number, placeName: string, components?: { city?: string; state?: string; pincode?: string }) => void;
   placeholder?: string;
   className?: string;
   disabled?: boolean;
@@ -101,10 +101,13 @@ export default function GoogleMapsAutocomplete({
         const lng = place.geometry.location.lng();
         let city = '';
         let state = '';
+        let pincode = '';
 
         if (place.address_components) {
           for (const component of place.address_components) {
-            if (component.types.includes('locality')) {
+            if (component.types.includes('postal_code')) {
+              pincode = component.long_name;
+            } else if (component.types.includes('locality')) {
               city = component.long_name;
             } else if (component.types.includes('administrative_area_level_3') && !city) {
               city = component.long_name;
@@ -127,7 +130,7 @@ export default function GoogleMapsAutocomplete({
         const placeName = place.name || address;
 
         setDisplayValue(address);
-        onChangeRef.current(address, lat, lng, placeName, { city, state });
+        onChangeRef.current(address, lat, lng, placeName, { city, state, pincode });
         setError('');
       });
     } catch (err: unknown) {

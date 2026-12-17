@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   register,
@@ -17,6 +17,7 @@ import FileUpload from "../../../components/FileUpload";
 import PolicyModal from "../../../components/PolicyModal";
 import { useToast } from "../../../context/ToastContext";
 import { validateEmail } from "../../../utils/validation";
+import { reverseGeocode, getCurrentCoords, movedEnough, isValidPincode } from "../../../utils/shopLocation";
 const sellerLogo = "/assets/WhatsApp_Image_2026-07-29_at_16.30.58-removebg-preview.png";
 
 import { getActiveSubscriptionPlans } from "../../../services/api/subscription/sellerSubscriptionService";
@@ -27,6 +28,10 @@ export default function SellerSignUp() {
   const navigate = useNavigate();
   const { login } = useAuth();
   const { showToast } = useToast();
+  const [locating, setLocating] = useState(false);
+  // Coordinates the current address/pincode were last resolved for, so moving the
+  // pin only triggers a reverse-geocode when it actually lands somewhere new.
+  const lastGeocodedRef = useRef<{ lat: number; lng: number } | null>(null);
   
   const [currentStep, setCurrentStep] = useState<Step>(1);
   const [isOTPVerified, setIsOTPVerified] = useState(false);
@@ -43,6 +48,7 @@ export default function SellerSignUp() {
     address: "",
     city: "",
     searchLocation: "",
+    pincode: "",
     latitude: "",
     longitude: "",
     serviceRadiusKm: "10",
@@ -92,6 +98,38 @@ export default function SellerSignUp() {
     };
     fetchCatsAndPlans();
   }, []);
+
+  const applyReverseGeocode = async (lat: number, lng: number) => {
+    lastGeocodedRef.current = { lat, lng };
+    const res = await reverseGeocode(lat, lng);
+    if (!res) return;
+    setFormData(prev => ({
+      ...prev,
+      searchLocation: res.address,
+      address: res.address,
+      city: res.city || prev.city,
+      pincode: res.pincode || prev.pincode,
+    }));
+  };
+
+  const handleUseCurrentLocation = async () => {
+    setLocating(true);
+    try {
+      const { lat, lng } = await getCurrentCoords();
+      setFormData(prev => ({ ...prev, latitude: lat.toString(), longitude: lng.toString() }));
+      await applyReverseGeocode(lat, lng);
+    } catch (err) {
+      showToast((err as Error).message, "error");
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  // Pin moved on the map: refresh address/pincode if it actually moved.
+  const handleMapLocationSelect = (lat: number, lng: number) => {
+    setFormData(prev => ({ ...prev, latitude: lat.toString(), longitude: lng.toString() }));
+    if (movedEnough(lastGeocodedRef.current, lat, lng)) applyReverseGeocode(lat, lng);
+  };
 
   const handleInputChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
@@ -253,6 +291,7 @@ export default function SellerSignUp() {
       if (formData.categories.length === 0) return showToast("Please select at least one category", "error");
     } else if (currentStep === 3) {
       if (!formData.latitude || !formData.longitude) return showToast("Please select your shop location on the map", "error");
+      if (!isValidPincode(formData.pincode)) return showToast("Please enter a valid 6-digit PIN code", "error");
       if (!formData.city) return showToast("City name is required", "error");
       if (!/^[a-zA-Z\s]+$/.test(formData.city)) {
         return showToast("City should only contain alphabetic characters and spaces", "error");
@@ -559,17 +598,34 @@ export default function SellerSignUp() {
                   <label className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">Search Address</label>
                   <GoogleMapsAutocomplete
                     value={formData.searchLocation}
-                    onChange={(address, lat, lng, name, components) => {
+                    onChange={(address, lat, lng, _name, components) => {
+                      lastGeocodedRef.current = { lat, lng };
                       setFormData(prev => ({
                         ...prev,
                         searchLocation: address,
                         latitude: lat.toString(),
                         longitude: lng.toString(),
                         address: address,
-                        city: components?.city || prev.city
+                        city: components?.city || prev.city,
+                        pincode: components?.pincode || ""
                       }));
+                      // Search results for areas often lack a pincode: look it up from the coordinates.
+                      if (!components?.pincode) applyReverseGeocode(lat, lng);
                     }}
                   />
+                  <button
+                    type="button"
+                    onClick={handleUseCurrentLocation}
+                    disabled={locating}
+                    className="mt-3 w-full flex items-center justify-center gap-2 py-3 rounded-xl border-2 border-green-600 text-green-700 font-bold text-sm hover:bg-green-50 transition-all disabled:opacity-60"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-5 h-5">
+                      <circle cx="12" cy="12" r="3" />
+                      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                      <circle cx="12" cy="12" r="7" />
+                    </svg>
+                    {locating ? "Detecting your location..." : "Use my current location"}
+                  </button>
                 </div>
 
                 {formData.latitude && formData.longitude && (
@@ -577,12 +633,30 @@ export default function SellerSignUp() {
                     <LocationPickerMap
                       initialLat={parseFloat(formData.latitude)}
                       initialLng={parseFloat(formData.longitude)}
-                      onLocationSelect={(lat, lng) => {
-                        setFormData(prev => ({ ...prev, latitude: lat.toString(), longitude: lng.toString() }));
-                      }}
+                      onLocationSelect={handleMapLocationSelect}
                     />
+                    <div className="flex items-start gap-2 px-4 py-3 bg-green-50 text-sm">
+                      <span className="mt-0.5 text-green-600">📍</span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-neutral-700 leading-snug">{formData.address || "Move the map to place the pin on your shop"}</p>
+                        <p className="mt-1 font-bold text-green-700">PIN Code: {formData.pincode || "—"}</p>
+                      </div>
+                    </div>
                   </div>
                 )}
+
+                <div>
+                  <label className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">PIN Code</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={formData.pincode}
+                    onChange={(e) => setFormData(prev => ({ ...prev, pincode: e.target.value.replace(/\D/g, "").slice(0, 6) }))}
+                    placeholder="e.g. 400001"
+                    className="w-full px-4 py-3 bg-neutral-50 border border-neutral-100 rounded-xl focus:ring-4 focus:ring-green-500/10 focus:border-green-500 transition-all"
+                  />
+                </div>
 
                 <div>
                   <label className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">Delivery Radius (KM)</label>

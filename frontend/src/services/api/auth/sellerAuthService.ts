@@ -35,6 +35,7 @@ export interface RegisterData {
   city: string;
   serviceableArea?: string;
   searchLocation?: string;
+  pincode?: string;
   latitude?: string;
   longitude?: string;
   serviceRadiusKm?: string | number;

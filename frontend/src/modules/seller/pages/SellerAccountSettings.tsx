@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Info } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -12,6 +12,7 @@ import LocationPickerMap from '../../../components/LocationPickerMap';
 import { calculateProfileCompletion } from '../utils/profileCompletion';
 import { useToast } from '../../../context/ToastContext';
 import { validateEmail } from '../../../utils/validation';
+import { reverseGeocode, getCurrentCoords, movedEnough, isValidPincode } from '../../../utils/shopLocation';
 
 const SellerAccountSettings = () => {
   const navigate = useNavigate();
@@ -22,6 +23,9 @@ const SellerAccountSettings = () => {
   const [loading, setLoading] = useState(true);
   const [categories, setCategories] = useState<Category[]>([]);
   const [saveLoading, setSaveLoading] = useState(false);
+  const [locating, setLocating] = useState(false);
+  // Point the shown address/pincode belong to; the map's first idle event must not overwrite the saved address.
+  const lastGeocodedRef = useRef<{ lat: number; lng: number } | null>(null);
 
   // Delete Account States & Flow
   const [deleteStep, setDeleteStep] = useState(0); // 0 = Closed, 1 = Warning, 2 = OTP Re-Auth, 3 = Confirmation Text
@@ -115,6 +119,7 @@ const SellerAccountSettings = () => {
     address: '',
     city: '',
     searchLocation: '',
+    pincode: '',
     latitude: '',
     longitude: '',
     serviceRadiusKm: '10',
@@ -159,6 +164,44 @@ const SellerAccountSettings = () => {
     }
   };
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rememberSavedCoords = (data: any) => {
+    const lat = parseFloat(data.latitude ?? data.location?.coordinates?.[1]);
+    const lng = parseFloat(data.longitude ?? data.location?.coordinates?.[0]);
+    lastGeocodedRef.current = !isNaN(lat) && !isNaN(lng) ? { lat, lng } : null;
+  };
+
+  const applyReverseGeocode = async (lat: number, lng: number) => {
+    lastGeocodedRef.current = { lat, lng };
+    const res = await reverseGeocode(lat, lng);
+    if (!res) return;
+    setSellerData(prev => ({
+      ...prev,
+      searchLocation: res.address,
+      address: res.address,
+      city: res.city || prev.city,
+      pincode: res.pincode || prev.pincode,
+    }));
+  };
+
+  const handleUseCurrentLocation = async () => {
+    setLocating(true);
+    try {
+      const { lat, lng } = await getCurrentCoords();
+      setSellerData(prev => ({ ...prev, latitude: lat.toString(), longitude: lng.toString() }));
+      await applyReverseGeocode(lat, lng);
+    } catch (err) {
+      showToast((err as Error).message, 'error');
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  const handleMapLocationSelect = (lat: number, lng: number) => {
+    setSellerData(prev => ({ ...prev, latitude: lat.toString(), longitude: lng.toString() }));
+    if (movedEnough(lastGeocodedRef.current, lat, lng)) applyReverseGeocode(lat, lng);
+  };
+
   const fetchProfile = async () => {
     try {
       setLoading(true);
@@ -171,10 +214,12 @@ const SellerAccountSettings = () => {
           ...data,
           latitude: data.latitude || (locationCoords[1]?.toString() || ''),
           longitude: data.longitude || (locationCoords[0]?.toString() || ''),
+          pincode: data.pincode || '',
           searchLocation: data.searchLocation || data.address || '',
           serviceRadiusKm: (data.serviceRadiusKm || 10).toString(),
           workingHours: data.workingHours || { open: '09:00', close: '21:00', workingDays: [] }
         });
+        rememberSavedCoords(data);
       } else {
         showToast(response.message || 'Failed to fetch profile', 'error');
       }
@@ -375,6 +420,12 @@ const SellerAccountSettings = () => {
         return;
       }
 
+      if (sellerData.pincode && !isValidPincode(sellerData.pincode)) {
+        showToast('Please enter a valid 6-digit PIN code', 'error');
+        setSaveLoading(false);
+        return;
+      }
+
       // Validate service radius
       const radius = parseFloat(sellerData.serviceRadiusKm);
       if (isNaN(radius) || radius < 0.1 || radius > 100) {
@@ -398,9 +449,11 @@ const SellerAccountSettings = () => {
           ...data,
           latitude: data.latitude || (locationCoords[1]?.toString() || ''),
           longitude: data.longitude || (locationCoords[0]?.toString() || ''),
+          pincode: data.pincode || '',
           searchLocation: data.searchLocation || data.address || '',
           serviceRadiusKm: (data.serviceRadiusKm || 10).toString(),
         });
+        rememberSavedCoords(data);
         if (updateUser) {
           updateUser({
             ...user,
@@ -701,7 +754,8 @@ const SellerAccountSettings = () => {
                               <>
                                 <GoogleMapsAutocomplete
                                   value={sellerData.searchLocation || sellerData.address || ''}
-                                  onChange={(address: string, lat: number, lng: number, placeName: string, components?: { city?: string; state?: string }) => {
+                                  onChange={(address: string, lat: number, lng: number, _placeName: string, components?: { city?: string; state?: string; pincode?: string }) => {
+                                    lastGeocodedRef.current = { lat, lng };
                                     setSellerData(prev => ({
                                       ...prev,
                                       searchLocation: address,
@@ -709,12 +763,27 @@ const SellerAccountSettings = () => {
                                       longitude: lng.toString(),
                                       address: address,
                                       city: components?.city || prev.city,
+                                      pincode: components?.pincode || '',
                                     }));
+                                    if (!components?.pincode) applyReverseGeocode(lat, lng);
                                   }}
                                   placeholder="Search and select your store location..."
                                   disabled={!isEditing}
                                   required
                                 />
+                                <button
+                                  type="button"
+                                  onClick={handleUseCurrentLocation}
+                                  disabled={locating}
+                                  className="mt-3 w-full flex items-center justify-center gap-2 py-2.5 rounded-lg border-2 border-teal-600 text-teal-700 font-semibold text-sm hover:bg-teal-50 transition-all disabled:opacity-60"
+                                >
+                                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-5 h-5">
+                                    <circle cx="12" cy="12" r="3" />
+                                    <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                                    <circle cx="12" cy="12" r="7" />
+                                  </svg>
+                                  {locating ? 'Detecting your location...' : 'Use my current location'}
+                                </button>
                                   <div className="mt-4 animate-fadeIn">
                                     <p className="text-sm font-medium text-neutral-700 mb-2">
                                       Exact Location <span className="text-teal-600 text-xs font-normal">(Move the map to place the pin on your store's entrance)</span>
@@ -722,17 +791,15 @@ const SellerAccountSettings = () => {
                                     <LocationPickerMap
                                       initialLat={parseFloat(sellerData.latitude) || 26.9124}
                                       initialLng={parseFloat(sellerData.longitude) || 75.7873}
-                                      onLocationSelect={(lat, lng) => {
-                                        setSellerData(prev => ({
-                                          ...prev,
-                                          latitude: lat.toString(),
-                                          longitude: lng.toString()
-                                        }));
-                                      }}
+                                      onLocationSelect={handleMapLocationSelect}
                                     />
-                                    <p className="mt-1 text-xs text-neutral-500 text-center">
-                                      Selected Coordinates: {sellerData.latitude || 'Not selected'}, {sellerData.longitude || 'Not selected'}
-                                    </p>
+                                    <div className="mt-2 flex items-start gap-2 px-4 py-3 rounded-lg bg-teal-50 text-sm">
+                                      <span className="mt-0.5">📍</span>
+                                      <div className="flex-1 min-w-0">
+                                        <p className="text-neutral-700 leading-snug">{sellerData.address || 'Move the map to place the pin on your store'}</p>
+                                        <p className="mt-1 font-semibold text-teal-700">PIN Code: {sellerData.pincode || '—'}</p>
+                                      </div>
+                                    </div>
                                   </div>
                               </>
                             ) : (
@@ -747,6 +814,20 @@ const SellerAccountSettings = () => {
                           </div>
 
                           <InputGroup label="City" name="city" value={sellerData.city} onChange={handleInputChange} disabled={!isEditing} />
+
+                          <div className="space-y-1.5">
+                            <label className="text-sm font-semibold text-gray-700 ml-1">PIN Code</label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={6}
+                              value={sellerData.pincode || ''}
+                              onChange={(e) => setSellerData(prev => ({ ...prev, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
+                              disabled={!isEditing}
+                              placeholder="e.g. 400001"
+                              className="w-full px-4 py-2.5 rounded-lg border border-gray-300 disabled:bg-gray-50/50 disabled:text-gray-500 focus:outline-none focus:border-teal-500"
+                            />
+                          </div>
 
                           <div className="space-y-1.5">
                             <label className="text-sm font-semibold text-gray-700 ml-1">

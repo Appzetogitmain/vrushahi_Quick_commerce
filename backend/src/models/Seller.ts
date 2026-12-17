@@ -36,6 +36,7 @@ export interface ISeller extends Document {
   city: string;
   serviceableArea?: string;
   searchLocation?: string;
+  pincode?: string;
   latitude?: string;
   longitude?: string;
   // GeoJSON location for geospatial queries
@@ -213,6 +214,10 @@ const SellerSchema = new Schema<ISeller>(
       trim: true,
     },
     searchLocation: {
+      type: String,
+      trim: true,
+    },
+    pincode: {
       type: String,
       trim: true,
     },
