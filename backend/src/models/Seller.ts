@@ -19,6 +19,7 @@ export interface ISeller extends Document {
   storeDescription?: string;
   storeBanner?: string;
   fssaiLicNo?: string;
+  fssaiLicense?: string; // Uploaded FSSAI license document (image/PDF URL)
   gstNumber?: string;
   workingHours?: {
     open: string;
@@ -176,6 +177,10 @@ const SellerSchema = new Schema<ISeller>(
       trim: true,
     },
     fssaiLicNo: {
+      type: String,
+      trim: true,
+    },
+    fssaiLicense: {
       type: String,
       trim: true,
     },

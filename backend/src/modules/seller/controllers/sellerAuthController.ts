@@ -144,6 +144,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     storeImage,
     businessLicense,
     fssaiLicNo,
+    fssaiLicense,
     gstNumber,
     workingHours,
     businessModel,
@@ -205,6 +206,12 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
         message: "FSSAI License Number must be exactly 14 digits",
       });
     }
+    if (!fssaiLicense) {
+      return res.status(400).json({
+        success: false,
+        message: "FSSAI License document is required for food categories",
+      });
+    }
   } else if (fssaiLicNo) {
     if (!/^[0-9]{14}$/.test(fssaiLicNo)) {
       return res.status(400).json({
@@ -257,6 +264,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     storeImage,
     businessLicense,
     fssaiLicNo,
+    fssaiLicense,
     gstNumber: gstNumber ? gstNumber.trim().toUpperCase() : undefined,
     workingHours,
     status: "Pending",
