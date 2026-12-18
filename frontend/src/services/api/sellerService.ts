@@ -40,6 +40,7 @@ export interface Seller {
   idProof?: string;
   addressProof?: string;
   fssaiLicNo?: string;
+  fssaiLicense?: string;
   gstNumber?: string;
   businessLicense?: string;
   workingHours?: {

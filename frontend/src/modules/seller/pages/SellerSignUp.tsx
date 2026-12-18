@@ -57,6 +57,7 @@ export default function SellerSignUp() {
     storeImage: "",
     businessLicense: "",
     fssaiLicNo: "",
+    fssaiLicense: "",
     gstNumber: "",
     workingHours: {
       open: "09:00",
@@ -324,6 +325,7 @@ export default function SellerSignUp() {
           setFssaiError("FSSAI License must be exactly 14 digits");
           return showToast("FSSAI License must be exactly 14 digits", "error");
         }
+        if (!formData.fssaiLicense) return showToast("Please upload your FSSAI license", "error");
       } else {
         if (formData.fssaiLicNo && formData.fssaiLicNo.length !== 14) {
           setFssaiError("FSSAI License must be exactly 14 digits");
@@ -779,6 +781,13 @@ export default function SellerSignUp() {
                     <p className="text-xs text-red-500 mt-1.5 font-medium ml-1">{fssaiError}</p>
                   )}
                 </div>
+
+                <FileUpload
+                  label={isFoodCategory ? "FSSAI License" : "FSSAI License (Optional)"}
+                  required={isFoodCategory}
+                  value={formData.fssaiLicense}
+                  onUploadSuccess={(url) => setFormData(prev => ({ ...prev, fssaiLicense: url }))}
+                />
               </div>
             )}
 
