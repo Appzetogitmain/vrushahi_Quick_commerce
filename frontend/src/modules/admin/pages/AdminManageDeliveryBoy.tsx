@@ -881,32 +881,6 @@ export default function AdminManageDeliveryBoy() {
                                             {selectedDeliveryBoy.dateOfBirth ? new Date(selectedDeliveryBoy.dateOfBirth).toLocaleDateString() : 'N/A'}
                                         </p>
                                     </div>
-                                    <div>
-                                        <p className="text-xs text-neutral-500 uppercase">Police Verification</p>
-                                        {selectedDeliveryBoy.policeVerificationForm ? (
-                                            <a
-                                                href={getImageUrl(selectedDeliveryBoy.policeVerificationForm)}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="text-sm text-teal-600 font-bold hover:underline flex items-center mt-1"
-                                            >
-                                                View Document
-                                                <svg className="w-4 h-4 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-                                                </svg>
-                                            </a>
-                                        ) : (
-                                            <p className={`text-sm font-bold mt-1 ${
-                                                selectedDeliveryBoy.policeVerificationDeadline && new Date(selectedDeliveryBoy.policeVerificationDeadline) < new Date()
-                                                    ? 'text-red-600'
-                                                    : 'text-yellow-600'
-                                            }`}>
-                                                {selectedDeliveryBoy.policeVerificationDeadline && new Date(selectedDeliveryBoy.policeVerificationDeadline) < new Date()
-                                                    ? 'Expired'
-                                                    : `Pending (Deadline: ${selectedDeliveryBoy.policeVerificationDeadline ? new Date(selectedDeliveryBoy.policeVerificationDeadline).toLocaleDateString() : 'N/A'})`}
-                                            </p>
-                                        )}
-                                    </div>
                                 </div>
 
                                 {/* Address & Status */}
@@ -1006,7 +980,34 @@ export default function AdminManageDeliveryBoy() {
                                             </a>
                                         ) : <p className="text-sm text-neutral-400 italic">Not Uploaded</p>}
                                     </div>
-
+                                    <div>
+                                        <p className="text-xs text-neutral-500 uppercase mb-1">Police Verification</p>
+                                        {selectedDeliveryBoy.policeVerificationForm ? (
+                                            <a 
+                                                href={getImageUrl(selectedDeliveryBoy.policeVerificationForm)} 
+                                                target="_blank" 
+                                                rel="noopener noreferrer"
+                                                className="text-sm text-blue-600 hover:underline flex items-center gap-1"
+                                            >
+                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                                                    <polyline points="15 3 21 3 21 9"></polyline>
+                                                    <line x1="10" y1="14" x2="21" y2="3"></line>
+                                                </svg>
+                                                View Document
+                                            </a>
+                                        ) : (
+                                            <p className={`text-sm font-bold mt-1 ${
+                                                selectedDeliveryBoy.policeVerificationDeadline && new Date(selectedDeliveryBoy.policeVerificationDeadline) < new Date()
+                                                    ? 'text-red-600'
+                                                    : 'text-yellow-600'
+                                            }`}>
+                                                {selectedDeliveryBoy.policeVerificationDeadline && new Date(selectedDeliveryBoy.policeVerificationDeadline) < new Date()
+                                                    ? 'Expired'
+                                                    : `Pending (Deadline: ${selectedDeliveryBoy.policeVerificationDeadline ? new Date(selectedDeliveryBoy.policeVerificationDeadline).toLocaleDateString() : 'N/A'})`}
+                                            </p>
+                                        )}
+                                    </div>
                                 </div>
                             </div>
                         </div>

@@ -42,6 +42,7 @@ interface Seller {
     idProof?: string;
     addressProof?: string;
     fssaiLicNo?: string;
+    fssaiLicense?: string;
     businessLicense?: string;
     workingHours?: {
         open: string;
@@ -93,6 +94,7 @@ const mapSellerToFrontend = (seller: SellerType): Seller => {
         idProof: seller.idProof,
         addressProof: seller.addressProof,
         fssaiLicNo: seller.fssaiLicNo,
+        fssaiLicense: seller.fssaiLicense,
         businessLicense: seller.businessLicense,
         workingHours: seller.workingHours,
         requireProductApproval: seller.requireProductApproval,
@@ -1270,7 +1272,7 @@ export default function AdminManageSellerList() {
                                 )}
 
                                 {/* Identity & Verification Documents */}
-                                {(editingSeller.idProof || editingSeller.profile || editingSeller.addressProof || editingSeller.fssaiLicNo || editingSeller.businessLicense || editingSeller.storeImage) && (
+                                {(editingSeller.idProof || editingSeller.profile || editingSeller.addressProof || editingSeller.fssaiLicNo || editingSeller.fssaiLicense || editingSeller.businessLicense || editingSeller.storeImage) && (
                                     <div className="bg-neutral-50 rounded-lg p-4">
                                         <h4 className="text-sm font-semibold text-neutral-700 mb-3">Identity & Verification</h4>
                                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -1369,9 +1371,30 @@ export default function AdminManageSellerList() {
                                                     )}
                                                 </div>
                                             )}
-                                            {editingSeller.fssaiLicNo && (
+                                            {editingSeller.fssaiLicense && (
                                                 <div>
                                                     <label className="text-xs text-neutral-500 block mb-2">FSSAI License</label>
+                                                    {editingSeller.fssaiLicense.toLowerCase().endsWith('.pdf') ? (
+                                                        <a href={getImageUrl(editingSeller.fssaiLicense)} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
+                                                            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mb-2">
+                                                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                                                <polyline points="14 2 14 8 20 8"></polyline>
+                                                            </svg>
+                                                            <span className="text-xs font-bold uppercase">View PDF</span>
+                                                        </a>
+                                                    ) : (
+                                                        <img 
+                                                            src={getImageUrl(editingSeller.fssaiLicense)} 
+                                                            alt="FSSAI License" 
+                                                            className="w-full h-32 object-cover rounded-lg border border-neutral-200 cursor-pointer hover:opacity-80 transition-opacity" 
+                                                            onClick={() => handleImagePreview(editingSeller.fssaiLicense!)}
+                                                        />
+                                                    )}
+                                                </div>
+                                            )}
+                                            {editingSeller.fssaiLicNo && (
+                                                <div>
+                                                    <label className="text-xs text-neutral-500 block mb-2">FSSAI License Number</label>
                                                     <div className="p-3 bg-white border border-neutral-200 rounded-lg">
                                                         <p className="text-sm font-bold text-neutral-800">{editingSeller.fssaiLicNo}</p>
                                                         <p className="text-[10px] text-neutral-400 mt-1 uppercase font-bold tracking-widest">License Number</p>

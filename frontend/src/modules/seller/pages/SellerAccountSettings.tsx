@@ -9,6 +9,7 @@ import { uploadImage, getImageUrl } from '../../../services/api/uploadService';
 import { prepareFileForUpload } from '../../../utils/imageUpload';
 import GoogleMapsAutocomplete from '../../../components/GoogleMapsAutocomplete';
 import LocationPickerMap from '../../../components/LocationPickerMap';
+import FileUpload from '../../../components/FileUpload';
 import { calculateProfileCompletion } from '../utils/profileCompletion';
 import { useToast } from '../../../context/ToastContext';
 import { validateEmail } from '../../../utils/validation';
@@ -127,6 +128,7 @@ const SellerAccountSettings = () => {
     idProof: '',
     businessLicense: '',
     fssaiLicNo: '',
+    fssaiLicense: '',
     taxName: '',
     taxNumber: '',
     tanNumber: '',
@@ -1032,6 +1034,36 @@ const SellerAccountSettings = () => {
                                   </label>
                                 )}
                               </div>
+                            </div>
+
+                            <div className="space-y-3">
+                              {isEditing ? (
+                                <FileUpload
+                                  label="FSSAI License"
+                                  value={sellerData.fssaiLicense}
+                                  onUploadSuccess={(url) => setSellerData(prev => ({ ...prev, fssaiLicense: url }))}
+                                />
+                              ) : (
+                                <>
+                                  <label className="text-sm font-semibold text-gray-700 ml-1">FSSAI License</label>
+                                  {sellerData.fssaiLicense ? (
+                                    <a
+                                      href={getImageUrl(sellerData.fssaiLicense)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="flex items-center justify-center rounded-xl overflow-hidden bg-gray-100 border-2 border-dashed border-gray-300 aspect-[4/3] hover:border-teal-300 transition-all"
+                                    >
+                                      {sellerData.fssaiLicense.toLowerCase().endsWith('.pdf') ? (
+                                        <span className="text-sm font-bold text-teal-600 uppercase">View PDF</span>
+                                      ) : (
+                                        <img src={getImageUrl(sellerData.fssaiLicense)} alt="FSSAI License" className="w-full h-full object-cover" />
+                                      )}
+                                    </a>
+                                  ) : (
+                                    <p className="text-sm text-gray-400 italic ml-1">Not uploaded. Click edit to add it.</p>
+                                  )}
+                                </>
+                              )}
                             </div>
                           </div>
                         </section>

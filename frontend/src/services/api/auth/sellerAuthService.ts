@@ -40,6 +40,7 @@ export interface RegisterData {
   longitude?: string;
   serviceRadiusKm?: string | number;
   fssaiLicNo?: string;
+  fssaiLicense?: string;
   gstNumber?: string;
 }
 
