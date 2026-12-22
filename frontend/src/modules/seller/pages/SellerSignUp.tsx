@@ -324,6 +324,7 @@ export default function SellerSignUp() {
         return showToast("Please enter a valid 12-digit Aadhaar number", "error");
       }
       if (!formData.aadharDocument) return showToast("Please upload your Aadhaar card", "error");
+      if (!formData.panDocument) return showToast("Please upload your PAN card", "error");
       if (!formData.profile) return showToast("Please upload owner photo", "error");
       if (!formData.businessLicense) return showToast("Please upload business license", "error");
       if (!formData.storeImage) return showToast("Please upload real store image", "error");
@@ -754,7 +755,8 @@ export default function SellerSignUp() {
                     onUploadSuccess={(url) => setFormData(prev => ({ ...prev, aadharDocument: url }))}
                   />
                   <FileUpload
-                    label="PAN Card (Optional)"
+                    label="PAN Card"
+                    required
                     value={formData.panDocument}
                     onUploadSuccess={(url) => setFormData(prev => ({ ...prev, panDocument: url }))}
                   />

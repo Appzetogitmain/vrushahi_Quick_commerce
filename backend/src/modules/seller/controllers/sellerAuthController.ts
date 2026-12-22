@@ -192,6 +192,12 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
       message: "Please upload your Aadhaar card",
     });
   }
+  if (!panDocument) {
+    return res.status(400).json({
+      success: false,
+      message: "Please upload your PAN card",
+    });
+  }
 
   // GST number and GST certificate go together
   if (gstNumber && !gstDocument) {
@@ -301,7 +307,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     gstNumber: gstNumber ? gstNumber.trim().toUpperCase() : undefined,
     aadharNumber: normalizeAadhaarNumber(aadharNumber),
     aadharDocument,
-    panDocument: panDocument || undefined,
+    panDocument,
     gstDocument: gstDocument || undefined,
     workingHours,
     status: "Pending",
@@ -417,6 +423,27 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response) =>
   } else if (updates.serviceRadiusKm === '' || updates.serviceRadiusKm === null) {
     // If empty string or null is sent, remove it from updates to keep existing value
     delete updates.serviceRadiusKm;
+  }
+
+  // Check the document rules against the seller as it will be after this update
+  const current = await Seller.findById(sellerId).select("gstNumber taxNumber gstDocument panDocument");
+  if (!current) {
+    return res.status(404).json({ success: false, message: "Seller not found" });
+  }
+  const pick = (key: "gstNumber" | "taxNumber" | "gstDocument" | "panDocument") =>
+    updates[key] !== undefined ? String(updates[key] || "").trim() : String(current[key] || "").trim();
+
+  if ((pick("gstNumber") || pick("taxNumber")) && !pick("gstDocument")) {
+    return res.status(400).json({
+      success: false,
+      message: "Please upload your GST certificate for the GST number provided",
+    });
+  }
+  if (updates.panDocument !== undefined && !pick("panDocument") && current.panDocument) {
+    return res.status(400).json({
+      success: false,
+      message: "PAN card is required and cannot be removed",
+    });
   }
 
   if (updates.aadharNumber !== undefined) {

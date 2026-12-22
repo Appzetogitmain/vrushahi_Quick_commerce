@@ -146,6 +146,7 @@ const SellerAccountSettings = () => {
     fssaiLicense: '',
     taxName: '',
     taxNumber: '',
+    gstNumber: '',
     tanNumber: '',
     accountName: '',
     bankName: '',
@@ -424,6 +425,18 @@ const SellerAccountSettings = () => {
 
       if (!sellerData.panCard || !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(sellerData.panCard)) {
         showToast('PAN Number is required and must be exactly 10 characters (e.g., ABCDE1234F)', 'error');
+        setSaveLoading(false);
+        return;
+      }
+
+      if (!sellerData.panDocument) {
+        showToast('Please upload your PAN card (Bank & Tax → Legal Documents)', 'error');
+        setSaveLoading(false);
+        return;
+      }
+
+      if ((sellerData.taxNumber || sellerData.gstNumber) && !sellerData.gstDocument) {
+        showToast('Please upload your GST certificate for the GST number provided (Bank & Tax → Legal Documents)', 'error');
         setSaveLoading(false);
         return;
       }

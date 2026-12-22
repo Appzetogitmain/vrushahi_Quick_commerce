@@ -45,7 +45,7 @@ export interface RegisterData {
   gstDocument?: string;
   aadharNumber: string;
   aadharDocument: string;
-  panDocument?: string;
+  panDocument: string;
   profile?: string;
   storeImage?: string;
   businessLicense?: string;
