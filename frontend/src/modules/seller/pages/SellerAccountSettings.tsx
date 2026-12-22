@@ -14,7 +14,8 @@ import { isValidAadhaarNumber } from '../../../utils/aadhaar';
 
 /** Uploadable legal documents shown under Account Settings → Legal Documents. */
 const LEGAL_DOCUMENTS = [
-  { key: 'aadharDocument', label: 'Aadhaar Card' },
+  { key: 'aadharDocument', label: 'Aadhaar Card (Front)' },
+  { key: 'aadharDocumentBack', label: 'Aadhaar Card (Back)' },
   { key: 'panDocument', label: 'PAN Card' },
   { key: 'gstDocument', label: 'GST Certificate' },
   { key: 'businessLicense', label: 'Business License' },
@@ -27,7 +28,7 @@ type LegalDocumentKey = typeof LEGAL_DOCUMENTS[number]['key'];
  * sends the store back for review (the backend enforces this too).
  */
 const VERIFICATION_FIELDS = [
-  'aadharNumber', 'aadharDocument', 'panCard', 'panDocument', 'gstNumber', 'taxNumber',
+  'aadharNumber', 'aadharDocument', 'aadharDocumentBack', 'panCard', 'panDocument', 'gstNumber', 'taxNumber',
   'gstDocument', 'businessLicense', 'fssaiLicNo', 'fssaiLicense', 'idProof',
 ] as const;
 const REVERIFY_FROM_STATUSES = ['Approved', 'Payment Pending'];
@@ -156,6 +157,7 @@ const SellerAccountSettings = () => {
     idProof: '',
     aadharNumber: '',
     aadharDocument: '',
+    aadharDocumentBack: '',
     panDocument: '',
     gstDocument: '',
     businessLicense: '',

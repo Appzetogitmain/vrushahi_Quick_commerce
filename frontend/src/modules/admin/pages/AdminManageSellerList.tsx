@@ -44,6 +44,7 @@ interface Seller {
     aadharNumber?: string;
     documentReview?: { changedFields?: string[]; requestedAt?: string };
     aadharDocument?: string;
+    aadharDocumentBack?: string;
     panDocument?: string;
     gstDocument?: string;
     fssaiLicNo?: string;
@@ -101,6 +102,7 @@ const mapSellerToFrontend = (seller: SellerType): Seller => {
         aadharNumber: seller.aadharNumber,
         documentReview: seller.documentReview,
         aadharDocument: seller.aadharDocument,
+        aadharDocumentBack: seller.aadharDocumentBack,
         panDocument: seller.panDocument,
         gstDocument: seller.gstDocument,
         fssaiLicNo: seller.fssaiLicNo,
@@ -1302,7 +1304,7 @@ export default function AdminManageSellerList() {
                                 )}
 
                                 {/* Identity & Verification Documents */}
-                                {(editingSeller.idProof || editingSeller.aadharDocument || editingSeller.panDocument || editingSeller.gstDocument || editingSeller.aadharNumber || editingSeller.profile || editingSeller.addressProof || editingSeller.fssaiLicNo || editingSeller.fssaiLicense || editingSeller.businessLicense || editingSeller.storeImage) && (
+                                {(editingSeller.idProof || editingSeller.aadharDocument || editingSeller.aadharDocumentBack || editingSeller.panDocument || editingSeller.gstDocument || editingSeller.aadharNumber || editingSeller.profile || editingSeller.addressProof || editingSeller.fssaiLicNo || editingSeller.fssaiLicense || editingSeller.businessLicense || editingSeller.storeImage) && (
                                     <div className="bg-neutral-50 rounded-lg p-4">
                                         <h4 className="text-sm font-semibold text-neutral-700 mb-3">Identity & Verification</h4>
                                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -1369,7 +1371,8 @@ export default function AdminManageSellerList() {
                                                 </div>
                                             )}
                                             {([
-                                                ['Aadhaar Card', editingSeller.aadharDocument],
+                                                ['Aadhaar Card (Front)', editingSeller.aadharDocument],
+                                                ['Aadhaar Card (Back)', editingSeller.aadharDocumentBack],
                                                 ['PAN Card', editingSeller.panDocument],
                                                 ['GST Certificate', editingSeller.gstDocument],
                                             ] as const).filter(([, doc]) => !!doc).map(([docLabel, doc]) => (

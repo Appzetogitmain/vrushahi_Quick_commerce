@@ -64,7 +64,8 @@ export interface ISeller extends Document {
   addressProof?: string;
   businessLicense?: string;
   aadharNumber?: string; // 12-digit Aadhaar number; select: false, load with "+aadharNumber"
-  aadharDocument?: string;
+  aadharDocument?: string; // Aadhaar card, front side
+  aadharDocumentBack?: string; // Aadhaar card, back side
   panDocument?: string;
   gstDocument?: string;
 
@@ -325,6 +326,10 @@ const SellerSchema = new Schema<ISeller>(
       },
     },
     aadharDocument: {
+      type: String,
+      trim: true,
+    },
+    aadharDocumentBack: {
       type: String,
       trim: true,
     },

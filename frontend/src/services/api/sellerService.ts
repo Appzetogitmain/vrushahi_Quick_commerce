@@ -42,6 +42,7 @@ export interface Seller {
   aadharNumber?: string;
   documentReview?: { changedFields?: string[]; requestedAt?: string };
   aadharDocument?: string;
+  aadharDocumentBack?: string;
   panDocument?: string;
   gstDocument?: string;
   fssaiLicNo?: string;

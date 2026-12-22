@@ -149,6 +149,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     gstNumber,
     aadharNumber,
     aadharDocument,
+    aadharDocumentBack,
     panCard,
     panDocument,
     gstDocument,
@@ -190,7 +191,13 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
   if (!aadharDocument) {
     return res.status(400).json({
       success: false,
-      message: "Please upload your Aadhaar card",
+      message: "Please upload the front side of your Aadhaar card",
+    });
+  }
+  if (!aadharDocumentBack) {
+    return res.status(400).json({
+      success: false,
+      message: "Please upload the back side of your Aadhaar card",
     });
   }
   const panNumber = String(panCard || "").trim().toUpperCase();
@@ -315,6 +322,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     gstNumber: gstNumber ? gstNumber.trim().toUpperCase() : undefined,
     aadharNumber: normalizeAadhaarNumber(aadharNumber),
     aadharDocument,
+    aadharDocumentBack,
     panCard: panNumber,
     panDocument,
     gstDocument: gstDocument || undefined,
@@ -393,7 +401,8 @@ export const getProfile = asyncHandler(async (req: Request, res: Response) => {
  */
 const VERIFICATION_FIELDS: Record<string, string> = {
   aadharNumber: "Aadhaar Number",
-  aadharDocument: "Aadhaar Card",
+  aadharDocument: "Aadhaar Card (Front)",
+  aadharDocumentBack: "Aadhaar Card (Back)",
   panCard: "PAN Number",
   panDocument: "PAN Card",
   gstNumber: "GST Number",

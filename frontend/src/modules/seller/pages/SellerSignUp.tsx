@@ -60,6 +60,7 @@ export default function SellerSignUp() {
     serviceRadiusKm: "10",
     aadharNumber: "",
     aadharDocument: "",
+    aadharDocumentBack: "",
     panCard: "",
     panDocument: "",
     profile: "",
@@ -340,7 +341,8 @@ export default function SellerSignUp() {
         setAadharError("Please enter a valid 12-digit Aadhaar number");
         return showToast("Please enter a valid 12-digit Aadhaar number", "error");
       }
-      if (!formData.aadharDocument) return showToast("Please upload your Aadhaar card", "error");
+      if (!formData.aadharDocument) return showToast("Please upload the front side of your Aadhaar card", "error");
+      if (!formData.aadharDocumentBack) return showToast("Please upload the back side of your Aadhaar card", "error");
       if (!formData.panCard) {
         setPanError("PAN number is required");
         return showToast("PAN number is required", "error");
@@ -795,37 +797,49 @@ export default function SellerSignUp() {
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
-                  <FileUpload
-                    label="Aadhaar Card"
-                    required
-                    value={formData.aadharDocument}
-                    onUploadSuccess={(url) => setFormData(prev => ({ ...prev, aadharDocument: url }))}
-                  />
+                <div>
+                  <p className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">
+                    Aadhaar Card <span className="text-red-500">*</span>
+                    <span className="normal-case tracking-normal font-medium text-neutral-400"> (upload both sides)</span>
+                  </p>
+                  <div className="grid grid-cols-2 gap-4">
+                    <FileUpload
+                      label="Front Side"
+                      required
+                      value={formData.aadharDocument}
+                      onUploadSuccess={(url) => setFormData(prev => ({ ...prev, aadharDocument: url }))}
+                    />
+                    <FileUpload
+                      label="Back Side"
+                      required
+                      value={formData.aadharDocumentBack}
+                      onUploadSuccess={(url) => setFormData(prev => ({ ...prev, aadharDocumentBack: url }))}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 pt-2">
                   <FileUpload
                     label="PAN Card"
                     required
                     value={formData.panDocument}
                     onUploadSuccess={(url) => setFormData(prev => ({ ...prev, panDocument: url }))}
                   />
-                </div>
-
-                <div className="grid grid-cols-2 gap-4 pt-2">
                   <FileUpload 
                     label="Owner Photo"
                     required
                     value={formData.profile}
                     onUploadSuccess={(url) => setFormData(prev => ({ ...prev, profile: url }))}
                   />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 pt-2">
                   <FileUpload 
                     label="Business License"
                     required
                     value={formData.businessLicense}
                     onUploadSuccess={(url) => setFormData(prev => ({ ...prev, businessLicense: url }))}
                   />
-                </div>
-                
-                <div className="pt-2">
                   <FileUpload 
                     label="Real Store Image"
                     required
