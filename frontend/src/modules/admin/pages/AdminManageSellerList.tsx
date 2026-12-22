@@ -13,6 +13,8 @@ interface Seller {
     mobile: string;
     email: string;
     logo?: string;
+    storeBanner?: string;
+    storeDescription?: string;
     balance: number;
     commission: number;
     categories: string[];
@@ -72,6 +74,8 @@ const mapSellerToFrontend = (seller: SellerType): Seller => {
         mobile: seller.mobile,
         email: seller.email,
         logo: seller.logo || '/api/placeholder/40/40',
+        storeBanner: seller.storeBanner,
+        storeDescription: seller.storeDescription,
         balance: seller.balance || 0,
         commission: seller.commission || 0,
         categories: seller.categories || [],
@@ -1110,6 +1114,49 @@ export default function AdminManageSellerList() {
                                                 </div>
                                             )}
                                         </dl>
+                                    </div>
+                                </div>
+
+                                {/* Store Branding (banner, logo, description set by the seller) */}
+                                <div className="bg-neutral-50 rounded-lg p-4">
+                                    <h4 className="text-sm font-semibold text-neutral-700 mb-3">Store Branding</h4>
+                                    <div>
+                                        <label className="text-xs text-neutral-500 block mb-2">Store Banner</label>
+                                        {editingSeller.storeBanner ? (
+                                            <img
+                                                src={getImageUrl(editingSeller.storeBanner)}
+                                                alt="Store Banner"
+                                                className="w-full h-40 md:h-48 object-cover rounded-lg border border-neutral-200 cursor-pointer hover:opacity-90 transition-opacity"
+                                                onClick={() => handleImagePreview(editingSeller.storeBanner!)}
+                                            />
+                                        ) : (
+                                            <div className="flex items-center justify-center w-full h-24 bg-white border border-dashed border-neutral-300 rounded-lg text-sm text-neutral-400 italic">
+                                                Seller has not uploaded a store banner
+                                            </div>
+                                        )}
+                                    </div>
+                                    <div className="mt-4 grid grid-cols-1 md:grid-cols-[auto,1fr] gap-4 items-start">
+                                        <div>
+                                            <label className="text-xs text-neutral-500 block mb-2">Store Logo</label>
+                                            {editingSeller.logo && !editingSeller.logo.startsWith('/api/placeholder') ? (
+                                                <img
+                                                    src={getImageUrl(editingSeller.logo)}
+                                                    alt="Store Logo"
+                                                    className="w-24 h-24 object-cover rounded-lg border border-neutral-200 cursor-pointer hover:opacity-90 transition-opacity"
+                                                    onClick={() => handleImagePreview(editingSeller.logo!)}
+                                                />
+                                            ) : (
+                                                <div className="flex items-center justify-center w-24 h-24 bg-white border border-dashed border-neutral-300 rounded-lg text-xs text-neutral-400 italic text-center p-2">
+                                                    No logo
+                                                </div>
+                                            )}
+                                        </div>
+                                        <div>
+                                            <label className="text-xs text-neutral-500 block mb-2">Store Description</label>
+                                            <p className="text-sm text-neutral-900 whitespace-pre-line">
+                                                {editingSeller.storeDescription || <span className="text-neutral-400 italic">No description</span>}
+                                            </p>
+                                        </div>
                                     </div>
                                 </div>
 

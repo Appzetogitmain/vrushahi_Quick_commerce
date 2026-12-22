@@ -13,6 +13,8 @@ export interface Seller {
   mobile: string;
   email: string;
   logo?: string;
+  storeBanner?: string;
+  storeDescription?: string;
   balance: number;
   commission: number;
   categories: string[];
