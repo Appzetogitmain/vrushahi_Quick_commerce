@@ -432,6 +432,9 @@ const SELLER_EDITABLE_FIELDS = [
   ...Object.keys(VERIFICATION_FIELDS),
 ];
 
+/** Maximum length of the store description shown on the customer store page. */
+const STORE_DESCRIPTION_MAX_LENGTH = 200;
+
 /** Statuses in which a document change triggers re-verification. */
 const REVERIFY_FROM_STATUSES = ["Approved", "Payment Pending"];
 
@@ -495,11 +498,27 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response) =>
 
   // Check the document rules against the seller as it will be after this update
   const current = await Seller.findById(sellerId).select(
-    `status storeName ${Object.keys(VERIFICATION_FIELDS).join(" ")} +aadharNumber`
+    `status storeName storeDescription ${Object.keys(VERIFICATION_FIELDS).join(" ")} +aadharNumber`
   );
   if (!current) {
     return res.status(404).json({ success: false, message: "Seller not found" });
   }
+
+  // Only checked when the text changes, so sellers whose existing description
+  // is longer can still save their other settings.
+  if (updates.storeDescription !== undefined) {
+    const description = String(updates.storeDescription ?? "").trim();
+    if (
+      description.length > STORE_DESCRIPTION_MAX_LENGTH &&
+      description !== String(current.storeDescription ?? "").trim()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: `Store description cannot be more than ${STORE_DESCRIPTION_MAX_LENGTH} characters`,
+      });
+    }
+  }
+
   const pick = (key: "gstNumber" | "taxNumber" | "gstDocument" | "panDocument") =>
     updates[key] !== undefined ? String(updates[key] || "").trim() : String(current[key] || "").trim();
 

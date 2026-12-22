@@ -43,6 +43,9 @@ import { useToast } from '../../../context/ToastContext';
 import { validateEmail } from '../../../utils/validation';
 import { reverseGeocode, getCurrentCoords, movedEnough, isValidPincode } from '../../../utils/shopLocation';
 
+/** Keep in sync with STORE_DESCRIPTION_MAX_LENGTH in backend sellerAuthController.ts */
+const STORE_DESCRIPTION_MAX_LENGTH = 200;
+
 const SellerAccountSettings = () => {
   const navigate = useNavigate();
   const { user, updateUser, logout } = useAuth();
@@ -1029,10 +1032,14 @@ const SellerAccountSettings = () => {
                             value={sellerData.storeDescription || ''}
                             onChange={handleInputChange}
                             disabled={!isEditing}
+                            maxLength={STORE_DESCRIPTION_MAX_LENGTH}
                             rows={6}
                             placeholder="Tell customers about your store, specialty, and heritage..."
                             className="w-full px-4 py-3 rounded-lg border border-gray-300 focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 outline-none disabled:bg-gray-50/50 disabled:text-gray-500 transition-all resize-none leading-relaxed"
                           />
+                          <p className={`text-xs text-right ${(sellerData.storeDescription || '').length > STORE_DESCRIPTION_MAX_LENGTH ? 'text-red-500 font-semibold' : 'text-gray-400'}`}>
+                            {(sellerData.storeDescription || '').length}/{STORE_DESCRIPTION_MAX_LENGTH} characters
+                          </p>
                         </div>
                       </div>
                     )}
