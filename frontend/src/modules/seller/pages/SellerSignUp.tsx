@@ -15,6 +15,9 @@ import {
 import LocationPickerMap from "../../../components/LocationPickerMap";
 import FileUpload from "../../../components/FileUpload";
 import { isValidAadhaarNumber } from "../../../utils/aadhaar";
+
+/** Indian PAN: 5 letters, 4 digits, 1 letter (e.g. ABCDE1234F). */
+const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 import PolicyModal from "../../../components/PolicyModal";
 import { useToast } from "../../../context/ToastContext";
 import { validateEmail } from "../../../utils/validation";
@@ -40,6 +43,7 @@ export default function SellerSignUp() {
   const [fssaiError, setFssaiError] = useState<string | null>(null);
   const [gstError, setGstError] = useState<string | null>(null);
   const [aadharError, setAadharError] = useState<string | null>(null);
+  const [panError, setPanError] = useState<string | null>(null);
   
   const [formData, setFormData] = useState({
     sellerName: "",
@@ -56,6 +60,7 @@ export default function SellerSignUp() {
     serviceRadiusKm: "10",
     aadharNumber: "",
     aadharDocument: "",
+    panCard: "",
     panDocument: "",
     profile: "",
     storeImage: "",
@@ -163,6 +168,10 @@ export default function SellerSignUp() {
       const digits = value.replace(/\D/g, "").slice(0, 12);
       setFormData((prev) => ({ ...prev, aadharNumber: digits }));
       if (digits.length === 12 && isValidAadhaarNumber(digits)) setAadharError(null);
+    } else if (name === "panCard") {
+      const pan = value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10);
+      setFormData((prev) => ({ ...prev, panCard: pan }));
+      if (PAN_REGEX.test(pan)) setPanError(null);
     } else if (name === "fssaiLicNo") {
       const numericValue = value.replace(/\D/g, "").slice(0, 14);
       setFormData((prev) => ({ ...prev, [name]: numericValue }));
@@ -269,6 +278,14 @@ export default function SellerSignUp() {
     }
   };
 
+  const handlePanBlur = () => {
+    if (formData.panCard.length > 0 && !PAN_REGEX.test(formData.panCard)) {
+      setPanError("Invalid PAN number (e.g. ABCDE1234F)");
+    } else {
+      setPanError(null);
+    }
+  };
+
   const handleGstBlur = () => {
     if (formData.gstNumber.length > 0 && formData.gstNumber.length !== 15) {
       setGstError("GST Number must be exactly 15 characters");
@@ -324,6 +341,14 @@ export default function SellerSignUp() {
         return showToast("Please enter a valid 12-digit Aadhaar number", "error");
       }
       if (!formData.aadharDocument) return showToast("Please upload your Aadhaar card", "error");
+      if (!formData.panCard) {
+        setPanError("PAN number is required");
+        return showToast("PAN number is required", "error");
+      }
+      if (!PAN_REGEX.test(formData.panCard)) {
+        setPanError("Invalid PAN number (e.g. ABCDE1234F)");
+        return showToast("Invalid PAN number (e.g. ABCDE1234F)", "error");
+      }
       if (!formData.panDocument) return showToast("Please upload your PAN card", "error");
       if (!formData.profile) return showToast("Please upload owner photo", "error");
       if (!formData.businessLicense) return showToast("Please upload business license", "error");
@@ -744,6 +769,29 @@ export default function SellerSignUp() {
                   />
                   {aadharError && (
                     <p className="text-xs text-red-500 mt-1.5 font-medium ml-1">{aadharError}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">
+                    PAN Number <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    name="panCard"
+                    value={formData.panCard}
+                    onChange={handleInputChange}
+                    onBlur={handlePanBlur}
+                    placeholder="e.g. ABCDE1234F"
+                    className={`w-full px-4 py-3 bg-neutral-50 border rounded-xl focus:ring-4 transition-all tracking-wider uppercase ${
+                      panError
+                        ? 'border-red-500 focus:ring-red-500/20'
+                        : 'border-neutral-100 focus:ring-green-500/10 focus:border-green-500'
+                    }`}
+                  />
+                  {panError && (
+                    <p className="text-xs text-red-500 mt-1.5 font-medium ml-1">{panError}</p>
                   )}
                 </div>
 

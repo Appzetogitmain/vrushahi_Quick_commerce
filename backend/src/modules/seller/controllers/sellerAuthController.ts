@@ -149,6 +149,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     gstNumber,
     aadharNumber,
     aadharDocument,
+    panCard,
     panDocument,
     gstDocument,
     workingHours,
@@ -190,6 +191,13 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     return res.status(400).json({
       success: false,
       message: "Please upload your Aadhaar card",
+    });
+  }
+  const panNumber = String(panCard || "").trim().toUpperCase();
+  if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panNumber)) {
+    return res.status(400).json({
+      success: false,
+      message: "Please enter a valid PAN number (e.g. ABCDE1234F)",
     });
   }
   if (!panDocument) {
@@ -307,6 +315,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     gstNumber: gstNumber ? gstNumber.trim().toUpperCase() : undefined,
     aadharNumber: normalizeAadhaarNumber(aadharNumber),
     aadharDocument,
+    panCard: panNumber,
     panDocument,
     gstDocument: gstDocument || undefined,
     workingHours,
@@ -379,15 +388,65 @@ export const getProfile = asyncHandler(async (req: Request, res: Response) => {
 });
 
 /**
+ * Verification documents and numbers. Changing any of them sends an approved
+ * seller back for admin review. Values are the labels shown to admins.
+ */
+const VERIFICATION_FIELDS: Record<string, string> = {
+  aadharNumber: "Aadhaar Number",
+  aadharDocument: "Aadhaar Card",
+  panCard: "PAN Number",
+  panDocument: "PAN Card",
+  gstNumber: "GST Number",
+  taxNumber: "GST Number",
+  gstDocument: "GST Certificate",
+  businessLicense: "Business License",
+  fssaiLicNo: "FSSAI License Number",
+  fssaiLicense: "FSSAI License",
+  idProof: "ID Proof",
+};
+
+/**
+ * Fields a seller may change through PUT /auth/seller/profile (Account
+ * Settings). Mobile and email are changed through their own verified flows.
+ */
+const SELLER_EDITABLE_FIELDS = [
+  // Profile & store
+  "sellerName", "storeName", "storeDescription", "logo", "storeBanner",
+  "storeImage", "profile", "workingHours", "socialLinks",
+  // Location
+  "address", "city", "searchLocation", "serviceableArea", "pincode",
+  "latitude", "longitude", "serviceRadiusKm",
+  // Bank
+  "accountName", "bankName", "branch", "accountNumber", "ifsc", "upiId",
+  // Tax & verification (changes here trigger admin re-verification)
+  "taxName", "tanNumber", "addressProof",
+  ...Object.keys(VERIFICATION_FIELDS),
+];
+
+/** Statuses in which a document change triggers re-verification. */
+const REVERIFY_FROM_STATUSES = ["Approved", "Payment Pending"];
+
+function normalizeVerificationValue(key: string, value: unknown): string {
+  const v = String(value ?? "").trim();
+  if (key === "aadharNumber") return normalizeAadhaarNumber(v);
+  if (key === "panCard" || key === "gstNumber" || key === "taxNumber") return v.toUpperCase();
+  return v;
+}
+
+/**
  * Update seller's profile
  */
 export const updateProfile = asyncHandler(async (req: Request, res: Response) => {
   const sellerId = (req as any).user.userId;
-  const updates = req.body;
 
-  // Prevent updating sensitive fields directly
-  const restrictedFields = ["password", "mobile", "email", "status", "balance"];
-  restrictedFields.forEach((field) => delete updates[field]);
+  // Only fields the seller may edit themselves are taken from the request.
+  // Everything else (status, commission, business model, subscription,
+  // balance, approval settings…) is controlled by the admin or the system.
+  const body = req.body || {};
+  const updates: Record<string, any> = {};
+  for (const key of SELLER_EDITABLE_FIELDS) {
+    if (body[key] !== undefined) updates[key] = body[key];
+  }
 
   // Handle location update (convert lat/lng to GeoJSON)
   if (updates.latitude && updates.longitude) {
@@ -426,7 +485,9 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response) =>
   }
 
   // Check the document rules against the seller as it will be after this update
-  const current = await Seller.findById(sellerId).select("gstNumber taxNumber gstDocument panDocument");
+  const current = await Seller.findById(sellerId).select(
+    `status storeName ${Object.keys(VERIFICATION_FIELDS).join(" ")} +aadharNumber`
+  );
   if (!current) {
     return res.status(404).json({ success: false, message: "Seller not found" });
   }
@@ -459,6 +520,24 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response) =>
     }
   }
 
+  // An approved seller who changes a verification document or number goes
+  // back to "Pending" so an admin re-checks it before the store is live again.
+  const changedFields = Object.keys(VERIFICATION_FIELDS).filter((key) => {
+    if (updates[key] === undefined) return false;
+    return normalizeVerificationValue(key, updates[key]) !==
+      normalizeVerificationValue(key, (current as any)[key]);
+  });
+  const needsReverification =
+    changedFields.length > 0 && REVERIFY_FROM_STATUSES.includes(current.status);
+
+  if (needsReverification) {
+    updates.status = "Pending";
+    updates.documentReview = {
+      changedFields: changedFields.map((key) => VERIFICATION_FIELDS[key]),
+      requestedAt: new Date(),
+    };
+  }
+
   const seller = await Seller.findByIdAndUpdate(sellerId, updates, {
     new: true,
     runValidators: true,
@@ -471,9 +550,30 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response) =>
     });
   }
 
+  if (needsReverification) {
+    const changedList = changedFields.map((key) => VERIFICATION_FIELDS[key]).join(", ");
+    try {
+      await sendBroadcastNotification(
+        "Admin",
+        "Seller Documents Updated",
+        `Seller "${seller.storeName}" updated ${changedList} and is pending re-verification.`,
+        {
+          type: "System",
+          link: "/admin/manage-seller/list",
+          priority: "High",
+        }
+      );
+    } catch (err) {
+      console.error("Error notifying admins about seller document update:", err);
+    }
+  }
+
   return res.status(200).json({
     success: true,
-    message: "Profile updated successfully",
+    message: needsReverification
+      ? "Profile updated. Your documents were sent to the admin for verification; your store is hidden from customers until it is approved again."
+      : "Profile updated successfully",
+    reverificationRequired: needsReverification,
     data: seller,
   });
 });

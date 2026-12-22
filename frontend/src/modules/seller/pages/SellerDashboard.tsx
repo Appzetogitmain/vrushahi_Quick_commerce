@@ -333,9 +333,13 @@ export default function SellerDashboard() {
             </svg>
           </div>
           <div>
-            <h3 className="text-lg font-bold text-amber-900 leading-tight">Store Under Review</h3>
+            <h3 className="text-lg font-bold text-amber-900 leading-tight">
+              {profile.documentReview ? 'Documents Under Review' : 'Store Under Review'}
+            </h3>
             <p className="text-amber-800 text-sm mt-1 font-medium">
-              Welcome aboard! Your store profile is currently under review by our admin team. Your products will become visible to customers once your store gets approved.
+              {profile.documentReview
+                ? `You updated ${(profile.documentReview.changedFields || []).join(', ') || 'your documents'}. Our admin team is verifying the changes. Your products are hidden from customers until your store is approved again.`
+                : 'Welcome aboard! Your store profile is currently under review by our admin team. Your products will become visible to customers once your store gets approved.'}
             </p>
           </div>
         </div>

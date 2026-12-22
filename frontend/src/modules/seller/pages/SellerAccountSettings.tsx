@@ -21,6 +21,22 @@ const LEGAL_DOCUMENTS = [
   { key: 'idProof', label: 'ID Proof (Aadhar/PAN)' },
 ] as const;
 type LegalDocumentKey = typeof LEGAL_DOCUMENTS[number]['key'];
+
+/**
+ * Documents and numbers an admin verifies. Changing any of them while approved
+ * sends the store back for review (the backend enforces this too).
+ */
+const VERIFICATION_FIELDS = [
+  'aadharNumber', 'aadharDocument', 'panCard', 'panDocument', 'gstNumber', 'taxNumber',
+  'gstDocument', 'businessLicense', 'fssaiLicNo', 'fssaiLicense', 'idProof',
+] as const;
+const REVERIFY_FROM_STATUSES = ['Approved', 'Payment Pending'];
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const snapshotVerificationFields = (data: any): Record<string, string> =>
+  Object.fromEntries(
+    VERIFICATION_FIELDS.map(key => [key, String(data?.[key] ?? '').replace(/\s/g, '').toUpperCase()])
+  );
 import { calculateProfileCompletion } from '../utils/profileCompletion';
 import { useToast } from '../../../context/ToastContext';
 import { validateEmail } from '../../../utils/validation';
@@ -38,6 +54,7 @@ const SellerAccountSettings = () => {
   const [locating, setLocating] = useState(false);
   // Point the shown address/pincode belong to; the map's first idle event must not overwrite the saved address.
   const lastGeocodedRef = useRef<{ lat: number; lng: number } | null>(null);
+  const savedVerificationRef = useRef<Record<string, string>>({});
 
   // Delete Account States & Flow
   const [deleteStep, setDeleteStep] = useState(0); // 0 = Closed, 1 = Warning, 2 = OTP Re-Auth, 3 = Confirmation Text
@@ -238,6 +255,7 @@ const SellerAccountSettings = () => {
           workingHours: data.workingHours || { open: '09:00', close: '21:00', workingDays: [] }
         });
         rememberSavedCoords(data);
+        savedVerificationRef.current = snapshotVerificationFields(data);
       } else {
         showToast(response.message || 'Failed to fetch profile', 'error');
       }
@@ -253,6 +271,11 @@ const SellerAccountSettings = () => {
     
     if (name === 'sellerName' && value !== '' && /[^a-zA-Z\s]/.test(value)) {
       showToast('Only alphabetic characters and spaces are allowed in seller name', 'error');
+      return;
+    }
+
+    if (name === 'panCard') {
+      setSellerData(prev => ({ ...prev, panCard: value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) }));
       return;
     }
 
@@ -480,6 +503,25 @@ const SellerAccountSettings = () => {
         return;
       }
 
+      // Warn an approved seller that changing documents sends the store for review
+      const current = snapshotVerificationFields(sellerData);
+      const documentsChanged = VERIFICATION_FIELDS.some(
+        key => current[key] !== savedVerificationRef.current[key]
+      );
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const currentStatus = (sellerData as any).status;
+      if (documentsChanged && REVERIFY_FROM_STATUSES.includes(currentStatus)) {
+        const confirmed = window.confirm(
+          'You changed your verification documents.\n\n' +
+          'Your store will be sent back to the admin for verification and will be hidden from customers until it is approved again.\n\n' +
+          'Do you want to continue?'
+        );
+        if (!confirmed) {
+          setSaveLoading(false);
+          return;
+        }
+      }
+
       const updateData = {
         ...sellerData,
         serviceRadiusKm: radius,
@@ -488,7 +530,6 @@ const SellerAccountSettings = () => {
       const response = await updateSellerProfile(updateData);
       if (response.success) {
         setIsEditing(false);
-        showToast('Profile updated successfully!', 'success');
         const data = response.data;
         const locationCoords = data.location?.coordinates || [];
         setSellerData({
@@ -500,6 +541,7 @@ const SellerAccountSettings = () => {
           serviceRadiusKm: (data.serviceRadiusKm || 10).toString(),
         });
         rememberSavedCoords(data);
+        savedVerificationRef.current = snapshotVerificationFields(data);
         if (updateUser) {
           updateUser({
             ...user,
@@ -507,7 +549,11 @@ const SellerAccountSettings = () => {
             id: data._id || user?.id
           });
         }
-        showToast('Profile updated successfully!', 'success');
+        if (response.reverificationRequired) {
+          showToast(response.message || 'Documents sent to admin for verification', 'info', 7000);
+        } else {
+          showToast('Profile updated successfully!', 'success');
+        }
       } else {
         showToast(response.message || 'Failed to update profile', 'error');
       }

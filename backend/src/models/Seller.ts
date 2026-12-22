@@ -91,10 +91,17 @@ export interface ISeller extends Document {
   rating: number;
   reviewsCount: number;
   rejectionReason?: string;
+  // Set when an approved seller changes verification documents; cleared when
+  // an admin approves or rejects the seller again.
+  documentReview?: {
+    changedFields: string[];
+    requestedAt: Date;
+  };
   fcmTokens?: string[];
   fcmTokenMobile?: string[];
   deletedAt?: Date;
   blockReason?: string;
+  statusBeforeBlock?: string; // Restored when the seller is unblocked
 
   createdAt: Date;
   updatedAt: Date;
@@ -374,9 +381,17 @@ const SellerSchema = new Schema<ISeller>(
       type: String,
       trim: true,
     },
+    documentReview: {
+      changedFields: { type: [String], default: undefined },
+      requestedAt: { type: Date },
+    },
     blockReason: {
       type: String,
       trim: true,
+    },
+    statusBeforeBlock: {
+      type: String,
+      enum: ['Approved', 'Pending', 'Rejected', 'Payment Pending'],
     },
     balance: {
       type: Number,

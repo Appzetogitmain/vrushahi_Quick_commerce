@@ -42,6 +42,7 @@ interface Seller {
     idProof?: string;
     addressProof?: string;
     aadharNumber?: string;
+    documentReview?: { changedFields?: string[]; requestedAt?: string };
     aadharDocument?: string;
     panDocument?: string;
     gstDocument?: string;
@@ -98,6 +99,7 @@ const mapSellerToFrontend = (seller: SellerType): Seller => {
         idProof: seller.idProof,
         addressProof: seller.addressProof,
         aadharNumber: seller.aadharNumber,
+        documentReview: seller.documentReview,
         aadharDocument: seller.aadharDocument,
         panDocument: seller.panDocument,
         gstDocument: seller.gstDocument,
@@ -759,6 +761,14 @@ export default function AdminManageSellerList() {
                                                     }`}>
                                                     {seller.status}
                                                 </span>
+                                                {seller.documentReview && (
+                                                    <span
+                                                        className="ml-1 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-orange-100 text-orange-800"
+                                                        title={`Changed: ${(seller.documentReview.changedFields || []).join(', ')}`}
+                                                    >
+                                                        Docs updated
+                                                    </span>
+                                                )}
                                             </td>
                                             <td className="p-4 align-middle">
                                                 <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${seller.needApproval
@@ -1195,7 +1205,7 @@ export default function AdminManageSellerList() {
                                             )}
                                             {editingSeller.panCard && (
                                                 <div>
-                                                    <label className="text-xs text-neutral-500">PAN Card</label>
+                                                    <label className="text-xs text-neutral-500">PAN Number</label>
                                                     <p className="text-sm font-medium text-neutral-900">{editingSeller.panCard}</p>
                                                 </div>
                                             )}
@@ -1276,6 +1286,18 @@ export default function AdminManageSellerList() {
                                                 </div>
                                             </div>
                                         </div>
+                                    </div>
+                                )}
+
+                                {/* Re-verification after a document change */}
+                                {editingSeller.documentReview && (
+                                    <div className="bg-orange-50 border border-orange-200 rounded-lg p-4">
+                                        <h4 className="text-sm font-semibold text-orange-800">Documents updated: re-verification required</h4>
+                                        <p className="text-sm text-orange-700 mt-1">
+                                            The seller changed <span className="font-semibold">{(editingSeller.documentReview.changedFields || []).join(', ') || 'their documents'}</span>
+                                            {editingSeller.documentReview.requestedAt && ` on ${new Date(editingSeller.documentReview.requestedAt).toLocaleString()}`}.
+                                            {' '}The store is hidden from customers until you approve it again. Review the documents below, then approve or reject.
+                                        </p>
                                     </div>
                                 )}
 

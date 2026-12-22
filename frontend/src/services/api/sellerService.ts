@@ -40,6 +40,7 @@ export interface Seller {
   idProof?: string;
   addressProof?: string;
   aadharNumber?: string;
+  documentReview?: { changedFields?: string[]; requestedAt?: string };
   aadharDocument?: string;
   panDocument?: string;
   gstDocument?: string;

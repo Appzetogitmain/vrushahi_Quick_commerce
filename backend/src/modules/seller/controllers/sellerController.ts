@@ -84,6 +84,10 @@ export const updateSellerStatus = asyncHandler(
     }
 
     const updateFields: any = { status };
+    // Approving or rejecting closes an open document re-verification
+    if (status === "Approved" || status === "Rejected") {
+      updateFields.$unset = { documentReview: 1 };
+    }
     if (status === "Rejected" && rejectionReason) {
       updateFields.rejectionReason = rejectionReason;
     } else if (status === "Approved") {
@@ -277,6 +281,10 @@ export const blockSeller = asyncHandler(
       });
     }
 
+    // Remember where the seller was, so unblocking does not skip a pending review
+    if (seller.status !== "Blocked" && seller.status !== "Deleted") {
+      seller.statusBeforeBlock = seller.status;
+    }
     seller.status = "Blocked";
     seller.blockReason = reason;
     await seller.save();
@@ -321,7 +329,19 @@ export const unblockSeller = asyncHandler(
       });
     }
 
-    seller.status = "Approved"; // Reverting to Approved status
+    if (seller.status !== "Blocked") {
+      return res.status(400).json({
+        success: false,
+        message: "Seller is not blocked",
+      });
+    }
+
+    // Return to the status the seller had before the block. Sellers blocked
+    // before this was recorded fall back to Approved, unless a document
+    // re-verification is still open.
+    seller.status = (seller.statusBeforeBlock ||
+      (seller.documentReview ? "Pending" : "Approved")) as typeof seller.status;
+    seller.statusBeforeBlock = undefined;
     seller.blockReason = undefined;
     await seller.save();
 
