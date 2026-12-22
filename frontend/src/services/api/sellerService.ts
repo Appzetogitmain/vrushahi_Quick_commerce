@@ -39,6 +39,10 @@ export interface Seller {
   profile?: string;
   idProof?: string;
   addressProof?: string;
+  aadharNumber?: string;
+  aadharDocument?: string;
+  panDocument?: string;
+  gstDocument?: string;
   fssaiLicNo?: string;
   fssaiLicense?: string;
   gstNumber?: string;

@@ -5,11 +5,22 @@ import { useNavigate } from 'react-router-dom';
 import { getSellerProfile, updateSellerProfile, sendDeleteOtp, deleteSellerAccount } from '../../../services/api/auth/sellerAuthService';
 import { useAuth } from '../../../context/AuthContext';
 import { getCategories, Category } from '../../../services/api/categoryService';
-import { uploadImage, getImageUrl } from '../../../services/api/uploadService';
-import { prepareFileForUpload } from '../../../utils/imageUpload';
+import { uploadImage, uploadDocument, getImageUrl } from '../../../services/api/uploadService';
+import { prepareFileForUpload, DOCUMENT_ACCEPT } from '../../../utils/imageUpload';
 import GoogleMapsAutocomplete from '../../../components/GoogleMapsAutocomplete';
 import LocationPickerMap from '../../../components/LocationPickerMap';
 import FileUpload from '../../../components/FileUpload';
+import { isValidAadhaarNumber } from '../../../utils/aadhaar';
+
+/** Uploadable legal documents shown under Account Settings → Legal Documents. */
+const LEGAL_DOCUMENTS = [
+  { key: 'aadharDocument', label: 'Aadhaar Card' },
+  { key: 'panDocument', label: 'PAN Card' },
+  { key: 'gstDocument', label: 'GST Certificate' },
+  { key: 'businessLicense', label: 'Business License' },
+  { key: 'idProof', label: 'ID Proof (Aadhar/PAN)' },
+] as const;
+type LegalDocumentKey = typeof LEGAL_DOCUMENTS[number]['key'];
 import { calculateProfileCompletion } from '../utils/profileCompletion';
 import { useToast } from '../../../context/ToastContext';
 import { validateEmail } from '../../../utils/validation';
@@ -126,6 +137,10 @@ const SellerAccountSettings = () => {
     serviceRadiusKm: '10',
     panCard: '',
     idProof: '',
+    aadharNumber: '',
+    aadharDocument: '',
+    panDocument: '',
+    gstDocument: '',
     businessLicense: '',
     fssaiLicNo: '',
     fssaiLicense: '',
@@ -240,6 +255,11 @@ const SellerAccountSettings = () => {
       return;
     }
 
+    if (name === 'aadharNumber') {
+      setSellerData(prev => ({ ...prev, aadharNumber: value.replace(/\D/g, '').slice(0, 12) }));
+      return;
+    }
+
     if (name === 'city' && value !== '' && /[^a-zA-Z\s]/.test(value)) {
       showToast('Only alphabetic characters and spaces are allowed in city name', 'error');
       return;
@@ -282,23 +302,28 @@ const SellerAccountSettings = () => {
     });
   };
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'logo' | 'storeBanner' | 'profile' | 'storeImage' | 'idProof' | 'businessLicense') => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'logo' | 'storeBanner' | 'profile' | 'storeImage' | LegalDocumentKey) => {
     const picked = e.target.files?.[0];
     e.target.value = ''; // allow re-selecting the same file after an error
     if (!picked) return;
 
+    // Legal documents (Aadhaar, PAN, GST, license…) accept images or PDF
+    const isDocument = LEGAL_DOCUMENTS.some(doc => doc.key === type);
+
     // Validates type + 5 MB limit and compresses the photo before upload
-    const prepared = await prepareFileForUpload(picked);
+    const prepared = await prepareFileForUpload(picked, { allowPdf: isDocument });
     if (!prepared.file) {
-      showToast(prepared.error || 'Invalid image', 'error');
+      showToast(prepared.error || 'Invalid file', 'error');
       return;
     }
 
     try {
       setSaveLoading(true);
 
-      const result = await uploadImage(prepared.file, 'vrushahi/sellers');
-      
+      const result = isDocument
+        ? await uploadDocument(prepared.file)
+        : await uploadImage(prepared.file, 'vrushahi/sellers');
+
       setSellerData(prev => ({
         ...prev,
         [type]: result.secureUrl
@@ -306,7 +331,7 @@ const SellerAccountSettings = () => {
       
     } catch (err: any) {
       console.error('Upload error:', err);
-      const message = err.response?.data?.message || err.message || 'Failed to upload image';
+      const message = err.response?.data?.message || err.message || 'Failed to upload file';
       showToast(message, 'error');
     } finally {
       setSaveLoading(false);
@@ -399,6 +424,12 @@ const SellerAccountSettings = () => {
 
       if (!sellerData.panCard || !/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(sellerData.panCard)) {
         showToast('PAN Number is required and must be exactly 10 characters (e.g., ABCDE1234F)', 'error');
+        setSaveLoading(false);
+        return;
+      }
+
+      if (sellerData.aadharNumber && !isValidAadhaarNumber(sellerData.aadharNumber)) {
+        showToast('Please enter a valid 12-digit Aadhaar number', 'error');
         setSaveLoading(false);
         return;
       }
@@ -974,6 +1005,7 @@ const SellerAccountSettings = () => {
                           </div>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-8 bg-gray-50/50 p-6 rounded-xl border border-gray-100">
                             <InputGroup label="PAN Card Number" name="panCard" value={sellerData.panCard} onChange={handleInputChange} disabled={!isEditing} />
+                            <InputGroup label="Aadhaar Number" name="aadharNumber" value={(sellerData.aadharNumber || '').replace(/(\d{4})(?=\d)/g, '$1 ')} onChange={handleInputChange} disabled={!isEditing} placeholder="XXXX XXXX XXXX" autoComplete="off" />
                             <InputGroup label="Tax Number (GST)" name="taxNumber" value={sellerData.taxNumber} onChange={handleInputChange} disabled={!isEditing} />
                             <InputGroup label="TAN Number" name="tanNumber" value={sellerData.tanNumber} onChange={handleInputChange} disabled={!isEditing} />
                             <InputGroup label="FSSAI License No." name="fssaiLicNo" value={sellerData.fssaiLicNo} onChange={handleInputChange} disabled={!isEditing} placeholder="For food categories" />
@@ -988,53 +1020,30 @@ const SellerAccountSettings = () => {
                             <h4 className="text-lg font-bold text-gray-900">Legal Documents</h4>
                           </div>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                            <div className="space-y-3">
-                              <label className="text-sm font-semibold text-gray-700 ml-1">ID Proof (Aadhar/PAN)</label>
-                              <div className="relative group rounded-xl overflow-hidden bg-gray-100 border-2 border-dashed border-gray-300 aspect-[4/3] transition-all hover:border-teal-300">
-                                <img
-                                  src={getImageUrl(sellerData.idProof) || 'https://placehold.co/400x300?text=ID+Proof'}
-                                  alt="ID Proof"
-                                  className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-                                />
-                                {isEditing && (
-                                  <label className="absolute inset-0 flex items-center justify-center bg-black/40 cursor-pointer opacity-0 group-hover:opacity-100 transition-all duration-300 backdrop-blur-sm">
-                                    <input
-                                      type="file"
-                                      className="hidden"
-                                      accept="image/*"
-                                      onChange={(e) => handleImageUpload(e, 'idProof')}
-                                    />
-                                    <div className="bg-white/20 p-4 rounded-full border border-white/30 backdrop-blur-md">
-                                      <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
-                                    </div>
-                                  </label>
-                                )}
+                            {LEGAL_DOCUMENTS
+                              // The old combined "ID Proof" upload only shows for sellers who have one
+                              .filter(doc => doc.key !== 'idProof' || !!sellerData.idProof)
+                              .map(doc => (
+                              <div key={doc.key} className="space-y-3">
+                                <label className="text-sm font-semibold text-gray-700 ml-1">{doc.label}</label>
+                                <div className="relative group rounded-xl overflow-hidden bg-gray-100 border-2 border-dashed border-gray-300 aspect-[4/3] transition-all hover:border-teal-300">
+                                  <DocumentPreview path={sellerData[doc.key]} alt={doc.label} placeholder={`https://placehold.co/400x300?text=${encodeURIComponent(doc.label)}`} />
+                                  {isEditing && (
+                                    <label className="absolute inset-0 flex items-center justify-center bg-black/40 cursor-pointer opacity-0 group-hover:opacity-100 transition-all duration-300 backdrop-blur-sm">
+                                      <input
+                                        type="file"
+                                        className="hidden"
+                                        accept={DOCUMENT_ACCEPT}
+                                        onChange={(e) => handleImageUpload(e, doc.key)}
+                                      />
+                                      <div className="bg-white/20 p-4 rounded-full border border-white/30 backdrop-blur-md">
+                                        <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
+                                      </div>
+                                    </label>
+                                  )}
+                                </div>
                               </div>
-                            </div>
-
-                            <div className="space-y-3">
-                              <label className="text-sm font-semibold text-gray-700 ml-1">Business License</label>
-                              <div className="relative group rounded-xl overflow-hidden bg-gray-100 border-2 border-dashed border-gray-300 aspect-[4/3] transition-all hover:border-teal-300">
-                                <img
-                                  src={getImageUrl(sellerData.businessLicense) || 'https://placehold.co/400x300?text=Business+License'}
-                                  alt="Business License"
-                                  className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-                                />
-                                {isEditing && (
-                                  <label className="absolute inset-0 flex items-center justify-center bg-black/40 cursor-pointer opacity-0 group-hover:opacity-100 transition-all duration-300 backdrop-blur-sm">
-                                    <input
-                                      type="file"
-                                      className="hidden"
-                                      accept="image/*"
-                                      onChange={(e) => handleImageUpload(e, 'businessLicense')}
-                                    />
-                                    <div className="bg-white/20 p-4 rounded-full border border-white/30 backdrop-blur-md">
-                                      <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
-                                    </div>
-                                  </label>
-                                )}
-                              </div>
-                            </div>
+                            ))}
 
                             <div className="space-y-3">
                               {isEditing ? (
@@ -1322,6 +1331,33 @@ const SellerAccountSettings = () => {
         </>
       )}
     </div>
+  );
+};
+
+/** Shows an uploaded document: a thumbnail for images, a "View PDF" link for PDFs. */
+const DocumentPreview = ({ path, alt, placeholder }: { path?: string; alt: string; placeholder: string }) => {
+  if (path && path.split('?')[0].toLowerCase().endsWith('.pdf')) {
+    return (
+      <a
+        href={getImageUrl(path)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="w-full h-full flex flex-col items-center justify-center gap-2 bg-white text-teal-600 hover:text-teal-700"
+      >
+        <svg className="w-12 h-12 text-red-500" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+        </svg>
+        <span className="text-sm font-bold uppercase">View PDF</span>
+      </a>
+    );
+  }
+  return (
+    <img
+      src={getImageUrl(path) || placeholder}
+      alt={alt}
+      className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+    />
   );
 };
 

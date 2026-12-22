@@ -9,6 +9,7 @@ import {
 } from "../../../services/otpService";
 import { generateToken } from "../../../services/jwtService";
 import { asyncHandler } from "../../../utils/asyncHandler";
+import { isValidAadhaarNumber, normalizeAadhaarNumber } from "../../../utils/aadhaar";
 import { sendBroadcastNotification } from "../../../services/notificationService";
 
 /**
@@ -146,6 +147,10 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     fssaiLicNo,
     fssaiLicense,
     gstNumber,
+    aadharNumber,
+    aadharDocument,
+    panDocument,
+    gstDocument,
     workingHours,
     businessModel,
     selectedPlanId
@@ -171,6 +176,34 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     return res.status(400).json({
       success: false,
       message: "Valid 10-digit mobile number is required",
+    });
+  }
+
+  // Aadhaar number + Aadhaar card document are mandatory for onboarding
+  if (!aadharNumber || !isValidAadhaarNumber(aadharNumber)) {
+    return res.status(400).json({
+      success: false,
+      message: "Please enter a valid 12-digit Aadhaar number",
+    });
+  }
+  if (!aadharDocument) {
+    return res.status(400).json({
+      success: false,
+      message: "Please upload your Aadhaar card",
+    });
+  }
+
+  // GST number and GST certificate go together
+  if (gstNumber && !gstDocument) {
+    return res.status(400).json({
+      success: false,
+      message: "Please upload your GST certificate",
+    });
+  }
+  if (gstDocument && !gstNumber) {
+    return res.status(400).json({
+      success: false,
+      message: "Please enter the GST number for the uploaded GST certificate",
     });
   }
 
@@ -266,6 +299,10 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     fssaiLicNo,
     fssaiLicense,
     gstNumber: gstNumber ? gstNumber.trim().toUpperCase() : undefined,
+    aadharNumber: normalizeAadhaarNumber(aadharNumber),
+    aadharDocument,
+    panDocument: panDocument || undefined,
+    gstDocument: gstDocument || undefined,
     workingHours,
     status: "Pending",
     businessModel: businessModel === 'Subscription' ? 'Subscription' : 'Commission',
@@ -321,7 +358,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
 export const getProfile = asyncHandler(async (req: Request, res: Response) => {
   const sellerId = (req as any).user.userId;
 
-  const seller = await Seller.findById(sellerId).select("-password");
+  const seller = await Seller.findById(sellerId).select("-password +aadharNumber");
   if (!seller) {
     return res.status(404).json({
       success: false,
@@ -382,10 +419,23 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response) =>
     delete updates.serviceRadiusKm;
   }
 
+  if (updates.aadharNumber !== undefined) {
+    if (!updates.aadharNumber) {
+      delete updates.aadharNumber; // never wipe the Aadhaar number with an empty value
+    } else if (!isValidAadhaarNumber(updates.aadharNumber)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please enter a valid 12-digit Aadhaar number",
+      });
+    } else {
+      updates.aadharNumber = normalizeAadhaarNumber(updates.aadharNumber);
+    }
+  }
+
   const seller = await Seller.findByIdAndUpdate(sellerId, updates, {
     new: true,
     runValidators: true,
-  }).select("-password");
+  }).select("-password +aadharNumber");
 
   if (!seller) {
     return res.status(404).json({

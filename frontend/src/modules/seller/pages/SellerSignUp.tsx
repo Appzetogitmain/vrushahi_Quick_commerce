@@ -14,6 +14,7 @@ import {
 } from "../../../services/api/headerCategoryService";
 import LocationPickerMap from "../../../components/LocationPickerMap";
 import FileUpload from "../../../components/FileUpload";
+import { isValidAadhaarNumber } from "../../../utils/aadhaar";
 import PolicyModal from "../../../components/PolicyModal";
 import { useToast } from "../../../context/ToastContext";
 import { validateEmail } from "../../../utils/validation";
@@ -38,6 +39,7 @@ export default function SellerSignUp() {
   const [showOTPFields, setShowOTPFields] = useState(false);
   const [fssaiError, setFssaiError] = useState<string | null>(null);
   const [gstError, setGstError] = useState<string | null>(null);
+  const [aadharError, setAadharError] = useState<string | null>(null);
   
   const [formData, setFormData] = useState({
     sellerName: "",
@@ -52,13 +54,16 @@ export default function SellerSignUp() {
     latitude: "",
     longitude: "",
     serviceRadiusKm: "10",
-    idProof: "",
+    aadharNumber: "",
+    aadharDocument: "",
+    panDocument: "",
     profile: "",
     storeImage: "",
     businessLicense: "",
     fssaiLicNo: "",
     fssaiLicense: "",
     gstNumber: "",
+    gstDocument: "",
     workingHours: {
       open: "09:00",
       close: "21:00",
@@ -154,6 +159,10 @@ export default function SellerSignUp() {
         ...prev,
         [name]: value.replace(/\D/g, "").slice(0, 10),
       }));
+    } else if (name === "aadharNumber") {
+      const digits = value.replace(/\D/g, "").slice(0, 12);
+      setFormData((prev) => ({ ...prev, aadharNumber: digits }));
+      if (digits.length === 12 && isValidAadhaarNumber(digits)) setAadharError(null);
     } else if (name === "fssaiLicNo") {
       const numericValue = value.replace(/\D/g, "").slice(0, 14);
       setFormData((prev) => ({ ...prev, [name]: numericValue }));
@@ -252,6 +261,14 @@ export default function SellerSignUp() {
     }
   };
 
+  const handleAadharBlur = () => {
+    if (formData.aadharNumber.length > 0 && !isValidAadhaarNumber(formData.aadharNumber)) {
+      setAadharError("Please enter a valid 12-digit Aadhaar number");
+    } else {
+      setAadharError(null);
+    }
+  };
+
   const handleGstBlur = () => {
     if (formData.gstNumber.length > 0 && formData.gstNumber.length !== 15) {
       setGstError("GST Number must be exactly 15 characters");
@@ -298,7 +315,15 @@ export default function SellerSignUp() {
         return showToast("City should only contain alphabetic characters and spaces", "error");
       }
     } else if (currentStep === 4) {
-      if (!formData.idProof) return showToast("Please upload ID proof (Aadhar/PAN)", "error");
+      if (!formData.aadharNumber) {
+        setAadharError("Aadhaar number is required");
+        return showToast("Aadhaar number is required", "error");
+      }
+      if (!isValidAadhaarNumber(formData.aadharNumber)) {
+        setAadharError("Please enter a valid 12-digit Aadhaar number");
+        return showToast("Please enter a valid 12-digit Aadhaar number", "error");
+      }
+      if (!formData.aadharDocument) return showToast("Please upload your Aadhaar card", "error");
       if (!formData.profile) return showToast("Please upload owner photo", "error");
       if (!formData.businessLicense) return showToast("Please upload business license", "error");
       if (!formData.storeImage) return showToast("Please upload real store image", "error");
@@ -312,6 +337,9 @@ export default function SellerSignUp() {
         if (!gstRegex.test(formData.gstNumber)) {
           return showToast("Invalid GST Number format", "error");
         }
+        if (!formData.gstDocument) return showToast("Please upload your GST certificate", "error");
+      } else if (formData.gstDocument) {
+        return showToast("Please enter the GST number for the uploaded GST certificate", "error");
       }
 
       const isFood = formData.categories.some(c => 
@@ -694,28 +722,60 @@ export default function SellerSignUp() {
             {currentStep === 4 && (
               <div className="space-y-4">
                 <h2 className="text-lg font-bold text-neutral-800 mb-2">Verify Identity</h2>
-                <div className="grid grid-cols-2 gap-4">
-                  <FileUpload 
-                    label="Aadhar/PAN Card"
-                    required
-                    value={formData.idProof}
-                    onUploadSuccess={(url) => setFormData(prev => ({ ...prev, idProof: url }))}
+                <div>
+                  <label className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">
+                    Aadhaar Number <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    name="aadharNumber"
+                    value={formData.aadharNumber.replace(/(\d{4})(?=\d)/g, "$1 ")}
+                    onChange={handleInputChange}
+                    onBlur={handleAadharBlur}
+                    placeholder="XXXX XXXX XXXX"
+                    className={`w-full px-4 py-3 bg-neutral-50 border rounded-xl focus:ring-4 transition-all tracking-wider ${
+                      aadharError
+                        ? 'border-red-500 focus:ring-red-500/20'
+                        : 'border-neutral-100 focus:ring-green-500/10 focus:border-green-500'
+                    }`}
                   />
+                  {aadharError && (
+                    <p className="text-xs text-red-500 mt-1.5 font-medium ml-1">{aadharError}</p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <FileUpload
+                    label="Aadhaar Card"
+                    required
+                    value={formData.aadharDocument}
+                    onUploadSuccess={(url) => setFormData(prev => ({ ...prev, aadharDocument: url }))}
+                  />
+                  <FileUpload
+                    label="PAN Card (Optional)"
+                    value={formData.panDocument}
+                    onUploadSuccess={(url) => setFormData(prev => ({ ...prev, panDocument: url }))}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 pt-2">
                   <FileUpload 
                     label="Owner Photo"
                     required
                     value={formData.profile}
                     onUploadSuccess={(url) => setFormData(prev => ({ ...prev, profile: url }))}
                   />
-                </div>
-                
-                <div className="grid grid-cols-2 gap-4 pt-2">
                   <FileUpload 
                     label="Business License"
                     required
                     value={formData.businessLicense}
                     onUploadSuccess={(url) => setFormData(prev => ({ ...prev, businessLicense: url }))}
                   />
+                </div>
+                
+                <div className="pt-2">
                   <FileUpload 
                     label="Real Store Image"
                     required
@@ -759,6 +819,13 @@ export default function SellerSignUp() {
                     <p className="text-xs text-red-500 mt-1.5 font-medium ml-1">{gstError}</p>
                   )}
                 </div>
+
+                <FileUpload
+                  label={formData.gstNumber ? "GST Certificate" : "GST Certificate (Optional)"}
+                  required={!!formData.gstNumber}
+                  value={formData.gstDocument}
+                  onUploadSuccess={(url) => setFormData(prev => ({ ...prev, gstDocument: url }))}
+                />
                 
                 <div className="pt-2 animate-in slide-in-from-top-2 duration-300">
                   <label className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">

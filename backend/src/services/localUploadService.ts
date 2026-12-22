@@ -187,7 +187,7 @@ async function saveBufferToDisk(
       // or a renamed file). Saving it would only produce a broken image later.
       console.warn("⚠️  Rejected unreadable image upload:", originalName, err);
       throw new UploadError(
-        "This image could not be read. Please upload a JPG, PNG or WEBP photo"
+        "This image could not be read. Please upload a JPG, PNG or WEBP photo, or a PDF"
       );
     }
   } else if (!isImage) {

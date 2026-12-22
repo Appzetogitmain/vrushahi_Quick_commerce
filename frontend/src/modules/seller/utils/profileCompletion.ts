@@ -23,7 +23,7 @@ export const calculateProfileCompletion = (seller: any) => {
     
     // Legal
     { id: 'taxInfo', label: 'Tax/PAN Details', tab: 'bank', check: (s: any) => !!s.panCard || !!s.taxNumber },
-    { id: 'idProof', label: 'Identity Documents', tab: 'profile', check: (s: any) => !!s.idProof },
+    { id: 'idProof', label: 'Identity Documents', tab: 'bank', check: (s: any) => !!s.idProof || !!s.aadharDocument },
     
     // Operations
     { id: 'workingHours', label: 'Working Hours', tab: 'hours', check: (s: any) => {

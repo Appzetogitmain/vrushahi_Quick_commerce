@@ -25,17 +25,42 @@ const ALLOWED_DOCUMENT_TYPES = [
   "image/jpg",
   "image/png",
   "image/webp",
+  "image/gif",
+  "image/avif",
+  "image/tiff",
+  "image/bmp",
+  "image/heic",
+  "image/heif",
   "application/pdf",
+];
+
+/**
+ * `accept` attribute for document pickers (licenses, ID proofs…): any photo
+ * format plus PDF. Extensions are listed too because some Android/Windows
+ * pickers ignore MIME wildcards or report HEIC/PDF with an empty type.
+ */
+export const DOCUMENT_ACCEPT =
+  "image/*,application/pdf,.pdf,.jpg,.jpeg,.png,.webp,.gif,.avif,.tif,.tiff,.bmp,.heic,.heif";
+
+/** Formats the server can read as-is when the browser cannot convert a photo. */
+const SERVER_READABLE_IMAGE_TYPES = [
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+  "image/tiff",
 ];
 
 // Photos straight from a phone camera are often HEIC (iPhone), and some
 // Android pickers hand over files with an empty MIME type. Recognise both.
 const CONVERTIBLE_IMAGE_TYPES = ["image/heic", "image/heif"];
-const IMAGE_EXTENSION_RE = /\.(jpe?g|png|webp|gif|heic|heif)$/i;
+const IMAGE_EXTENSION_RE = /\.(jpe?g|png|webp|gif|avif|tiff?|bmp|heic|heif)$/i;
 const GENERIC_TYPES = ["", "application/octet-stream"];
 
 const INVALID_IMAGE_MESSAGE = "Please choose a JPG, PNG or WEBP image";
-const INVALID_DOCUMENT_MESSAGE = "Please choose a JPG, PNG or WEBP image, or a PDF";
+const INVALID_DOCUMENT_MESSAGE = "Please choose an image (JPG, PNG, WEBP, HEIC…) or a PDF";
 
 function toMB(bytes: number): string {
   return (bytes / 1024 / 1024).toFixed(2);
@@ -85,7 +110,7 @@ export function validateDocumentFile(file: File): {
   const type = (file.type || "").toLowerCase();
   const typeOk =
     ALLOWED_DOCUMENT_TYPES.includes(type) ||
-    (GENERIC_TYPES.includes(type) && /\.(jpe?g|png|webp|pdf)$/i.test(file.name));
+    (GENERIC_TYPES.includes(type) && (IMAGE_EXTENSION_RE.test(file.name) || /\.pdf$/i.test(file.name)));
 
   if (!typeOk) {
     return { valid: false, error: INVALID_DOCUMENT_MESSAGE };
@@ -111,7 +136,7 @@ export async function prepareFileForUpload(
   options: { allowPdf?: boolean } = {}
 ): Promise<{ file?: File; error?: string }> {
   const isPdf =
-    file.type === "application/pdf" ||
+    /^application\/(x-)?pdf$/i.test(file.type) ||
     (GENERIC_TYPES.includes(file.type) && /\.pdf$/i.test(file.name));
 
   if (isPdf) {
@@ -144,6 +169,11 @@ export async function prepareFileForUpload(
       return {
         error:
           "HEIC photos are not supported on this browser. Please choose a JPG or PNG photo",
+      };
+    }
+    if (!SERVER_READABLE_IMAGE_TYPES.includes(type) && !GENERIC_TYPES.includes(type)) {
+      return {
+        error: "This image format could not be read. Please choose a JPG or PNG photo, or a PDF",
       };
     }
     return { file };
@@ -220,7 +250,7 @@ export function isImageFile(file: File): boolean {
  * Check if file is a PDF
  */
 export function isPdfFile(file: File): boolean {
-  return file.type === "application/pdf";
+  return /^application\/(x-)?pdf$/i.test(file.type) || /\.pdf$/i.test(file.name);
 }
 
 /** Decode an image file, honouring EXIF orientation where supported. */

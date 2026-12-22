@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { uploadDocument, uploadDocumentPublic, getImageUrl } from '../services/api/uploadService';
-import { prepareFileForUpload, MAX_UPLOAD_MB } from '../utils/imageUpload';
+import { prepareFileForUpload, MAX_UPLOAD_MB, DOCUMENT_ACCEPT } from '../utils/imageUpload';
 
 interface FileUploadProps {
   label: string;
@@ -15,7 +15,7 @@ const FileUpload: React.FC<FileUploadProps> = ({
   label,
   onUploadSuccess,
   onUploadError,
-  accept = "image/*,.pdf",
+  accept = DOCUMENT_ACCEPT,
   required = false,
   value
 }) => {
@@ -102,7 +102,7 @@ const FileUpload: React.FC<FileUploadProps> = ({
           </div>
         ) : preview ? (
           <div className="flex flex-col items-center space-y-2 w-full">
-            {preview.toLowerCase().endsWith('.pdf') ? (
+            {preview.split('?')[0].toLowerCase().endsWith('.pdf') ? (
               <div className="flex items-center gap-2 p-2 bg-white rounded-lg shadow-sm">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-red-500">
                   <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -126,7 +126,7 @@ const FileUpload: React.FC<FileUploadProps> = ({
             </div>
             <p className="text-sm font-medium text-neutral-500">Tap to upload</p>
             <p className="text-[10px] text-neutral-400 mt-1 uppercase font-bold tracking-widest">
-              {accept.includes('pdf') ? 'JPG, PNG, WEBP or PDF' : 'JPG, PNG or WEBP'} · max {MAX_UPLOAD_MB} MB
+              {accept.includes('pdf') ? 'Image (JPG, PNG, HEIC…) or PDF' : 'JPG, PNG or WEBP'} · max {MAX_UPLOAD_MB} MB
             </p>
           </>
         )}

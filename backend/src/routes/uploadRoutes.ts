@@ -25,6 +25,7 @@ const router = Router();
 function isPdfUpload(file: Express.Multer.File): boolean {
   return (
     file.mimetype === "application/pdf" ||
+    file.mimetype === "application/x-pdf" ||
     /\.pdf$/i.test(file.originalname || "")
   );
 }

@@ -42,6 +42,13 @@ export interface RegisterData {
   fssaiLicNo?: string;
   fssaiLicense?: string;
   gstNumber?: string;
+  gstDocument?: string;
+  aadharNumber: string;
+  aadharDocument: string;
+  panDocument?: string;
+  profile?: string;
+  storeImage?: string;
+  businessLicense?: string;
 }
 
 export interface RegisterResponse {

@@ -1,5 +1,6 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import bcrypt from 'bcrypt';
+import { isValidAadhaarNumber } from '../utils/aadhaar';
 
 export interface ISeller extends Document {
   // Authentication
@@ -59,9 +60,13 @@ export interface ISeller extends Document {
   // Documents (URLs pointing to cloud storage)
   profile?: string;
   storeImage?: string;
-  idProof?: string;
+  idProof?: string; // Legacy combined Aadhaar/PAN upload (sellers registered before the split)
   addressProof?: string;
   businessLicense?: string;
+  aadharNumber?: string; // 12-digit Aadhaar number; select: false, load with "+aadharNumber"
+  aadharDocument?: string;
+  panDocument?: string;
+  gstDocument?: string;
 
   // Settings
   requireProductApproval: boolean;
@@ -297,6 +302,30 @@ const SellerSchema = new Schema<ISeller>(
       trim: true,
     },
     businessLicense: {
+      type: String,
+      trim: true,
+    },
+    aadharNumber: {
+      type: String,
+      trim: true,
+      // Not returned unless asked for, so populated sellers (orders, carts…)
+      // never expose it. Seller profile and admin queries select "+aadharNumber".
+      select: false,
+      set: (v: string) => (v ? String(v).replace(/[\s-]/g, '') : v),
+      validate: {
+        validator: (v: string) => !v || isValidAadhaarNumber(v),
+        message: 'Invalid Aadhaar number',
+      },
+    },
+    aadharDocument: {
+      type: String,
+      trim: true,
+    },
+    panDocument: {
+      type: String,
+      trim: true,
+    },
+    gstDocument: {
       type: String,
       trim: true,
     },

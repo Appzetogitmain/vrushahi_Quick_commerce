@@ -25,7 +25,7 @@ export const getAllSellers = asyncHandler(
     }
 
     const sellers = await Seller.find(query)
-      .select("-password") // Exclude password
+      .select("-password +aadharNumber") // Exclude password
       .sort({ createdAt: -1 }); // Sort by newest first
 
     return res.status(200).json({
@@ -43,7 +43,7 @@ export const getSellerById = asyncHandler(
   async (req: Request, res: Response) => {
     const { id } = req.params;
 
-    const seller = await Seller.findById(id).select("-password");
+    const seller = await Seller.findById(id).select("-password +aadharNumber");
 
     if (!seller) {
       return res.status(404).json({
@@ -205,7 +205,7 @@ export const updateSeller = asyncHandler(
     const seller = await Seller.findByIdAndUpdate(id, updateData, {
       new: true,
       runValidators: true,
-    }).select("-password");
+    }).select("-password +aadharNumber");
 
     if (!seller) {
       return res.status(404).json({

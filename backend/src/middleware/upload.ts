@@ -22,10 +22,19 @@ const ALLOWED_DOCUMENT_TYPES = [
   "image/jpg",
   "image/png",
   "image/webp",
+  "image/gif",
+  "image/avif",
+  "image/tiff",
+  "image/heic",
+  "image/heif",
   "application/pdf",
+  "application/x-pdf",
 ];
 const IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".gif"];
-const DOCUMENT_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".pdf"];
+const DOCUMENT_EXTENSIONS = [
+  ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif",
+  ".tif", ".tiff", ".heic", ".heif", ".pdf",
+];
 
 // Some phones/browsers send camera photos with an empty or generic MIME type.
 // Fall back to the file extension in that case; the upload service then checks
@@ -46,7 +55,7 @@ function isAllowed(
 const INVALID_IMAGE_MESSAGE =
   "Invalid file type. Please upload a JPG, PNG or WEBP image";
 const INVALID_DOCUMENT_MESSAGE =
-  "Invalid file type. Please upload a JPG, PNG, WEBP image or a PDF";
+  "Invalid file type. Please upload an image (JPG, PNG, WEBP, HEIC…) or a PDF";
 
 // ─── Memory storage (buffers passed to localUploadService for Sharp processing)
 // We keep memory storage so the buffer can be passed through Sharp before
