@@ -2,13 +2,16 @@ import React, { useState, useEffect, useRef } from 'react';
 import { SellerNotification } from '../hooks/useSellerSocket';
 import { updateOrderStatus } from '../../../services/api/orderService';
 import { useNavigate } from 'react-router-dom';
+import OfferCountdown from '../../../components/OfferCountdown';
 
 interface SellerNotificationAlertProps {
   notification: SellerNotification | null;
   onClose: () => void;
+  /** Called when a new order's accept/reject time runs out */
+  onExpire?: (orderId: string) => void;
 }
 
-const SellerNotificationAlert: React.FC<SellerNotificationAlertProps> = ({ notification, onClose }) => {
+const SellerNotificationAlert: React.FC<SellerNotificationAlertProps> = ({ notification, onClose, onExpire }) => {
   const [volume, setVolume] = useState(0.8);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const navigate = useNavigate();
@@ -35,7 +38,15 @@ const SellerNotificationAlert: React.FC<SellerNotificationAlertProps> = ({ notif
       }
     } catch (error) {
       console.error('Error updating status:', error);
-      alert('Failed to update order status');
+      const response = (error as { response?: { status?: number; data?: { message?: string } } })?.response;
+      const message: string = response?.data?.message || '';
+      // Already handled elsewhere (another device, admin, cancelled): just close
+      if (response?.status === 400 || response?.status === 404) {
+        alert(message || 'This order is no longer waiting for a response.');
+        onClose();
+        return;
+      }
+      alert(message || 'Failed to update order status');
       // Resume audio if action failed
       if (audioRef.current && hasUserInteracted) {
         audioRef.current.play().catch(console.error);
@@ -127,6 +138,13 @@ const SellerNotificationAlert: React.FC<SellerNotificationAlertProps> = ({ notif
               </h2>
               <div className="flex items-center gap-2">
                 <p className="text-sm opacity-90">#{notification.orderNumber}</p>
+                {notification.type === 'NEW_ORDER' && notification.expiresAt && (
+                  <OfferCountdown
+                    key={String(notification.orderId)}
+                    expiresAt={notification.expiresAt}
+                    onExpire={() => onExpire?.(String(notification.orderId))}
+                  />
+                )}
                 {(audioError || !hasUserInteracted) && (
                    <span className="bg-white bg-opacity-20 text-[10px] px-2 py-0.5 rounded-full animate-pulse border border-white border-opacity-30">
                       Tap for sound 🔊

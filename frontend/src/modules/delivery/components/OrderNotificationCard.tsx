@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { OrderNotificationData } from '../../../services/api/delivery/deliveryOrderNotificationService';
+import OfferCountdown from '../../../components/OfferCountdown';
 
 interface OrderNotificationCardProps {
     notification: OrderNotificationData;
     onAccept: (orderId: string) => Promise<{ success: boolean; message: string }>;
     onReject: (orderId: string) => Promise<{ success: boolean; message: string; allRejected: boolean }>;
+    /** Called when the offer's time runs out */
+    onExpire?: (orderId: string) => void;
 }
 
 export default function OrderNotificationCard({
     notification,
     onAccept,
     onReject,
+    onExpire,
 }: OrderNotificationCardProps) {
     const audioRef = useRef<HTMLAudioElement | null>(null);
     const [isProcessing, setIsProcessing] = useState(false);
@@ -260,6 +264,12 @@ export default function OrderNotificationCard({
                             {isReturn ? 'New Return Pickup!' : 'New Order!'}
                         </h3>
                     </div>
+                    {!isReturn && notification.expiresAt && (
+                        <OfferCountdown
+                            expiresAt={notification.expiresAt}
+                            onExpire={() => onExpire?.(notification.orderId)}
+                        />
+                    )}
                     {(audioError || !hasUserInteracted) && (
                         <div className="flex items-center gap-2 text-[10px] sm:text-xs font-bold text-teal-600 bg-teal-50 px-2 py-1 rounded-full animate-bounce">
                             <span className="relative flex h-2 w-2">

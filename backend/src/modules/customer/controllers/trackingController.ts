@@ -316,15 +316,23 @@ export const getSellersInRadius = asyncHandler(
   async (req: Request, res: Response) => {
     const { latitude, longitude } = req.query;
 
-    if (!latitude || !longitude) {
-      return res.status(400).json({
-        success: false,
-        message: "Latitude and longitude are required",
-      });
-    }
+    let lat = parseFloat(latitude as string);
+    let lng = parseFloat(longitude as string);
 
-    const lat = parseFloat(latitude as string);
-    const lng = parseFloat(longitude as string);
+    // No GPS fix from the app yet: fall back to the rider's last saved location
+    if ((!latitude || !longitude) && req.user?.userId) {
+      const rider = await Delivery.findById(req.user.userId).select("location");
+      const coords = rider?.location?.coordinates;
+      if (coords && coords.length === 2 && (coords[0] !== 0 || coords[1] !== 0)) {
+        lng = coords[0];
+        lat = coords[1];
+      } else {
+        return res.status(200).json({
+          success: true,
+          data: { count: 0, sellers: [] },
+        });
+      }
+    }
 
     if (isNaN(lat) || isNaN(lng)) {
       return res.status(400).json({

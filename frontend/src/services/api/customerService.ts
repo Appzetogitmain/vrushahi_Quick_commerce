@@ -43,8 +43,17 @@ export const getProfile = async (): Promise<GetProfileResponse> => {
 /**
  * Update customer profile
  */
-export const updateProfile = async (data: UpdateProfileData): Promise<UpdateProfileResponse> => {
-  const response = await api.put<UpdateProfileResponse>('/customer/profile', data);
+export const updateProfile = async (
+  data: UpdateProfileData,
+  token?: string
+): Promise<UpdateProfileResponse> => {
+  // `token` lets callers update the profile right after OTP login, before the
+  // session has been stored.
+  const response = await api.put<UpdateProfileResponse>(
+    '/customer/profile',
+    data,
+    token ? { headers: { Authorization: `Bearer ${token}` } } : undefined
+  );
   return response.data;
 };
 

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { useAuth } from '../context/AuthContext';
 import { OrderNotificationData, acceptReturnPickupSocket, rejectReturnPickupSocket } from '../services/api/delivery/deliveryOrderNotificationService';
-import { acceptOrder, rejectOrder } from '../services/api/delivery/deliveryOrderNotificationService';
+import { acceptOrder, rejectOrder, getAvailableOrders } from '../services/api/delivery/deliveryOrderNotificationService';
 import { getSocketBaseURL } from '../services/api/config';
 
 interface NotificationState {
@@ -14,6 +14,11 @@ interface NotificationState {
 
 const MAX_RECONNECT_ATTEMPTS = 5;
 const INITIAL_RECONNECT_DELAY = 2000;
+// How often to re-check the server for orders still open for accept/reject
+const AVAILABLE_ORDERS_POLL_MS = 30000;
+
+const isExpired = (n: OrderNotificationData) =>
+    !!n.expiresAt && new Date(n.expiresAt).getTime() <= Date.now();
 
 export const useDeliveryOrderNotifications = () => {
     const { isAuthenticated, user } = useAuth();
@@ -33,6 +38,46 @@ export const useDeliveryOrderNotifications = () => {
     const socketRef = useRef<Socket | null>(null);
     const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
     const reconnectAttemptsRef = useRef(0);
+    // Orders this rider already answered (or that timed out) on this device,
+    // so a sync can't bring the popup back before the server catches up.
+    const dismissedRef = useRef<Set<string>>(new Set());
+
+    const isDeliveryUser = isAuthenticated && !!user?.id && (!user?.userType || user.userType === 'Delivery');
+
+    /**
+     * Load orders still open for this rider from the server, so a rider who
+     * opens the app after an order was sent still gets the Accept/Reject popup.
+     */
+    const syncAvailableOrders = useCallback(async () => {
+        if (!isDeliveryUser) return;
+        try {
+            const list = await getAvailableOrders();
+            const fresh = list.filter(o => !dismissedRef.current.has(o.orderId) && !isExpired(o));
+            const freshIds = new Set(fresh.map(o => o.orderId));
+
+            setState(prev => {
+                const shown = [prev.currentNotification, ...prev.notificationQueue].filter(
+                    Boolean,
+                ) as OrderNotificationData[];
+                // Keep return pickups as they are; keep orders the server still offers
+                const kept = shown.filter(n => n.type === 'RETURN' || freshIds.has(n.orderId));
+                const keptIds = new Set(kept.map(n => n.orderId));
+                const merged = [...kept, ...fresh.filter(o => !keptIds.has(o.orderId))];
+                return {
+                    ...prev,
+                    currentNotification: merged[0] || null,
+                    notificationQueue: merged.slice(1),
+                };
+            });
+        } catch (error) {
+            console.warn('Could not load available orders:', error);
+        }
+    }, [isDeliveryUser]);
+
+    const syncRef = useRef(syncAvailableOrders);
+    useEffect(() => {
+        syncRef.current = syncAvailableOrders;
+    }, [syncAvailableOrders]);
 
     const connectSocket = useCallback(() => {
         if (!isAuthenticated || (user?.userType && user.userType !== 'Delivery') || !user?.id) {
@@ -92,6 +137,9 @@ export const useDeliveryOrderNotifications = () => {
 
             // Join delivery notification room
             socket.emit('join-delivery-notifications', user.id);
+
+            // Pick up any orders sent while the app was closed / disconnected
+            syncRef.current();
         });
 
         socket.on('joined-notifications-room', (data: any) => {
@@ -123,8 +171,16 @@ export const useDeliveryOrderNotifications = () => {
 
         socket.on('new-order', (orderData: OrderNotificationData) => {
             console.log('📦 New order notification received:', orderData);
+            if (dismissedRef.current.has(orderData.orderId)) return;
 
             setState(prev => {
+                // Already showing (e.g. loaded by a sync)
+                if (
+                    prev.currentNotification?.orderId === orderData.orderId ||
+                    prev.notificationQueue.some(n => n.orderId === orderData.orderId)
+                ) {
+                    return prev;
+                }
                 // If there's already a current notification, queue this one
                 if (prev.currentNotification) {
                     return {
@@ -306,6 +362,7 @@ export const useDeliveryOrderNotifications = () => {
             }
 
             if (result.success) {
+                dismissedRef.current.add(orderId);
                 // Clear current notification and show next from queue
                 setState(prev => {
                     const nextNotification = prev.notificationQueue[0] || null;
@@ -349,6 +406,7 @@ export const useDeliveryOrderNotifications = () => {
         }
 
         const actualIsReturn = isReturn || (stateRef.current.currentNotification as any)?.type === 'RETURN';
+        dismissedRef.current.add(orderId);
 
         // Immediately clear the notification from UI
         setState(prev => {
@@ -385,6 +443,34 @@ export const useDeliveryOrderNotifications = () => {
         });
     }, []);
 
+    // Drop a popup whose time is over, and show the next one
+    const expireNotification = useCallback((orderId: string) => {
+        dismissedRef.current.add(orderId);
+        setState(prev => {
+            const all = [prev.currentNotification, ...prev.notificationQueue].filter(
+                n => n && n.orderId !== orderId,
+            ) as OrderNotificationData[];
+            return { ...prev, currentNotification: all[0] || null, notificationQueue: all.slice(1) };
+        });
+    }, []);
+
+    // Re-check on a timer and whenever the app comes back to the foreground
+    useEffect(() => {
+        if (!isDeliveryUser) return;
+        syncAvailableOrders();
+        const interval = setInterval(syncAvailableOrders, AVAILABLE_ORDERS_POLL_MS);
+        const onVisible = () => {
+            if (document.visibilityState === 'visible') syncAvailableOrders();
+        };
+        document.addEventListener('visibilitychange', onVisible);
+        window.addEventListener('focus', onVisible);
+        return () => {
+            clearInterval(interval);
+            document.removeEventListener('visibilitychange', onVisible);
+            window.removeEventListener('focus', onVisible);
+        };
+    }, [isDeliveryUser, syncAvailableOrders]);
+
     useEffect(() => {
         if (!isAuthenticated || (user?.userType && user.userType !== 'Delivery') || !user?.id) {
             disconnectSocket();
@@ -409,6 +495,8 @@ export const useDeliveryOrderNotifications = () => {
         acceptOrder: handleAccept,
         rejectOrder: handleReject,
         clearNotification: clearCurrentNotification,
+        expireNotification,
+        refreshAvailableOrders: syncAvailableOrders,
         socket: socketRef.current,
     };
 };

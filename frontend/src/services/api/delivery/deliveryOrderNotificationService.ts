@@ -1,4 +1,5 @@
 import { Socket } from 'socket.io-client';
+import api from '../config';
 
 export interface OrderNotificationData {
     orderId: string;
@@ -17,8 +18,18 @@ export interface OrderNotificationData {
     shipping: number;
     expectedEarning?: number;
     createdAt: string;
+    expiresAt?: string;
     type?: 'ORDER' | 'RETURN';
 }
+
+/**
+ * Orders this rider can still accept or reject (within the offer window).
+ * Used to show the popup when the app is opened after the order was sent.
+ */
+export const getAvailableOrders = async (): Promise<OrderNotificationData[]> => {
+    const response = await api.get('/delivery/orders/available');
+    return (response.data?.data || []).map((o: OrderNotificationData) => ({ ...o, type: 'ORDER' as const }));
+};
 
 export interface ReturnNotificationData {
     returnId: string;

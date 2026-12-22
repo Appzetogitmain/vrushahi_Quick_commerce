@@ -68,6 +68,8 @@ export interface IOrder extends Document {
   | "Delivered"
   | "Failed";
   assignedAt?: Date;
+  sellerAcceptedAt?: Date; // When the seller accepted; starts the rider offer window
+  rejectedByDeliveryBoys?: mongoose.Types.ObjectId[]; // Riders who declined the offer
 
   // Tracking
   trackingNumber?: string;
@@ -148,7 +150,8 @@ const OrderSchema = new Schema<IOrder>(
     },
     customerEmail: {
       type: String,
-      required: [true, "Customer email is required"],
+      required: false,
+      default: "",
       trim: true,
     },
     customerPhone: {
@@ -301,6 +304,13 @@ const OrderSchema = new Schema<IOrder>(
     },
     assignedAt: {
       type: Date,
+    },
+    sellerAcceptedAt: {
+      type: Date,
+    },
+    rejectedByDeliveryBoys: {
+      type: [{ type: Schema.Types.ObjectId, ref: "Delivery" }],
+      default: [],
     },
 
     // Tracking

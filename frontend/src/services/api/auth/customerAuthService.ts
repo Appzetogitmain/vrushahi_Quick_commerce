@@ -21,6 +21,7 @@ export interface VerifyOTPResponse {
       status: string;
     };
     isNewUser?: boolean;
+    needsProfile?: boolean;
   };
 }
 

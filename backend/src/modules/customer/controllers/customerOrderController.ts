@@ -142,7 +142,7 @@ export const createOrder = async (req: Request, res: Response) => {
         const newOrder = new Order({
             customer: new mongoose.Types.ObjectId(userId),
             customerName: customer.name,
-            customerEmail: customer.email,
+            customerEmail: customer.email && !/@(kosil|vrushahi)\.temp$/i.test(customer.email) ? customer.email : "",
             customerPhone: customer.phone,
             deliveryAddress: {
                 address: address.address || address.street || 'N/A',

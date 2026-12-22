@@ -109,6 +109,15 @@ export const getOrderById = async (id: string): Promise<ApiResponse<OrderDetail>
 };
 
 /**
+ * New orders still waiting for this seller to accept or reject
+ * (used to show the popup when the app is opened later)
+ */
+export const getPendingOrderAlerts = async (): Promise<ApiResponse<unknown[]>> => {
+  const response = await api.get<ApiResponse<unknown[]>>('/orders/pending-alerts');
+  return response.data;
+};
+
+/**
  * Update order status
  */
 export const updateOrderStatus = async (id: string, data: UpdateOrderStatusData): Promise<ApiResponse<{ id: string; status: string }>> => {

@@ -111,8 +111,12 @@ export default function Checkout() {
   const [isMapSelected, setIsMapSelected] = useState(false);
 
   // Check if user has placeholder data (needs profile completion)
-  const isPlaceholderUser =
-    user?.name === "User" || user?.email?.endsWith("@vrushahi.temp");
+  // Older accounts were created with a fake "<mobile>@kosil.temp" email;
+  // treat it as no email at all.
+  const isTempEmail = (email?: string) =>
+    !!email && /@(kosil|vrushahi)\.temp$/i.test(email);
+  const realEmail = isTempEmail(user?.email) ? "" : user?.email || "";
+  const isPlaceholderUser = !user?.name || user?.name === "User";
 
   // Removed redirect if empty to prevent silent kicks when location changes cause items to be filtered out.
 
@@ -449,7 +453,7 @@ export default function Checkout() {
     if (!bypassProfileCheck && isPlaceholderUser) {
       setProfileFormData({
         name: user?.name === "User" ? "" : user?.name || "",
-        email: user?.email?.endsWith("@vrushahi.temp") ? "" : user?.email || "",
+        email: realEmail,
       });
       setShowProfileModal(true);
       return;
@@ -602,14 +606,14 @@ export default function Checkout() {
 
   // Handle profile completion submission
   const handleProfileSubmit = async () => {
-    if (!profileFormData.name.trim() || !profileFormData.email.trim()) {
-      setProfileError("Please enter both name and email");
+    if (!profileFormData.name.trim()) {
+      setProfileError("Please enter your name");
       return;
     }
 
-    // Validate email format
+    // Email is optional, but must be valid if provided
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(profileFormData.email)) {
+    if (profileFormData.email.trim() && !emailRegex.test(profileFormData.email.trim())) {
       setProfileError("Please enter a valid email address");
       return;
     }
@@ -629,7 +633,7 @@ export default function Checkout() {
           ...user,
           id: user?.id || "",
           name: response.data.name,
-          email: response.data.email,
+          email: response.data.email || "",
         });
 
         setShowProfileModal(false);
@@ -677,7 +681,7 @@ export default function Checkout() {
                 Complete Your Profile
               </h2>
               <p className="text-sm text-neutral-600 mb-4">
-                Please provide your name and email to continue with your order.
+                Please provide your name to continue with your order.
               </p>
 
               <div className="space-y-3">
@@ -702,7 +706,8 @@ export default function Checkout() {
 
                 <div>
                   <label className="block text-xs font-medium text-neutral-700 mb-1">
-                    Email Address
+                    Email Address{" "}
+                    <span className="text-neutral-400 font-normal">(optional)</span>
                   </label>
                   <input
                     type="email"
@@ -736,12 +741,10 @@ export default function Checkout() {
                     onClick={handleProfileSubmit}
                     disabled={
                       isUpdatingProfile ||
-                      !profileFormData.name.trim() ||
-                      !profileFormData.email.trim()
+                      !profileFormData.name.trim()
                     }
                     className={`flex-1 py-2.5 text-sm font-bold rounded-xl transition-all shadow-lg ${isUpdatingProfile ||
-                      !profileFormData.name.trim() ||
-                      !profileFormData.email.trim()
+                      !profileFormData.name.trim()
                       ? "bg-neutral-300 text-neutral-500 cursor-not-allowed"
                       : "bg-[#ff3269] text-white hover:bg-[#ff1f5a] shadow-pink-100"
                       }`}>
@@ -2033,7 +2036,7 @@ export default function Checkout() {
       amount={grandTotal}
       customerDetails={{
         name: user.name || "Customer",
-        email: user.email || "",
+        email: realEmail,
         phone: user.phone || "",
       }}
       onSuccess={(paymentId) => {

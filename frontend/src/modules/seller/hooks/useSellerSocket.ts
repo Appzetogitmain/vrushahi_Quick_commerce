@@ -30,6 +30,8 @@ export interface SellerNotification {
     }>;
     totalAmount: number;
     timestamp: Date;
+    /** NEW_ORDER only: when the accept/reject window closes */
+    expiresAt?: string;
 }
 
 export const useSellerSocket = (onNotificationReceived?: (notification: SellerNotification) => void) => {

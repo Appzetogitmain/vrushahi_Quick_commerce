@@ -6,6 +6,7 @@ import { asyncHandler } from "../../../utils/asyncHandler";
 import Seller from "../../../models/Seller";
 import { creditWallet } from "../../../services/walletManagementService";
 import { notifyDeliveryBoysOfNewOrder } from "../../../services/orderNotificationService";
+import { getPendingSellerOrderAlerts } from "../../../services/sellerNotificationService";
 import { sendOrderStatusNotification } from "../../../services/notificationService";
 import { Server as SocketIOServer } from "socket.io";
 
@@ -321,6 +322,10 @@ export const updateOrderStatus = asyncHandler(
 
     const previousStatus = order.status;
     order.status = status;
+    if (status === "Accepted" && !order.sellerAcceptedAt) {
+      // Starts the window in which riders can still pick up the order
+      order.sellerAcceptedAt = new Date();
+    }
     await order.save();
 
     if ((status === "Cancelled" || status === "Rejected") && previousStatus !== "Cancelled" && previousStatus !== "Rejected") {
@@ -407,5 +412,17 @@ export const updateOrderStatus = asyncHandler(
         status: order.status,
       },
     });
+  }
+);
+
+/**
+ * New orders still waiting for this seller to accept or reject (within the
+ * accept window). The app shows the popup for these when it is opened.
+ */
+export const getPendingOrderAlerts = asyncHandler(
+  async (req: Request, res: Response) => {
+    const sellerId = (req as any).user.userId;
+    const alerts = await getPendingSellerOrderAlerts(sellerId);
+    return res.status(200).json({ success: true, data: alerts });
   }
 );

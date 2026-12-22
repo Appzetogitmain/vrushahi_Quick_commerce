@@ -16,6 +16,7 @@ import { sendOrderStatusNotification } from "../../../services/notificationServi
 import Return from "../../../models/Return";
 import { handleReturnPickupAcceptance, handleReturnPickupRejection } from "../../../services/returnNotificationService";
 import AppSettings from "../../../models/AppSettings";
+import { getAvailableOrdersForRider } from "../../../services/orderNotificationService";
 import Delivery from "../../../models/Delivery";
 import WalletTransaction from "../../../models/WalletTransaction";
 
@@ -166,6 +167,16 @@ export const getPendingOrders = asyncHandler(async (req: Request, res: Response)
         success: true,
         data: formattedOrders
     });
+});
+
+/**
+ * Orders this rider can still accept or reject (inside the offer window).
+ * The app shows the Accept/Reject popup for these when it is opened.
+ */
+export const getAvailableOrders = asyncHandler(async (req: Request, res: Response) => {
+    const deliveryId = req.user?.userId;
+    const orders = await getAvailableOrdersForRider(String(deliveryId));
+    return res.status(200).json({ success: true, data: orders });
 });
 
 /**

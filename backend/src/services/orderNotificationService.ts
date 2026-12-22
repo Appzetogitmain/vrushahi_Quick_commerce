@@ -8,6 +8,7 @@ import { notifySellersOfOrderUpdate } from "./sellerNotificationService";
 import { sendPushNotification } from "./firebaseAdmin";
 import { calculateDeliveryBoyEarning } from "./commissionService";
 import AppSettings from "../models/AppSettings";
+import { RIDER_OFFER_WINDOW_MS } from "./orderOfferWindow";
 
 // Track order notification state
 export interface OrderNotificationState {
@@ -395,6 +396,141 @@ export async function findDeliveryBoysNearSellerLocations(
 }
 
 /**
+ * Remove push tokens Firebase says no longer exist (app uninstalled,
+ * reinstalled or logged out), so they don't pile up.
+ */
+async function removeDeadRiderTokens(riderId: string, tokens: string[], response: any) {
+  if (!response?.responses || !response.failureCount) return;
+  const dead = tokens.filter((_, i) => {
+    const code = response.responses[i]?.error?.code;
+    return (
+      code === "messaging/registration-token-not-registered" ||
+      code === "messaging/invalid-registration-token"
+    );
+  });
+  if (dead.length === 0) return;
+  try {
+    await Delivery.updateOne(
+      { _id: riderId },
+      { $pull: { fcmTokens: { $in: dead }, fcmTokenMobile: { $in: dead } } },
+    );
+    console.log(`🧹 Removed ${dead.length} dead push token(s) for rider ${riderId}`);
+  } catch (err) {
+    console.error(`Failed to remove dead push tokens for rider ${riderId}:`, err);
+  }
+}
+
+/**
+ * When the rider offer for an order expires
+ */
+function riderOfferExpiresAt(order: any): Date {
+  const start = order.sellerAcceptedAt || order.updatedAt || order.createdAt || new Date();
+  return new Date(new Date(start).getTime() + RIDER_OFFER_WINDOW_MS);
+}
+
+/**
+ * Build the payload the rider app's Accept/Reject popup shows
+ */
+function buildRiderOrderData(order: any) {
+  return {
+    orderId: order._id.toString(),
+    orderNumber: order.orderNumber,
+    customerName: order.customerName,
+    customerPhone: order.customerPhone,
+    deliveryAddress: {
+      address: order.deliveryAddress?.address,
+      city: order.deliveryAddress?.city,
+      state: order.deliveryAddress?.state,
+      pincode: order.deliveryAddress?.pincode,
+    },
+    items: (order.items || []).map((item: any) => ({
+      productName: item.productName,
+      quantity: item.quantity,
+      variation: item.variation,
+    })),
+    total: order.total,
+    subtotal: order.subtotal,
+    shipping: order.shipping,
+    createdAt: order.createdAt,
+    expiresAt: riderOfferExpiresAt(order),
+  };
+}
+
+/**
+ * Orders this rider can still accept: the seller accepted them inside the
+ * offer window, no rider has taken them, and this rider has not declined.
+ * Lets the app show the popup to a rider who opens it after the order was
+ * sent out (or who missed the live notification).
+ */
+export async function getAvailableOrdersForRider(riderId: string) {
+  const now = new Date();
+  const riderObjectId = new mongoose.Types.ObjectId(riderId);
+
+  // Same eligibility rules as the live notification
+  const rider = await Delivery.findOne({
+    _id: riderObjectId,
+    isOnline: true,
+    status: "Active",
+    paymentStatus: { $ne: "Blocked" },
+    $or: [
+      { policeVerificationForm: { $exists: true, $ne: "" } },
+      { policeVerificationDeadline: { $gt: now } },
+      { policeVerificationDeadline: { $exists: false } },
+    ],
+  }).select("_id");
+  if (!rider) return [];
+
+  // Skip riders already at their limit of active orders
+  const appSettings = await AppSettings.findOne();
+  const maxConcurrentOrders = appSettings?.riderMaxConcurrentOrders || 1;
+  const activeCount = await Order.countDocuments({
+    deliveryBoy: riderObjectId,
+    deliveryBoyStatus: { $in: ["Assigned", "Picked Up", "In Transit"] },
+    status: { $nin: ["Delivered", "Cancelled", "Rejected", "Returned"] },
+  });
+  if (activeCount >= maxConcurrentOrders) return [];
+
+  const cutoff = new Date(now.getTime() - RIDER_OFFER_WINDOW_MS);
+  const candidates = await (Order as mongoose.Model<any>)
+    .find({
+      status: "Accepted",
+      isParent: { $ne: true },
+      $and: [
+        { $or: [{ deliveryBoy: { $exists: false } }, { deliveryBoy: null }] },
+        {
+          $or: [
+            { sellerAcceptedAt: { $gte: cutoff } },
+            { sellerAcceptedAt: { $exists: false }, updatedAt: { $gte: cutoff } },
+          ],
+        },
+      ],
+      rejectedByDeliveryBoys: { $ne: riderObjectId },
+    })
+    .populate({ path: "items", populate: { path: "seller" } })
+    .sort({ createdAt: 1 })
+    .limit(20)
+    .lean();
+
+  const available: any[] = [];
+  for (const order of candidates) {
+    // Only offer orders whose store this rider serves (same rule as live)
+    const eligibleIds = await findDeliveryBoysNearSellerLocations(order);
+    if (!eligibleIds.some((id) => id.toString() === riderId)) continue;
+
+    // Let this rider accept/reject even though they joined after the broadcast
+    const state = notificationStates.get(order._id.toString());
+    if (state) state.notifiedDeliveryBoys.add(riderId);
+
+    const earningInfo = await calculateDeliveryBoyEarning(order);
+    available.push({
+      ...buildRiderOrderData(order),
+      expectedEarning: earningInfo.amount,
+    });
+  }
+  return available;
+}
+
+/**
  * Emit new order notification to delivery boys near seller locations
  * Prioritizes delivery boys within the seller's service radius
  */
@@ -499,27 +635,7 @@ export async function notifyDeliveryBoysOfNewOrder(
     // ---------------------------------
 
     // Prepare order data for notification
-    const orderData = {
-      orderId: populatedOrder._id.toString(),
-      orderNumber: populatedOrder.orderNumber,
-      customerName: populatedOrder.customerName,
-      customerPhone: populatedOrder.customerPhone,
-      deliveryAddress: {
-        address: populatedOrder.deliveryAddress.address,
-        city: populatedOrder.deliveryAddress.city,
-        state: populatedOrder.deliveryAddress.state,
-        pincode: populatedOrder.deliveryAddress.pincode,
-      },
-      items: populatedOrder.items.map((item: any) => ({
-        productName: item.productName,
-        quantity: item.quantity,
-        variation: item.variation,
-      })),
-      total: populatedOrder.total,
-      subtotal: populatedOrder.subtotal,
-      shipping: populatedOrder.shipping,
-      createdAt: populatedOrder.createdAt,
-    };
+    const orderData = buildRiderOrderData(populatedOrder);
 
     // Fetch delivery boy documents to get FCM tokens
     const deliveryBoys = await Delivery.find({
@@ -530,97 +646,80 @@ export async function notifyDeliveryBoysOfNewOrder(
       deliveryBoys.map((db) => [db._id.toString(), db]),
     );
 
-    // Initialize notification state
     const orderId = order._id.toString();
-    const notifiedIds = new Set<string>();
+    const riderIds = nearbyDeliveryBoyIds.map((id) => id.toString().trim());
 
-    // Notify delivery boys
-    for (const id of nearbyDeliveryBoyIds) {
-      const idString = id.toString().trim();
+    // Record who is being offered the order BEFORE sending anything, so a
+    // rider who taps Accept immediately is already allowed to.
+    const existingState = notificationStates.get(orderId);
+    if (existingState) {
+      riderIds.forEach((id) => existingState.notifiedDeliveryBoys.add(id));
+    } else {
+      notificationStates.set(orderId, {
+        orderId,
+        notifiedDeliveryBoys: new Set(riderIds),
+        rejectedDeliveryBoys: new Set(),
+        acceptedBy: null,
+      });
+    }
+
+    // Earning depends on the order, not the rider: work it out once
+    const earningInfo = await calculateDeliveryBoyEarning(populatedOrder);
+    const personalizedOrderData = {
+      ...orderData,
+      expectedEarning: earningInfo.amount,
+    };
+
+    let socketCount = 0;
+    let pushCount = 0;
+
+    // Notify EVERY eligible nearby rider on both channels:
+    // - socket: instant popup if the app is open
+    // - push: sound + system notification even if the app is in the
+    //   background or closed (a "connected" socket doesn't mean the rider
+    //   is looking at the app, so push is always sent too)
+    for (const idString of riderIds) {
       const roomName = `delivery-${idString}`;
       const room = io.sockets.adapter.rooms.get(roomName);
-      const deliveryBoy = deliveryBoyMap.get(idString);
-
-      // Calculate earning for this specific delivery boy
-      const earningInfo = await calculateDeliveryBoyEarning(populatedOrder);
-      const personalizedOrderData = {
-        ...orderData,
-        expectedEarning: earningInfo.amount,
-      };
-
       if (room && room.size > 0) {
-        // Connected: Send socket notification
-        notifiedIds.add(idString);
         io.to(roomName).emit("new-order", personalizedOrderData);
-        console.log(
-          `✅ SUCCESS: Emitted new-order to room: ${roomName} (Active users: ${room.size})`,
-        );
+        socketCount++;
+      }
+
+      const deliveryBoy = deliveryBoyMap.get(idString);
+      const tokens = deliveryBoy
+        ? [...(deliveryBoy.fcmTokenMobile || []), ...(deliveryBoy.fcmTokens || [])]
+        : [];
+      if (tokens.length > 0) {
+        pushCount++;
+        sendPushNotification(tokens, {
+          title: "New Order Available! 📦",
+          body: `Order #${order.orderNumber} is available. You will earn ₹${earningInfo.amount}. Accept fast!`,
+          data: {
+            type: "new_order",
+            orderId: orderId,
+            orderNumber: String(order.orderNumber),
+            expectedEarning: String(earningInfo.amount),
+            // Opens the rider app, which loads the Accept/Reject popup
+            link: "/delivery",
+            click_action: "FLUTTER_NOTIFICATION_CLICK",
+          },
+        })
+          .then((response: any) =>
+            removeDeadRiderTokens(idString, tokens, response),
+          )
+          .catch((err) =>
+            console.error(`Failed to send FCM to delivery boy ${idString}:`, err),
+          );
       } else {
         console.log(
-          `ℹ️ Room ${roomName} is empty or does not exist. (Checked: ${!!room})`,
+          `ℹ️ Rider ${deliveryBoy?.name || idString} has no push token; they will see the order when the app is open.`,
         );
-        const allDeliveryRooms = Array.from(
-          io.sockets.adapter.rooms.keys(),
-        ).filter((r) => r.startsWith("delivery-"));
-        console.log(
-          `🔍 [DEBUG] Active delivery rooms right now:`,
-          allDeliveryRooms,
-        );
-
-        if (deliveryBoy) {
-          // Disconnected: Fallback to FCM Push Notification
-          const tokens = [
-            ...(deliveryBoy.fcmTokenMobile || []),
-            ...(deliveryBoy.fcmTokens || []),
-          ];
-
-          if (tokens.length > 0) {
-            notifiedIds.add(idString);
-            // Send FCM in background
-            sendPushNotification(tokens, {
-              title: "New Order Available! 📦",
-              body: `Order #${order.orderNumber} is available. You will earn ₹${earningInfo.amount}.`,
-              data: {
-                type: "new_order",
-                orderId: orderId,
-                orderNumber: order.orderNumber,
-                expectedEarning: earningInfo.amount.toString(),
-                link: `/delivery/orders/${orderId}`,
-                click_action: "FLUTTER_NOTIFICATION_CLICK",
-              },
-            }).catch((err) =>
-              console.error(
-                `Failed to send FCM to delivery boy ${idString}:`,
-                err,
-              ),
-            );
-
-            console.log(
-              `📱 Sent FCM fallback to disconnected delivery boy: ${deliveryBoy.name} (${idString}) (Earning: ${earningInfo.amount})`,
-            );
-          }
-        }
       }
     }
 
-    if (notifiedIds.size === 0) {
-      console.log("⚠️ No connected delivery boys found to notify");
-      // Don't emit to general room as it includes offline delivery boys
-      return;
-    }
-
-    notificationStates.set(orderId, {
-      orderId,
-      notifiedDeliveryBoys: notifiedIds,
-      rejectedDeliveryBoys: new Set(),
-      acceptedBy: null,
-    });
-
-    // Only notify individual active delivery boys, not the general room
-    // This prevents offline delivery boys from receiving notifications
-
     console.log(
-      `📢 Notified ${notifiedIds.size} connected delivery boys near seller locations about order ${order.orderNumber}`,
+      `📢 Offered order ${order.orderNumber} to ${riderIds.length} nearby riders (socket: ${socketCount}, push: ${pushCount})`,
     );
   } catch (error) {
     console.error("Error notifying delivery boys:", error);
@@ -680,47 +779,80 @@ export async function handleOrderAcceptance(
       // We assume if they have the ID, they were notified effectively.
     }
 
-    // Update order in database
-    const order = await (Order as mongoose.Model<any>).findById(orderId);
-    if (!order) {
-      return { success: false, message: "Order not found" };
-    }
+    const riderObjectId = new mongoose.Types.ObjectId(normalizedDeliveryBoyId);
 
-    // Check if order already has a delivery boy assigned
-    if (order.deliveryBoy) {
+    // Assign atomically: only succeeds if no other rider got there first, the
+    // order is still waiting for a rider, and this rider has not declined it.
+    const order = await (Order as mongoose.Model<any>).findOneAndUpdate(
+      {
+        _id: orderId,
+        status: "Accepted",
+        $or: [{ deliveryBoy: { $exists: false } }, { deliveryBoy: null }],
+        rejectedByDeliveryBoys: { $ne: riderObjectId },
+      },
+      {
+        $set: {
+          deliveryBoy: riderObjectId,
+          deliveryBoyStatus: "Assigned",
+          assignedAt: new Date(),
+          status: "Processed", // Mark as processed when assigned
+        },
+      },
+      { new: true },
+    );
+
+    if (!order) {
+      if (state && state.acceptedBy === normalizedDeliveryBoyId) {
+        state.acceptedBy = null; // let others still try
+      }
+      const existing: any = await (Order as mongoose.Model<any>)
+        .findById(orderId)
+        .select("deliveryBoy status rejectedByDeliveryBoys")
+        .lean();
+      if (!existing) {
+        return { success: false, message: "Order not found" };
+      }
+      if (existing.deliveryBoy) {
+        return {
+          success: false,
+          message: "Order already assigned to another delivery boy",
+        };
+      }
+      if (
+        (existing.rejectedByDeliveryBoys || []).some(
+          (id: any) => String(id) === normalizedDeliveryBoyId,
+        )
+      ) {
+        return { success: false, message: "You have already rejected this order" };
+      }
       return {
         success: false,
-        message: "Order already assigned to another delivery boy",
+        message: `Order is no longer available (status: ${existing.status})`,
       };
     }
 
-    // Assign order to delivery boy
-    order.deliveryBoy = new mongoose.Types.ObjectId(normalizedDeliveryBoyId);
-    order.deliveryBoyStatus = "Assigned";
-    order.assignedAt = new Date();
-    order.status = "Processed"; // Mark as processed when assigned
-
-    await order.save();
-
-    // Emit order-accepted event to all delivery boys who were notified
-    // (Only to individual rooms, not general room)
+    // Remove the popup from every other rider's app right away. Send to
+    // everyone it was offered to AND every connected rider (covers riders who
+    // loaded it from the "available orders" list, and server restarts that
+    // lost the in-memory list).
+    const roomsToTell = new Set<string>();
     if (state) {
       for (const notifiedId of Array.from(state.notifiedDeliveryBoys)) {
-        const notifiedIdString = String(notifiedId).trim();
-        io.to(`delivery-${notifiedIdString}`).emit("order-accepted", {
-          orderId,
-          acceptedBy: normalizedDeliveryBoyId,
-        });
+        roomsToTell.add(`delivery-${String(notifiedId).trim()}`);
       }
-      // Clean up notification state
-      notificationStates.delete(orderId);
-    } else {
-      // If no state, emit to the accepting delivery boy
-      io.to(`delivery-${normalizedDeliveryBoyId}`).emit("order-accepted", {
+    }
+    for (const roomName of Array.from(io.sockets.adapter.rooms.keys())) {
+      if (/^delivery-[a-f0-9]{24}$/i.test(roomName)) roomsToTell.add(roomName);
+    }
+    roomsToTell.add(`delivery-${normalizedDeliveryBoyId}`);
+    for (const roomName of Array.from(roomsToTell)) {
+      io.to(roomName).emit("order-accepted", {
         orderId,
         acceptedBy: normalizedDeliveryBoyId,
       });
     }
+    // Clean up notification state
+    notificationStates.delete(orderId);
 
     // Emit delivery-boy-accepted event to customer for tracking
     io.to(`order-${orderId}`).emit("delivery-boy-accepted", {
@@ -775,6 +907,23 @@ export async function handleOrderRejection(
 ): Promise<{ success: boolean; message: string; allRejected: boolean }> {
   try {
     const state = notificationStates.get(orderId);
+
+    // Remember the decline on the order itself, so the order is not offered
+    // to this rider again (survives app restarts and server restarts).
+    try {
+      await (Order as mongoose.Model<any>).updateOne(
+        { _id: orderId },
+        {
+          $addToSet: {
+            rejectedByDeliveryBoys: new mongoose.Types.ObjectId(
+              String(deliveryBoyId).trim(),
+            ),
+          },
+        },
+      );
+    } catch (persistErr) {
+      console.error(`Failed to save rider rejection for order ${orderId}:`, persistErr);
+    }
 
     if (!state) {
       // In-memory state was lost (PM2 restart / server redeploy).
