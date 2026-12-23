@@ -824,13 +824,13 @@ const SellerAccountSettings = () => {
                               </label>
                             )}
                           </div>
-                          <div>
-                            <h3 className="text-xl font-bold text-gray-900">{sellerData.storeName || 'Store Name'}</h3>
-                            <div className="flex flex-col gap-1 mt-1">
+                          <div className="w-full min-w-0 sm:w-auto sm:flex-1">
+                            <h3 className="text-xl font-bold text-gray-900 text-center sm:text-left break-words">{sellerData.storeName || 'Store Name'}</h3>
+                            <div className="flex flex-col items-center sm:items-start gap-1 mt-1">
                               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-teal-100 text-teal-700 w-fit uppercase tracking-wide">
                                 {sellerData.category || 'Category'}
                               </span>
-                              <div className="bg-purple-100 text-purple-700 px-3 py-2 rounded-lg text-xs font-semibold mt-1 inline-flex items-center w-max border border-purple-200">
+                              <div className="bg-purple-100 text-purple-700 px-3 py-2 rounded-lg text-xs font-semibold mt-1 inline-flex items-center max-w-full border border-purple-200">
                                 <Info size={14} className="mr-1.5 flex-shrink-0" />
                                 Recommended logo: 500x500px (1:1 ratio). Max 1MB.
                               </div>
@@ -979,7 +979,7 @@ const SellerAccountSettings = () => {
                               </label>
                             )}
                           </div>
-                          <div className="bg-purple-100 text-purple-700 px-3 py-2 rounded-lg text-xs font-semibold mt-2 inline-flex items-center w-max border border-purple-200">
+                          <div className="bg-purple-100 text-purple-700 px-3 py-2 rounded-lg text-xs font-semibold mt-2 inline-flex items-center max-w-full border border-purple-200">
                             <Info size={14} className="mr-1.5 flex-shrink-0" />
                             Recommended size: 1200x400px (3:1 ratio). Max 1MB. Supports JPG, PNG.
                           </div>

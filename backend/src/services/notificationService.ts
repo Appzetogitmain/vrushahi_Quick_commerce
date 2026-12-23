@@ -17,6 +17,7 @@ const formatNotificationForSocket = (notification: any) => ({
   message: notification.message,
   type: notification.type,
   link: notification.link,
+  actionLabel: notification.actionLabel,
   isRead: notification.isRead,
   createdAt: notification.createdAt
 });

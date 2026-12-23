@@ -19,6 +19,7 @@ import { initializeSocket } from "./socket/socketService";
 import { startEarningsReleaseWorker } from "./services/earningsReleaseService";
 import { ensureUploadDirs } from "./config/uploadPaths";
 import cron from "node-cron";
+import { alertExpiredRiderOffers } from "./services/noRiderAlertService";
 import { checkAndExpireSubscriptions } from "./services/subscriptionService";
 import { cancelUnpaidOnlineOrders } from "./services/unpaidOrderCleanupService";
 
@@ -171,6 +172,11 @@ async function startServer() {
   // Every 10 minutes: cancel online orders left unpaid for 30+ min and release their stock
   cron.schedule("*/10 * * * *", () => {
     cancelUnpaidOnlineOrders().catch((err) => console.error("[UnpaidCleanup] Job error:", err));
+  });
+
+  // Every minute: alert admins about accepted orders no rider took in time
+  cron.schedule("* * * * *", () => {
+    alertExpiredRiderOffers().catch((err) => console.error("[NoRiderAlert] Job error:", err));
   });
 
   httpServer.listen(PORT, () => {

@@ -3,6 +3,7 @@ import { Request, Response } from "express";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import Order from "../../../models/Order";
 import { notifySellersOfOrderUpdate } from "../../../services/sellerNotificationService";
+import { getOrderPickupPoint, getOrderPickupPoints } from "../../../services/pickupLocationService";
 import OrderItem from "../../../models/OrderItem";
 import Seller from "../../../models/Seller";
 import { 
@@ -368,25 +369,8 @@ export const getSellerLocationsForOrder = asyncHandler(async (req: Request, res:
         return res.status(403).json({ success: false, message: "This order is not assigned to you" });
     }
 
-    // Get all unique seller IDs from order items
-    const orderItems = await OrderItem.find({ order: id });
-    const sellerIds = [...new Set(orderItems.map(item => item.seller.toString()))];
-
-    // Get seller details including locations
-    const sellers = await Seller.find({ _id: { $in: sellerIds } })
-        .select('storeName address city latitude longitude');
-
-    // Format seller locations
-    const sellerLocations = sellers
-        .filter(seller => seller.latitude && seller.longitude) // Only include sellers with location data
-        .map(seller => ({
-            sellerId: seller._id.toString(),
-            storeName: seller.storeName,
-            address: seller.address,
-            city: seller.city,
-            latitude: parseFloat(seller.latitude || '0'),
-            longitude: parseFloat(seller.longitude || '0'),
-        }));
+    // Pickup location saved when the order was placed (not the seller's current one)
+    const sellerLocations = (await getOrderPickupPoints(order)).map(({ radiusKm, ...point }) => point);
 
     return res.status(200).json({
         success: true,
@@ -558,8 +542,8 @@ export const checkSellerProximity = asyncHandler(async (req: Request, res: Respo
     }
 
     // Get seller location
-    const seller = await Seller.findById(sellerId).select('latitude longitude storeName');
-    if (!seller || !seller.latitude || !seller.longitude) {
+    const seller = await getOrderPickupPoint(order, sellerId);
+    if (!seller) {
         return res.status(404).json({ success: false, message: "Seller location not found" });
     }
 
@@ -568,8 +552,8 @@ export const checkSellerProximity = asyncHandler(async (req: Request, res: Respo
     const distance = calculateDistance(
         latitude,
         longitude,
-        parseFloat(seller.latitude),
-        parseFloat(seller.longitude)
+        seller.latitude,
+        seller.longitude
     );
 
     const withinRange = distance <= 0.5; // 500m = 0.5km
@@ -609,14 +593,14 @@ export const sendSellerPickupOtp = asyncHandler(async (req: Request, res: Respon
 
     // Verify proximity if coordinates provided (Optional but recommended)
     if (latitude !== undefined && longitude !== undefined) {
-        const seller = await Seller.findById(sellerId).select('latitude longitude');
-        if (seller && seller.latitude && seller.longitude) {
+        const seller = await getOrderPickupPoint(order, sellerId);
+        if (seller) {
             const { calculateDistance } = await import('../../../utils/locationHelper');
             const distance = calculateDistance(
                 latitude,
                 longitude,
-                parseFloat(seller.latitude),
-                parseFloat(seller.longitude)
+                seller.latitude,
+                seller.longitude
             );
             if (distance > 0.5) {
                 return res.status(400).json({ 
@@ -672,8 +656,8 @@ export const confirmSellerPickup = asyncHandler(async (req: Request, res: Respon
     }
 
     // Verify proximity to seller
-    const seller = await Seller.findById(sellerId).select('latitude longitude storeName');
-    if (!seller || !seller.latitude || !seller.longitude) {
+    const seller = await getOrderPickupPoint(order, sellerId);
+    if (!seller) {
         return res.status(404).json({ success: false, message: "Seller location not found" });
     }
 
@@ -681,8 +665,8 @@ export const confirmSellerPickup = asyncHandler(async (req: Request, res: Respon
     const distance = calculateDistance(
         latitude,
         longitude,
-        parseFloat(seller.latitude),
-        parseFloat(seller.longitude)
+        seller.latitude,
+        seller.longitude
     );
 
     if (distance > 0.5) { // 500m = 0.5km

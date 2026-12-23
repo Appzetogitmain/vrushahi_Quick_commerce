@@ -41,7 +41,7 @@ export default function Addresses() {
 
     return (
         <div className="pb-24 md:pb-8 bg-white min-h-screen">
-            <header className="sticky top-0 z-[100] bg-white border-b border-neutral-100 px-4 py-2 flex items-center gap-3">
+            <header className="sticky top-0 z-[100] bg-white border-b border-neutral-100 px-4 pt-[calc(0.5rem+var(--status-bar-inset))] pb-2 flex items-center gap-3">
                 <div className="flex items-center gap-4">
                     <button
                         onClick={() => navigate(-1)}

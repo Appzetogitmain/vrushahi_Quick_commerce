@@ -276,12 +276,22 @@ export default function AdminHeader({
                 <div className="overflow-y-auto flex-1 max-h-64 divide-y divide-neutral-100">
                   {notifications.length > 0 ? (
                     notifications.map(notif => (
-                      <div key={notif._id} className={`p-3 text-sm ${!notif.isRead ? 'bg-teal-50/50' : 'bg-white'}`}>
+                      <div
+                        key={notif._id}
+                        onClick={() => {
+                          if (!notif.link?.startsWith("/admin")) return;
+                          navigate(notif.link);
+                          setShowNotificationsDropdown(false);
+                        }}
+                        className={`p-3 text-sm ${!notif.isRead ? 'bg-teal-50/50' : 'bg-white'} ${notif.link?.startsWith("/admin") ? 'cursor-pointer hover:bg-neutral-50' : ''}`}>
                         <div className="font-semibold text-neutral-800 mb-1">{notif.title}</div>
                         <div className="text-neutral-600 line-clamp-2">{notif.message}</div>
                         <div className="text-xs text-neutral-400 mt-1">
                           {new Date(notif.createdAt || '').toLocaleString()}
                         </div>
+                        {notif.link?.startsWith("/admin") && notif.actionLabel && (
+                          <div className="text-xs font-semibold text-teal-600 mt-1">{notif.actionLabel} →</div>
+                        )}
                       </div>
                     ))
                   ) : (

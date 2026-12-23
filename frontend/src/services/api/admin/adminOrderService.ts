@@ -28,6 +28,15 @@ export interface DeliveryAddress {
   longitude?: number;
 }
 
+export interface PickupLocation {
+  seller: string;
+  storeName?: string;
+  address?: string;
+  city?: string;
+  latitude: number;
+  longitude: number;
+}
+
 export interface Order {
   _id: string;
   orderNumber: string;
@@ -50,6 +59,7 @@ export interface Order {
   paymentId?: string;
   status:
   | "Received"
+  | "Accepted"
   | "Pending"
   | "Processed"
   | "Shipped"
@@ -81,6 +91,11 @@ export interface Order {
   adminRefundReference?: string;
   adminRefundedAt?: string;
   adminRefundNotes?: string;
+  // Seller locations saved when the order was placed
+  pickupLocations?: PickupLocation[];
+  // Set when no rider took the order and admins were alerted
+  noRiderAlertAt?: string;
+  noRiderReason?: string;
 }
 
 export interface GetOrdersParams {
@@ -100,6 +115,7 @@ export interface GetOrdersParams {
 export interface UpdateOrderStatusData {
   status: string;
   adminNotes?: string;
+  cancellationReason?: string;
 }
 
 export interface AssignDeliveryBoyData {

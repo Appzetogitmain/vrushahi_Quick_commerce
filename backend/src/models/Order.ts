@@ -50,6 +50,7 @@ export interface IOrder extends Document {
   // Order Status
   status:
   | "Received"
+  | "Accepted"
   | "Pending"
   | "Processed"
   | "Shipped"
@@ -96,6 +97,20 @@ export interface IOrder extends Document {
     pickupOtpLastSentAt?: Date;
     pickupOtpVerified?: boolean;
   }>;
+
+  // Seller locations at the time the order was placed
+  pickupLocations?: Array<{
+    seller: mongoose.Types.ObjectId;
+    storeName?: string;
+    address?: string;
+    city?: string;
+    latitude: number;
+    longitude: number;
+  }>;
+
+  // Set when admins were alerted that no rider took the order
+  noRiderAlertAt?: Date;
+  noRiderReason?: string;
 
   // Notes
   adminNotes?: string;
@@ -386,6 +401,23 @@ const OrderSchema = new Schema<IOrder>(
         },
       },
     ],
+
+    // Seller locations at the time the order was placed
+    pickupLocations: [
+      {
+        _id: false,
+        seller: { type: Schema.Types.ObjectId, ref: "Seller", required: true },
+        storeName: { type: String },
+        address: { type: String },
+        city: { type: String },
+        latitude: { type: Number, required: true },
+        longitude: { type: Number, required: true },
+      },
+    ],
+
+    // Set when admins were alerted that no rider took the order
+    noRiderAlertAt: { type: Date },
+    noRiderReason: { type: String },
 
     // Notes
     adminNotes: {

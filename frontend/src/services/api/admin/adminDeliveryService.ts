@@ -37,6 +37,8 @@ export interface DeliveryBoy {
     latitude: number;
     longitude: number;
   };
+  // Last live location, GeoJSON [longitude, latitude]
+  location?: { coordinates?: [number, number] };
   createdAt?: string;
   updatedAt?: string;
 }

@@ -749,7 +749,7 @@ export default function AdminManageSellerList() {
                                             <td className="p-4 align-middle">
                                                 <button
                                                     onClick={() => handleViewCategories(seller)}
-                                                    className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-medium rounded transition-colors flex items-center gap-1"
+                                                    className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white whitespace-nowrap text-xs font-medium rounded transition-colors flex items-center gap-1"
                                                 >
                                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                                         <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -759,22 +759,24 @@ export default function AdminManageSellerList() {
                                                 </button>
                                             </td>
                                             <td className="p-4 align-middle">
-                                                <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${seller.status === 'Approved'
-                                                        ? 'bg-green-100 text-green-800'
-                                                        : seller.status === 'Pending'
-                                                            ? 'bg-yellow-100 text-yellow-800'
-                                                            : 'bg-red-100 text-red-800'
-                                                    }`}>
-                                                    {seller.status}
-                                                </span>
-                                                {seller.documentReview && (
-                                                    <span
-                                                        className="ml-1 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-orange-100 text-orange-800"
-                                                        title={`Changed: ${(seller.documentReview.changedFields || []).join(', ')}`}
-                                                    >
-                                                        Docs updated
+                                                <div className="flex flex-col items-start gap-1.5">
+                                                    <span className={`inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full text-xs font-medium ${seller.status === 'Approved'
+                                                            ? 'bg-green-100 text-green-800'
+                                                            : seller.status === 'Pending'
+                                                                ? 'bg-yellow-100 text-yellow-800'
+                                                                : 'bg-red-100 text-red-800'
+                                                        }`}>
+                                                        {seller.status}
                                                     </span>
-                                                )}
+                                                    {seller.documentReview && (
+                                                        <span
+                                                            className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-semibold bg-orange-100 text-orange-800"
+                                                            title={`Changed: ${(seller.documentReview.changedFields || []).join(', ')}`}
+                                                        >
+                                                            Docs updated
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </td>
                                             <td className="p-4 align-middle">
                                                 <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${seller.needApproval

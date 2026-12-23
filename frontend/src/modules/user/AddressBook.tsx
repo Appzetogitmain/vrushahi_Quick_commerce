@@ -115,7 +115,7 @@ export default function AddressBook() {
 
   return (
     <div className="min-h-screen bg-white md:bg-neutral-50 pb-24 md:pb-10">
-      <div className="sticky top-0 z-50 bg-[#cdbae0]/95 backdrop-blur-md border-b border-black/5 px-4 py-3 md:py-4 flex items-center gap-4">
+      <div className="sticky top-0 z-50 bg-[#cdbae0]/95 backdrop-blur-md border-b border-black/5 px-4 pt-[calc(0.75rem+var(--status-bar-inset))] pb-3 md:pt-[calc(1rem+var(--status-bar-inset))] md:pb-4 flex items-center gap-4">
         <button
           onClick={() => navigate(-1)}
           aria-label="Back"

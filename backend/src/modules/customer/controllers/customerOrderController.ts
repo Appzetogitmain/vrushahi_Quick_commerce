@@ -8,6 +8,7 @@ import Seller from "../../../models/Seller";
 import Return from "../../../models/Return";
 import mongoose from "mongoose";
 import { calculateDistance } from "../../../utils/locationHelper";
+import { buildPickupSnapshot } from "../../../services/pickupLocationService";
 import { notifySellersOfOrderUpdate } from "../../../services/sellerNotificationService";
 import { sendOrderStatusNotification } from "../../../services/notificationService";
 import { generateDeliveryOtp } from "../../../services/deliveryOtpService";
@@ -359,6 +360,7 @@ export const createOrder = async (req: Request, res: Response) => {
         // Validate all sellers can deliver to user's location and compute actual delivery distance
         let maxOrderDistance = 0;
         let sellerLocationsForDistance: { lat: number; lng: number }[] = [];
+        const pickupLocations: any[] = [];
         if (sellerIds.size > 0) {
             const uniqueSellerIds = Array.from(sellerIds).map(id => new mongoose.Types.ObjectId(id));
 
@@ -396,6 +398,10 @@ export const createOrder = async (req: Request, res: Response) => {
                     maxOrderDistance = distance;
                 }
                 sellerLocationsForDistance.push({ lat: sellerLat, lng: sellerLng });
+
+                // Remember where this order is picked up, even if the seller moves later
+                const pickup = buildPickupSnapshot(seller);
+                if (pickup) pickupLocations.push(pickup);
             }
         }
 
@@ -468,6 +474,7 @@ export const createOrder = async (req: Request, res: Response) => {
         newOrder.tax = Number(calculatedTax.toFixed(2));
         newOrder.total = Number(finalTotal.toFixed(2));
         newOrder.items = orderItemIds;
+        newOrder.pickupLocations = pickupLocations;
 
         // --- SPLIT LOGIC FOR MULTIPLE SELLERS ---
         const uniqueSellers = Array.from(sellerIds);
@@ -522,6 +529,7 @@ export const createOrder = async (req: Request, res: Response) => {
                     total: Number(childTotal.toFixed(2)),
                     isParent: false,
                     parentOrder: newOrder._id,
+                    pickupLocations: pickupLocations.filter(p => String(p.seller) === String(sellerId)),
                     items: itemsForSeller.map(item => item._id)
                 });
 
