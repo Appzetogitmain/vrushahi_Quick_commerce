@@ -9,10 +9,7 @@ export interface PickupPoint {
   city: string;
   latitude: number;
   longitude: number;
-  radiusKm: number;
 }
-
-const DEFAULT_RADIUS_KM = 10;
 
 /** True for real coordinates; [0, 0] is the "never reported" placeholder */
 export const isValidCoords = (lat: any, lng: any): boolean =>
@@ -54,7 +51,7 @@ export async function getOrderPickupPoints(order: any): Promise<PickupPoint[]> {
   });
   const sellers = await (Seller as mongoose.Model<any>)
     .find({ _id: { $in: sellerIds } })
-    .select("storeName address city latitude longitude location serviceRadiusKm")
+    .select("storeName address city latitude longitude location")
     .lean();
 
   const points: PickupPoint[] = [];
@@ -71,7 +68,6 @@ export async function getOrderPickupPoints(order: any): Promise<PickupPoint[]> {
       city: source.city,
       latitude: source.latitude,
       longitude: source.longitude,
-      radiusKm: seller.serviceRadiusKm || DEFAULT_RADIUS_KM,
     });
   }
   return points;

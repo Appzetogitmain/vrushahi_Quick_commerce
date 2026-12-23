@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { getMaxSellerRadiusKm, parseSellerRadius } from "../../../services/radiusSettingsService";
 import { Request, Response } from "express";
 import Seller from "../../../models/Seller";
 import AuditLog from "../../../models/AuditLog";
@@ -312,7 +313,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     latitude,
     longitude,
     location,
-    serviceRadiusKm: parseFloat(serviceRadiusKm) || 10,
+    serviceRadiusKm: Math.min(parseFloat(serviceRadiusKm) || 10, await getMaxSellerRadiusKm()),
     idProof,
     profile,
     storeImage,
@@ -479,18 +480,11 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response) =>
 
   // Handle serviceRadiusKm update
   if (updates.serviceRadiusKm !== undefined && updates.serviceRadiusKm !== null && updates.serviceRadiusKm !== '') {
-    const radius = typeof updates.serviceRadiusKm === 'string'
-      ? parseFloat(updates.serviceRadiusKm)
-      : Number(updates.serviceRadiusKm);
-
-    if (!isNaN(radius) && radius >= 0.1 && radius <= 100) {
-      updates.serviceRadiusKm = radius; // Ensure it's saved as a number
-    } else {
-      return res.status(400).json({
-        success: false,
-        message: "Service radius must be between 0.1 and 100 kilometers",
-      });
+    const { radius, error } = await parseSellerRadius(updates.serviceRadiusKm);
+    if (error) {
+      return res.status(400).json({ success: false, message: error });
     }
+    updates.serviceRadiusKm = radius; // Ensure it's saved as a number
   } else if (updates.serviceRadiusKm === '' || updates.serviceRadiusKm === null) {
     // If empty string or null is sent, remove it from updates to keep existing value
     delete updates.serviceRadiusKm;

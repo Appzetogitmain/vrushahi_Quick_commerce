@@ -4,6 +4,7 @@ import { asyncHandler } from "../../../utils/asyncHandler";
 import Order from "../../../models/Order";
 import { notifySellersOfOrderUpdate } from "../../../services/sellerNotificationService";
 import { getOrderPickupPoint, getOrderPickupPoints } from "../../../services/pickupLocationService";
+import { ensureRoadDistance } from "../../../services/mapService";
 import OrderItem from "../../../models/OrderItem";
 import Seller from "../../../models/Seller";
 import { 
@@ -370,7 +371,7 @@ export const getSellerLocationsForOrder = asyncHandler(async (req: Request, res:
     }
 
     // Pickup location saved when the order was placed (not the seller's current one)
-    const sellerLocations = (await getOrderPickupPoints(order)).map(({ radiusKm, ...point }) => point);
+    const sellerLocations = await getOrderPickupPoints(order);
 
     return res.status(200).json({
         success: true,
@@ -654,6 +655,9 @@ export const confirmSellerPickup = asyncHandler(async (req: Request, res: Respon
     if (order.deliveryBoy?.toString() !== deliveryId) {
         return res.status(403).json({ success: false, message: "This order is not assigned to you" });
     }
+
+    // Last chance to get the road distance rider pay is based on
+    await ensureRoadDistance(order);
 
     // Verify proximity to seller
     const seller = await getOrderPickupPoint(order, sellerId);

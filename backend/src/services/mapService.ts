@@ -1,89 +1,94 @@
-import axios from 'axios';
-import { calculateDistance as haversineDistance } from '../utils/locationHelper';
+import axios from "axios";
+import AppSettings from "../models/AppSettings";
+import Order from "../models/Order";
+import { calculateDistance } from "../utils/locationHelper";
+import { getOrderPickupPoints, isValidCoords } from "./pickupLocationService";
 
 interface LatLng {
-    lat: number;
-    lng: number;
+  lat: number;
+  lng: number;
+}
+
+export interface RouteDistance {
+  km: number;
+  /** false when Google Maps gave no route and km is a straight line */
+  isRoad: boolean;
 }
 
 /**
- * Get road distance between two points using Google Maps Distance Matrix API
- * Fallbacks to Haversine straight-line distance if API key is missing or API fails
- */
-export const getRoadDistance = async (
-    origin: LatLng,
-    destination: LatLng,
-    apiKey?: string
-): Promise<number> => {
-    // If no API key or invalid coordinates, fallback to Haversine
-    if (!apiKey || !origin.lat || !origin.lng || !destination.lat || !destination.lng) {
-        return haversineDistance(origin.lat, origin.lng, destination.lat, destination.lng);
-    }
-
-    try {
-        const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${origin.lat},${origin.lng}&destinations=${destination.lat},${destination.lng}&key=${apiKey}`;
-
-        const response = await axios.get(url);
-
-        if (response.data.status === 'OK') {
-            const element = response.data.rows[0].elements[0];
-            if (element.status === 'OK') {
-                // Distance in meters, convert to km
-                const distanceInKm = element.distance.value / 1000;
-                return distanceInKm;
-            }
-        }
-
-        console.warn('Google Maps API Error or No Route Found:', response.data);
-        // Fallback to Haversine on API specific error (e.g. ZERO_RESULTS)
-        return haversineDistance(origin.lat, origin.lng, destination.lat, destination.lng);
-
-    } catch (error: any) {
-        console.error('Google Maps API Request Failed:', error.message);
-        return haversineDistance(origin.lat, origin.lng, destination.lat, destination.lng);
-    }
-};
-
-/**
- * Get matrix of road distances from multiple origins to one destination
- * Returns array of distances in km
+ * Road distance from each origin to one destination, using the Google Maps
+ * Distance Matrix API. Never throws: an origin without a route falls back to
+ * the straight-line distance with isRoad = false.
  */
 export const getRoadDistances = async (
-    origins: LatLng[],
-    destination: LatLng,
-    apiKey?: string
-): Promise<number[]> => {
-    if (!origins.length) return [];
+  origins: LatLng[],
+  destination: LatLng,
+): Promise<RouteDistance[]> => {
+  const straightLine = (o: LatLng): RouteDistance => ({
+    km: Number(calculateDistance(o.lat, o.lng, destination.lat, destination.lng).toFixed(2)),
+    isRoad: false,
+  });
+  if (!origins.length) return [];
 
-    if (!apiKey) {
-        return origins.map(org => haversineDistance(org.lat, org.lng, destination.lat, destination.lng));
+  try {
+    const settings = await AppSettings.getSettings();
+    const key = settings.deliveryConfig?.googleMapsKey || process.env.GOOGLE_MAPS_API_KEY;
+    if (!key) {
+      console.error("[RoadDistance] No Google Maps API key is set; using straight-line distance");
+      return origins.map(straightLine);
     }
 
-    try {
-        const originsStr = origins.map(o => `${o.lat},${o.lng}`).join('|');
-        const destinationsStr = `${destination.lat},${destination.lng}`;
-        const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${originsStr}&destinations=${destinationsStr}&key=${apiKey}`;
-
-        const response = await axios.get(url);
-
-        if (response.data.status === 'OK') {
-            return response.data.rows.map((row: any, index: number) => {
-                const element = row.elements[0];
-                if (element.status === 'OK') {
-                    return element.distance.value / 1000;
-                } else {
-                    // Fallback individual element failure
-                    const org = origins[index];
-                    return haversineDistance(org.lat, org.lng, destination.lat, destination.lng);
-                }
-            });
-        }
-
-        console.warn('Google Maps API Global Error:', response.data);
-        return origins.map(org => haversineDistance(org.lat, org.lng, destination.lat, destination.lng));
-
-    } catch (error: any) {
-        console.error('Google Maps Matrix API Request Failed:', error.message);
-        return origins.map(org => haversineDistance(org.lat, org.lng, destination.lat, destination.lng));
+    const { data } = await axios.get("https://maps.googleapis.com/maps/api/distancematrix/json", {
+      params: {
+        origins: origins.map((o) => `${o.lat},${o.lng}`).join("|"),
+        destinations: `${destination.lat},${destination.lng}`,
+        key,
+      },
+      timeout: 5000,
+    });
+    if (data.status !== "OK") {
+      console.error(`[RoadDistance] Google Maps error: ${data.status} ${data.error_message || ""}`);
+      return origins.map(straightLine);
     }
+    return origins.map((origin, i) => {
+      const element = data.rows?.[i]?.elements?.[0];
+      return element?.status === "OK"
+        ? { km: element.distance.value / 1000, isRoad: true }
+        : straightLine(origin);
+    });
+  } catch (error: any) {
+    console.error("[RoadDistance] Google Maps request failed:", error.message);
+    return origins.map(straightLine);
+  }
+};
+
+/** Longest of several routes, as saved on an order */
+export const longestRoute = (routes: RouteDistance[]) => ({
+  deliveryDistanceKm: routes.length ? Math.max(...routes.map((r) => r.km)) : 0,
+  deliveryDistanceSource: (routes.length > 0 && routes.every((r) => r.isRoad)
+    ? "road"
+    : "straight_line") as "road" | "straight_line",
+});
+
+/**
+ * Rider pay uses the store -> customer road distance. If it could not be
+ * fetched when the order was placed, try again and save it on the order.
+ * The customer's delivery fee is already fixed and does not change.
+ */
+export const ensureRoadDistance = async (order: any): Promise<void> => {
+  if (order.deliveryDistanceSource === "road") return;
+  const lat = order.deliveryAddress?.latitude;
+  const lng = order.deliveryAddress?.longitude;
+  if (!isValidCoords(lat, lng)) return;
+  try {
+    const points = await getOrderPickupPoints(order);
+    const distance = longestRoute(
+      await getRoadDistances(points.map((p) => ({ lat: p.latitude, lng: p.longitude })), { lat, lng }),
+    );
+    if (distance.deliveryDistanceSource !== "road") return;
+    await Order.updateOne({ _id: order._id }, { $set: distance });
+    Object.assign(order, distance);
+  } catch (error) {
+    console.error(`[RoadDistance] Could not update order ${order._id}:`, error);
+  }
 };

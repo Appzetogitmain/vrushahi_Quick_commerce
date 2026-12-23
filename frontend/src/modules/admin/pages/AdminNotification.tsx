@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { getAdminNotificationPath } from '../utils/notificationLink';
 import {
   getNotifications,
   createNotification,
@@ -8,6 +10,19 @@ import {
 } from '../../../services/api/admin/adminNotificationService';
 
 export default function AdminNotification() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  // Message shown in full, for notifications that have no related page
+  const [openMessage, setOpenMessage] = useState<NotificationType | null>(null);
+
+  // Opened from the bell menu
+  useEffect(() => {
+    const notification = location.state?.openNotification;
+    if (!notification) return;
+    setOpenMessage(notification);
+    // Clear it so a page refresh doesn't open the message again
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.state, location.pathname, navigate]);
   const [formData, setFormData] = useState({
     recipientType: 'All' as 'All' | 'Admin' | 'Seller' | 'Customer' | 'Delivery',
     title: '',
@@ -234,6 +249,36 @@ export default function AdminNotification() {
 
   return (
     <div className="flex flex-col h-full bg-gray-50">
+      {openMessage && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setOpenMessage(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={openMessage.title}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-lg shadow-xl w-full max-w-md p-6"
+          >
+            <h2 className="text-lg font-semibold text-neutral-900 break-words">{openMessage.title}</h2>
+            <p className="text-xs text-neutral-500 mt-1">{formatDate(openMessage.createdAt)}</p>
+            <p className="text-sm text-neutral-700 mt-4 whitespace-pre-wrap break-words max-h-[50vh] overflow-y-auto">
+              {openMessage.message}
+            </p>
+            <div className="flex justify-end mt-6">
+              <button
+                type="button"
+                onClick={() => setOpenMessage(null)}
+                className="px-4 py-2 text-sm font-medium text-white bg-green-600 hover:bg-green-700 rounded-lg"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Page Content */}
       <div className="flex-1 p-6">
         {/* Header with Title and Breadcrumb */}
@@ -469,19 +514,46 @@ export default function AdminNotification() {
                         </td>
                       </tr>
                     ) : (
-                      displayedNotifications.map((notification, index) => (
+                      displayedNotifications.map((notification, index) => {
+                        const path = getAdminNotificationPath(notification);
+                        return (
                         <tr
                           key={notification._id}
-                          className="hover:bg-neutral-50 transition-colors text-sm text-neutral-700 border-b border-neutral-200"
+                          onClick={() => (path ? navigate(path) : setOpenMessage(notification))}
+                          className="hover:bg-neutral-50 transition-colors text-sm text-neutral-700 border-b border-neutral-200 cursor-pointer"
                         >
                           <td className="p-4 align-middle">{startIndex + index + 1}</td>
                           <td className="p-4 align-middle">{getRecipientDisplayName(notification.recipientType)}</td>
-                          <td className="p-4 align-middle">{notification.title}</td>
+                          <td className="p-4 align-middle">
+                            {path ? (
+                              <Link
+                                to={path}
+                                onClick={(e) => e.stopPropagation()}
+                                className="font-medium text-teal-700 hover:underline"
+                              >
+                                {notification.title}
+                              </Link>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setOpenMessage(notification);
+                                }}
+                                className="font-medium text-left text-teal-700 hover:underline"
+                              >
+                                {notification.title}
+                              </button>
+                            )}
+                          </td>
                           <td className="p-4 align-middle max-w-md">{notification.message}</td>
                           <td className="p-4 align-middle">{formatDate(notification.createdAt)}</td>
                           <td className="p-4 align-middle">
                             <button
-                              onClick={() => handleDelete(notification._id)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDelete(notification._id);
+                              }}
                               disabled={loading}
                               className="p-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded transition-colors"
                               title="Delete"
@@ -502,7 +574,8 @@ export default function AdminNotification() {
                             </button>
                           </td>
                         </tr>
-                      ))
+                        );
+                      })
                     )}
                   </tbody>
                 </table>

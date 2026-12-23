@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
 import { getNotifications, type Notification, markMultipleAsRead } from "../../../services/api/admin/adminNotificationService";
+import { getAdminNotificationPath } from "../utils/notificationLink";
 import { useSocketManager } from "../../../hooks/useSocketManager";
 import vrushahiLogo from "@assets/vrumarket-logo/WhatsApp_Image_2026-07-29_at_16.30.57-removebg-preview.png";
 
@@ -29,6 +30,26 @@ export default function AdminHeader({
     userId: user?.id || "", 
     userType: "Admin" 
   });
+
+  // Open the page a notification is about; general ones open the message
+  const openNotification = (notif: Notification) => {
+    setShowNotificationsDropdown(false);
+    const path = getAdminNotificationPath(notif);
+    if (path) navigate(path);
+    else navigate("/admin/notification", { state: { openNotification: notif } });
+  };
+
+  const showBrowserNotification = (notif: Notification) => {
+    const popup = new window.Notification("Vrushahi Admin: " + notif.title, {
+      body: notif.message,
+      icon: vrushahiLogo,
+    });
+    popup.onclick = () => {
+      window.focus();
+      popup.close();
+      openNotification(notif);
+    };
+  };
 
   const isActive = (path: string) => location.pathname.includes(path);
 
@@ -58,10 +79,7 @@ export default function AdminHeader({
             fetchedNotifs.forEach(notif => {
               if (!notif.isRead && !notifiedIdsRef.current.has(notif._id)) {
                 // Show native push notification
-                new window.Notification("Vrushahi Admin: " + notif.title, {
-                  body: notif.message,
-                  icon: vrushahiLogo
-                });
+                showBrowserNotification(notif);
                 notifiedIdsRef.current.add(notif._id);
               }
             });
@@ -103,10 +121,7 @@ export default function AdminHeader({
 
       // Trigger native browser push notification
       if ("Notification" in window && window.Notification.permission === "granted") {
-        new window.Notification("Vrushahi Admin: " + notif.title, {
-          body: notif.message,
-          icon: vrushahiLogo,
-        });
+        showBrowserNotification(notif);
       }
     };
 
@@ -276,23 +291,20 @@ export default function AdminHeader({
                 <div className="overflow-y-auto flex-1 max-h-64 divide-y divide-neutral-100">
                   {notifications.length > 0 ? (
                     notifications.map(notif => (
-                      <div
+                      <button
+                        type="button"
                         key={notif._id}
-                        onClick={() => {
-                          if (!notif.link?.startsWith("/admin")) return;
-                          navigate(notif.link);
-                          setShowNotificationsDropdown(false);
-                        }}
-                        className={`p-3 text-sm ${!notif.isRead ? 'bg-teal-50/50' : 'bg-white'} ${notif.link?.startsWith("/admin") ? 'cursor-pointer hover:bg-neutral-50' : ''}`}>
+                        onClick={() => openNotification(notif)}
+                        className={`block w-full text-left p-3 text-sm cursor-pointer hover:bg-neutral-50 ${!notif.isRead ? 'bg-teal-50/50' : 'bg-white'}`}>
                         <div className="font-semibold text-neutral-800 mb-1">{notif.title}</div>
                         <div className="text-neutral-600 line-clamp-2">{notif.message}</div>
                         <div className="text-xs text-neutral-400 mt-1">
                           {new Date(notif.createdAt || '').toLocaleString()}
                         </div>
-                        {notif.link?.startsWith("/admin") && notif.actionLabel && (
+                        {notif.actionLabel && (
                           <div className="text-xs font-semibold text-teal-600 mt-1">{notif.actionLabel} →</div>
                         )}
-                      </div>
+                      </button>
                     ))
                   ) : (
                     <div className="py-4 px-4 text-center text-sm text-neutral-500">

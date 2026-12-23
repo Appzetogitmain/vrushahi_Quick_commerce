@@ -168,8 +168,9 @@ export const getDeliveryBoyCommissionRate = async (
  */
 export const calculateDeliveryBoyEarning = async (
     order: any
-): Promise<{ amount: number; rate: number; usedDistanceBased: boolean }> => {
+): Promise<{ amount: number; basePay: number; rate: number; usedDistanceBased: boolean }> => {
     try {
+        let basePay = 0;
         let commissionAmount = 0;
         let commissionRate = 0;
         let usedDistanceBased = false;
@@ -179,7 +180,7 @@ export const calculateDeliveryBoyEarning = async (
 
         // Strictly use distance-based calculation if configured
         if (config) {
-            const basePay = config.deliveryBoyBasePay || 0;
+            basePay = config.deliveryBoyBasePay || 0;
             const kmRate = config.deliveryBoyKmRate || 0;
             const distance = order.deliveryDistanceKm || 0;
 
@@ -195,12 +196,13 @@ export const calculateDeliveryBoyEarning = async (
 
         return {
             amount: Math.round(commissionAmount * 100) / 100,
+            basePay,
             rate: commissionRate,
             usedDistanceBased
         };
     } catch (error) {
         console.error("Error calculating delivery boy earning:", error);
-        return { amount: 20, rate: 0, usedDistanceBased: false };
+        return { amount: 20, basePay: 20, rate: 0, usedDistanceBased: false };
     }
 };
 
@@ -923,17 +925,10 @@ export const calculateOrderBreakdown = async (
 
         // 2. Calculate Delivery Commission Split
         if (order.deliveryBoy) {
-            const settings = await AppSettings.getSettings();
-            const config = settings?.deliveryConfig;
-
-            // Strictly use distance-based calculation
-            const deliveryBoyKmRate = config?.deliveryBoyKmRate || 0;
-            const deliveryBoyBasePay = config?.deliveryBoyBasePay || 0;
-            const distance = order.deliveryDistanceKm || 0;
-            
-            breakdown.deliveryBasePay = deliveryBoyBasePay;
-            breakdown.deliveryKmCommission = distance * deliveryBoyKmRate;
-            breakdown.deliveryBoyCommission = breakdown.deliveryBasePay + breakdown.deliveryKmCommission;
+            const { amount, basePay } = await calculateDeliveryBoyEarning(order);
+            breakdown.deliveryBasePay = basePay;
+            breakdown.deliveryKmCommission = amount - basePay;
+            breakdown.deliveryBoyCommission = amount;
 
             // Admin gets the rest of the delivery charge
             breakdown.adminDeliveryCommission = Math.max(0, breakdown.totalDeliveryCharge - breakdown.deliveryBoyCommission);

@@ -525,6 +525,25 @@ export default function AdminOrderDetail() {
             </div>
           )}
 
+          {/* Delivery distance */}
+          {order.deliveryDistanceKm != null && (
+            <div className="bg-white rounded-lg shadow p-6 text-sm">
+              <h2 className="text-lg font-semibold mb-4">Delivery Distance</h2>
+              <p>
+                <span className="text-neutral-600">Store to customer:</span>
+                <span className="ml-2 font-medium">
+                  {order.deliveryDistanceKm.toFixed(2)} km
+                  {order.deliveryDistanceSource === 'road' && ' by road'}
+                </span>
+              </p>
+              {order.deliveryDistanceSource === 'straight_line' && (
+                <p className="mt-2 text-xs text-amber-700">
+                  Straight-line distance: Google Maps gave no road route. Check the Google Maps API key in Billing.
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Payment Information */}
           <div className="bg-white rounded-lg shadow p-6">
             <h2 className="text-lg font-semibold mb-4">Payment Information</h2>

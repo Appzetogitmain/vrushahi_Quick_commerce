@@ -31,6 +31,12 @@ export default function AdminBillingSettings() {
     const [riderPoliceVerificationDays, setRiderPoliceVerificationDays] = useState<number>(30);
     const [riderMaxConcurrentOrders, setRiderMaxConcurrentOrders] = useState<number>(1);
 
+    // Search radii (km)
+    const [maxSellerRadiusKm, setMaxSellerRadiusKm] = useState<number>(50);
+    const [riderPriorityRadiusKm, setRiderPriorityRadiusKm] = useState<number>(7);
+    const [riderMaxRadiusKm, setRiderMaxRadiusKm] = useState<number>(25);
+    const [riderAcceptMinutes, setRiderAcceptMinutes] = useState<number>(2);
+
 
 
     useEffect(() => {
@@ -70,6 +76,10 @@ export default function AdminBillingSettings() {
                 setRiderCashLimit(data.riderCashLimit || 500);
                 setRiderPoliceVerificationDays(data.riderPoliceVerificationDays || 30);
                 setRiderMaxConcurrentOrders(data.riderMaxConcurrentOrders || 1);
+                setMaxSellerRadiusKm(data.maxSellerRadiusKm ?? 50);
+                setRiderPriorityRadiusKm(data.riderPriorityRadiusKm ?? 7);
+                setRiderMaxRadiusKm(data.riderMaxRadiusKm ?? 25);
+                setRiderAcceptMinutes(data.riderAcceptMinutes ?? 2);
 
             }
         } catch (error: any) {
@@ -81,6 +91,18 @@ export default function AdminBillingSettings() {
     };
 
     const handleSave = async () => {
+        if ([maxSellerRadiusKm, riderPriorityRadiusKm, riderMaxRadiusKm].some((km) => !(km >= 0.1 && km <= 100))) {
+            showToast('Each radius must be between 0.1 and 100 km', 'error');
+            return;
+        }
+        if (!(riderAcceptMinutes >= 0.5 && riderAcceptMinutes <= 30)) {
+            showToast('Rider accept time must be between 0.5 and 30 minutes', 'error');
+            return;
+        }
+        if (riderPriorityRadiusKm > riderMaxRadiusKm) {
+            showToast('Rider priority radius cannot be more than the maximum search radius', 'error');
+            return;
+        }
         try {
             setSaving(true);
 
@@ -103,6 +125,10 @@ export default function AdminBillingSettings() {
                 riderCashLimit,
                 riderPoliceVerificationDays,
                 riderMaxConcurrentOrders,
+                maxSellerRadiusKm,
+                riderPriorityRadiusKm,
+                riderMaxRadiusKm,
+                riderAcceptMinutes,
                 defaultCommission
             };
 
@@ -298,7 +324,7 @@ export default function AdminBillingSettings() {
                             className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6"
                         >
                             <div className="col-span-full bg-blue-50 border border-blue-100 rounded-lg p-3 text-sm text-blue-800 mb-2">
-                                <strong>Note:</strong> Distance calculation requires Google Maps API Key. Without a key, it may fallback to straight line distance.
+                                <strong>Note:</strong> Distance calculation requires Google Maps API Key. Without a working key, the straight-line distance is used.
                             </div>
 
                             <div className="col-span-full">
@@ -362,65 +388,130 @@ export default function AdminBillingSettings() {
                                 </div>
                                 <p className="mt-1 text-xs text-gray-500">Charged for every km after base distance.</p>
                             </div>
-
-                            <div className="col-span-full mt-4">
-                                <h3 className="text-sm font-bold text-orange-900 flex items-center gap-2 mb-2">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-orange-500"></span>
-                                    RIDER EARNING (What partner receives)
-                                </h3>
-                            </div>
-
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center justify-between">
-                                    Delivery Boy Commission (₹/km)
-                                    <span className="text-[10px] px-1.5 py-0.5 bg-orange-50 text-orange-600 rounded border border-orange-100 uppercase font-bold">Rider Side</span>
-                                </label>
-                                <div className="relative">
-                                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">₹</span>
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        value={deliveryBoyKmRate}
-                                        onChange={(e) => setDeliveryBoyKmRate(Number(e.target.value))}
-                                        className="w-full pl-8 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-green-500 focus:border-green-500"
-                                    />
-                                </div>
-                                <p className="mt-1 text-xs text-gray-500">Amount paid to delivery partner per km.</p>
-                            </div>
-
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center justify-between">
-                                    Delivery Partner Base Pay (₹)
-                                    <span className="text-[10px] px-1.5 py-0.5 bg-orange-50 text-orange-600 rounded border border-orange-100 uppercase font-bold">Rider Side</span>
-                                </label>
-                                <div className="relative">
-                                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">₹</span>
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        value={deliveryBoyBasePay}
-                                        onChange={(e) => setDeliveryBoyBasePay(Number(e.target.value))}
-                                        className="w-full pl-8 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-green-500 focus:border-green-500"
-                                    />
-                                </div>
-                                <p className="mt-1 text-xs text-gray-500">Minimum guaranteed amount paid to rider for every order.</p>
-                            </div>
-
-                            <div className="col-span-full">
-                                <label className="block text-sm font-medium text-gray-700 mb-1">
-                                    Google Maps API Key (Optional)
-                                </label>
-                                <input
-                                    type="text"
-                                    value={googleMapsKey}
-                                    onChange={(e) => setGoogleMapsKey(e.target.value)}
-                                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-green-500 focus:border-green-500"
-                                    placeholder="AIza..."
-                                />
-                                <p className="mt-1 text-xs text-gray-500">Required for accurate road distance calculation.</p>
-                            </div>
                         </motion.div>
                     )}
+
+                    {/* Rider pay applies with either customer pricing */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6 mt-8 pt-6 border-t border-gray-100">
+                        <div className="col-span-full">
+                            <h3 className="text-sm font-bold text-orange-900 flex items-center gap-2 mb-2">
+                                <span className="w-1.5 h-1.5 rounded-full bg-orange-500"></span>
+                                RIDER EARNING (What partner receives)
+                            </h3>
+                            <p className="text-xs text-gray-500">
+                                Base Pay + (road distance from store to customer × ₹/km). Not affected by the customer pricing above.
+                            </p>
+                        </div>
+
+                        <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center justify-between">
+                                Delivery Boy Commission (₹/km)
+                                <span className="text-[10px] px-1.5 py-0.5 bg-orange-50 text-orange-600 rounded border border-orange-100 uppercase font-bold">Rider Side</span>
+                            </label>
+                            <div className="relative">
+                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">₹</span>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    value={deliveryBoyKmRate}
+                                    onChange={(e) => setDeliveryBoyKmRate(Number(e.target.value))}
+                                    className="w-full pl-8 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-green-500 focus:border-green-500"
+                                />
+                            </div>
+                            <p className="mt-1 text-xs text-gray-500">Amount paid to delivery partner per km.</p>
+                        </div>
+
+                        <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1 flex items-center justify-between">
+                                Delivery Partner Base Pay (₹)
+                                <span className="text-[10px] px-1.5 py-0.5 bg-orange-50 text-orange-600 rounded border border-orange-100 uppercase font-bold">Rider Side</span>
+                            </label>
+                            <div className="relative">
+                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500">₹</span>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    value={deliveryBoyBasePay}
+                                    onChange={(e) => setDeliveryBoyBasePay(Number(e.target.value))}
+                                    className="w-full pl-8 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-green-500 focus:border-green-500"
+                                />
+                            </div>
+                            <p className="mt-1 text-xs text-gray-500">Minimum guaranteed amount paid to rider for every order.</p>
+                        </div>
+
+                        <div className="col-span-full">
+                            <label className="block text-sm font-medium text-gray-700 mb-1">
+                                Google Maps API Key
+                            </label>
+                            <input
+                                type="text"
+                                value={googleMapsKey}
+                                onChange={(e) => setGoogleMapsKey(e.target.value)}
+                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-green-500 focus:border-green-500"
+                                placeholder="AIza..."
+                            />
+                            <p className="mt-1 text-xs text-gray-500">Required for road distances. The key must have the Distance Matrix API enabled and must not be restricted to websites, because the server uses it.</p>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Radius Section */}
+                <div className="bg-white rounded-xl shadow-sm border border-neutral-200 p-6">
+                    <h2 className="text-lg font-semibold text-gray-900 mb-4 pb-2 border-b">Seller Radius & Rider Search</h2>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">Seller Maximum Radius (km)</label>
+                            <input
+                                type="number"
+                                min="0.1"
+                                max="100"
+                                step="0.1"
+                                value={maxSellerRadiusKm}
+                                onChange={(e) => setMaxSellerRadiusKm(Number(e.target.value))}
+                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-green-500 focus:border-green-500"
+                            />
+                            <p className="mt-1 text-xs text-gray-500">No seller can deliver further than this. Applies to all sellers at once, and they are notified when it changes.</p>
+                        </div>
+                        <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">Rider Priority Radius (km)</label>
+                            <input
+                                type="number"
+                                min="0.1"
+                                max="100"
+                                step="0.1"
+                                value={riderPriorityRadiusKm}
+                                onChange={(e) => setRiderPriorityRadiusKm(Number(e.target.value))}
+                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-green-500 focus:border-green-500"
+                            />
+                            <p className="mt-1 text-xs text-gray-500">Riders within this distance of the store are offered the order first.</p>
+                        </div>
+                        <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">Rider Maximum Search Radius (km)</label>
+                            <input
+                                type="number"
+                                min="0.1"
+                                max="100"
+                                step="0.1"
+                                value={riderMaxRadiusKm}
+                                onChange={(e) => setRiderMaxRadiusKm(Number(e.target.value))}
+                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-green-500 focus:border-green-500"
+                            />
+                            <p className="mt-1 text-xs text-gray-500">If no priority rider takes it, the search extends to here. After that you are notified to assign a rider or cancel.</p>
+                        </div>
+                        <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">Rider Accept Time (minutes per step)</label>
+                            <input
+                                type="number"
+                                min="0.5"
+                                max="30"
+                                step="0.5"
+                                value={riderAcceptMinutes}
+                                onChange={(e) => setRiderAcceptMinutes(Number(e.target.value))}
+                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-green-500 focus:border-green-500"
+                            />
+                            <p className="mt-1 text-xs text-gray-500">How long riders have to accept in each step. If nobody accepts, you are alerted after about {riderAcceptMinutes * 2} minutes.</p>
+                        </div>
+                    </div>
                 </div>
 
                 {/* Rider Cash Collection Section */}

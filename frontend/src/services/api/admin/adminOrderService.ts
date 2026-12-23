@@ -91,6 +91,9 @@ export interface Order {
   adminRefundReference?: string;
   adminRefundedAt?: string;
   adminRefundNotes?: string;
+  // Store to customer; rider pay is based on it
+  deliveryDistanceKm?: number;
+  deliveryDistanceSource?: "road" | "straight_line";
   // Seller locations saved when the order was placed
   pickupLocations?: PickupLocation[];
   // Set when no rider took the order and admins were alerted

@@ -1,3 +1,4 @@
+import { limitRadius, useMaxSellerRadius } from '../../../hooks/useMaxSellerRadius';
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -32,6 +33,7 @@ export default function SellerSignUp() {
   const navigate = useNavigate();
   const { login } = useAuth();
   const { showToast } = useToast();
+  const maxSellerRadius = useMaxSellerRadius();
   const [locating, setLocating] = useState(false);
   // Coordinates the current address/pincode were last resolved for, so moving the
   // pin only triggers a reverse-geocode when it actually lands somewhere new.
@@ -721,15 +723,18 @@ export default function SellerSignUp() {
                   <div className="flex items-center gap-4 bg-neutral-50 p-4 rounded-2xl">
                     <input
                       type="range"
-                      min="1"
-                      max="50"
+                      min={limitRadius(1, maxSellerRadius)}
+                      max={maxSellerRadius ?? 50}
                       name="serviceRadiusKm"
-                      value={formData.serviceRadiusKm}
+                      value={limitRadius(Number(formData.serviceRadiusKm), maxSellerRadius)}
                       onChange={handleInputChange}
                       className="flex-1 accent-green-600"
                     />
-                    <span className="text-lg font-bold text-green-600 min-w-[50px]">{formData.serviceRadiusKm} KM</span>
+                    <span className="text-lg font-bold text-green-600 min-w-[50px]">{limitRadius(Number(formData.serviceRadiusKm), maxSellerRadius)} KM</span>
                   </div>
+                  {maxSellerRadius !== null && (
+                    <p className="mt-2 ml-1 text-xs text-neutral-500">Maximum radius allowed for sellers: {maxSellerRadius} km</p>
+                  )}
                 </div>
                 
                 <div>

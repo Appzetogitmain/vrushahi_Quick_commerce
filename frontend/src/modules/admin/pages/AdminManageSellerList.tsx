@@ -1,3 +1,4 @@
+import { limitRadius, useMaxSellerRadius } from '../../../hooks/useMaxSellerRadius';
 import { useState, useEffect } from 'react';
 import { getImageUrl, downloadFile } from '../../../services/api/uploadService';
 import { getAllSellers, updateSellerStatus, deleteSeller, Seller as SellerType, updateSeller, blockSeller, unblockSeller } from '../../../services/api/sellerService';
@@ -130,6 +131,7 @@ const FALLBACK_LOGO =
     );
 
 export default function AdminManageSellerList() {
+    const maxSellerRadius = useMaxSellerRadius();
     const [sellers, setSellers] = useState<Seller[]>([]);
     const [loading, setLoading] = useState(true);
     const [isExportOpen, setIsExportOpen] = useState(false);
@@ -355,7 +357,7 @@ export default function AdminManageSellerList() {
         const seller = sellers.find(s => s._id === sellerId);
         if (seller) {
             setEditingSeller(seller);
-            setNewRadius(seller.serviceRadiusKm || 10);
+            setNewRadius(limitRadius(seller.serviceRadiusKm || 10, maxSellerRadius));
             setIsEditModalOpen(true);
         }
     };
@@ -373,9 +375,9 @@ export default function AdminManageSellerList() {
                 setSuccessMessage('Service radius updated successfully');
                 setTimeout(() => setSuccessMessage(''), 3000);
             }
-        } catch (error) {
+        } catch (error: any) {
             console.error('Error updating radius:', error);
-            setError('Failed to update service radius');
+            setError(error.response?.data?.message || 'Failed to update service radius');
             setTimeout(() => setError(''), 3000);
         } finally {
             setIsUpdatingRadius(false);
@@ -1202,12 +1204,12 @@ export default function AdminManageSellerList() {
                                         <div className="space-y-4">
                                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
                                                 <div>
-                                                    <label className="text-xs text-neutral-500 mb-1 block">Service Radius (km)</label>
+                                                    <label className="text-xs text-neutral-500 mb-1 block">Service Radius (km){maxSellerRadius !== null && ` - maximum ${maxSellerRadius} km`}</label>
                                                     <div className="flex gap-2">
                                                         <input
                                                             type="number"
                                                             min="0.1"
-                                                            max="100"
+                                                            max={maxSellerRadius ?? 100}
                                                             step="0.1"
                                                             value={newRadius}
                                                             onChange={(e) => setNewRadius(parseFloat(e.target.value))}

@@ -60,6 +60,10 @@ export interface IAppSettings extends Document {
   riderCashLimit?: number;
   riderPoliceVerificationDays?: number;
   riderMaxConcurrentOrders?: number;
+  maxSellerRadiusKm: number;
+  riderPriorityRadiusKm: number;
+  riderMaxRadiusKm: number;
+  riderAcceptMinutes: number;
   returnPickupFee?: number;
 
   deliveryConfig?: {
@@ -299,6 +303,33 @@ const AppSettingsSchema = new Schema<IAppSettings>(
       type: Number,
       default: 1,
       min: [1, "Max concurrent orders must be at least 1"],
+    },
+    // Furthest any seller may deliver
+    maxSellerRadiusKm: {
+      type: Number,
+      default: 50,
+      min: [0.1, "Maximum seller radius must be at least 0.1 km"],
+      max: [100, "Maximum seller radius cannot exceed 100 km"],
+    },
+    // Riders within this distance of the store are offered an order first...
+    riderPriorityRadiusKm: {
+      type: Number,
+      default: 7,
+      min: [0.1, "Priority radius must be at least 0.1 km"],
+    },
+    // ...then riders up to this distance. Nobody further away is offered it
+    riderMaxRadiusKm: {
+      type: Number,
+      default: 25,
+      min: [0.1, "Maximum search radius must be at least 0.1 km"],
+      max: [100, "Maximum search radius cannot exceed 100 km"],
+    },
+    // Time riders get to accept in each search step
+    riderAcceptMinutes: {
+      type: Number,
+      default: 2,
+      min: [0.5, "Rider accept time must be at least 0.5 minutes"],
+      max: [30, "Rider accept time cannot exceed 30 minutes"],
     },
     returnPickupFee: {
       type: Number,

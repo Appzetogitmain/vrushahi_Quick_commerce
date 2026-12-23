@@ -6,6 +6,7 @@ import Order from "../../../models/Order";
 import OrderItem from "../../../models/OrderItem";
 import Seller from "../../../models/Seller";
 import Delivery from "../../../models/Delivery";
+import { getMaxSellerRadiusKm, getRiderSearchSettings, getSellerRadiusKm } from "../../../services/radiusSettingsService";
 
 /**
  * Get tracking information for an order
@@ -309,7 +310,7 @@ export const getSellerLocationsForOrder = asyncHandler(
 );
 
 /**
- * Get count of sellers whose service radius includes the delivery boy's location
+ * Get sellers within the rider search radius of the delivery boy's location
  * GET /api/v1/delivery/location/sellers-in-radius
  */
 export const getSellersInRadius = asyncHandler(
@@ -341,31 +342,17 @@ export const getSellersInRadius = asyncHandler(
       });
     }
 
-    // Use aggregation to find sellers whose radius covers the current point
-    // 1. Get all sellers with locations
-    // 2. Filter by distance <= serviceRadiusKm
-    const sellersInRange = await Seller.aggregate([
+    // Stores this rider can be offered orders from: same limit as the broadcast
+    const { maxKm } = await getRiderSearchSettings();
+    const maxSellerRadiusKm = await getMaxSellerRadiusKm();
+    const nearbySellers = await Seller.aggregate([
       {
         $geoNear: {
           near: { type: "Point", coordinates: [lng, lat] },
           distanceField: "distanceFromDeliveryBoy", // in meters
+          maxDistance: maxKm * 1000,
           spherical: true,
           key: "location",
-          // We can't filter by a field's value in $geoNear directly for maxDistance
-          // so we'll filter in the next stage
-        },
-      },
-      {
-        $addFields: {
-          // serviceRadiusKm is in kilometers, distanceFromDeliveryBoy is in meters
-          radiusInMeters: { $multiply: ["$serviceRadiusKm", 1000] },
-        },
-      },
-      {
-        $match: {
-          $expr: {
-            $lte: ["$distanceFromDeliveryBoy", "$radiusInMeters"],
-          },
         },
       },
       {
@@ -378,6 +365,10 @@ export const getSellersInRadius = asyncHandler(
         },
       },
     ]);
+    const sellersInRange = nearbySellers.map((seller) => ({
+      ...seller,
+      serviceRadiusKm: getSellerRadiusKm(seller, maxSellerRadiusKm),
+    }));
 
     return res.status(200).json({
       success: true,

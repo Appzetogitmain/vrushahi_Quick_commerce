@@ -1,3 +1,4 @@
+import { parseSellerRadius } from "../../../services/radiusSettingsService";
 import { Request, Response } from "express";
 import Seller from "../../../models/Seller";
 import AppSettings from "../../../models/AppSettings";
@@ -185,19 +186,11 @@ export const updateSeller = asyncHandler(
       updateData.serviceRadiusKm !== null &&
       updateData.serviceRadiusKm !== ""
     ) {
-      const radius =
-        typeof updateData.serviceRadiusKm === "string"
-          ? parseFloat(updateData.serviceRadiusKm)
-          : Number(updateData.serviceRadiusKm);
-
-      if (!isNaN(radius) && radius >= 0.1 && radius <= 100) {
-        updateData.serviceRadiusKm = radius; // Ensure it's saved as a number
-      } else {
-        return res.status(400).json({
-          success: false,
-          message: "Service radius must be between 0.1 and 100 kilometers",
-        });
+      const { radius, error } = await parseSellerRadius(updateData.serviceRadiusKm);
+      if (error) {
+        return res.status(400).json({ success: false, message: error });
       }
+      updateData.serviceRadiusKm = radius; // Ensure it's saved as a number
     } else if (
       updateData.serviceRadiusKm === "" ||
       updateData.serviceRadiusKm === null

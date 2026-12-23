@@ -79,6 +79,10 @@ export interface AppSettings {
   riderCashLimit?: number;
   riderPoliceVerificationDays?: number;
   riderMaxConcurrentOrders?: number;
+  maxSellerRadiusKm?: number;
+  riderPriorityRadiusKm?: number;
+  riderMaxRadiusKm?: number;
+  riderAcceptMinutes?: number;
   returnPickupFee?: number;
 
   deliveryConfig?: {

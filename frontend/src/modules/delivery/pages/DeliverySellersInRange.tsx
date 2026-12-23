@@ -156,7 +156,7 @@ export default function DeliverySellersInRange() {
               </svg>
             </div>
             <h3 className="text-lg font-bold text-neutral-900 mb-1">No Sellers Found</h3>
-            <p className="text-neutral-500 text-sm">You are not currently within any seller's service radius.</p>
+            <p className="text-neutral-500 text-sm">There are no stores near you right now.</p>
           </div>
         )}
       </div>

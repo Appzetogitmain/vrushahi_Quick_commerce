@@ -83,7 +83,8 @@ export interface IOrder extends Document {
   deliveryOtpVerified?: boolean;
   deliveryOtpSent?: boolean;
   invoiceEnabled?: boolean;
-  deliveryDistanceKm?: number;
+  deliveryDistanceKm?: number; // Store to customer
+  deliveryDistanceSource?: "road" | "straight_line";
 
   // Seller Pickups (for multi-seller orders)
   sellerPickups?: Array<{
@@ -107,6 +108,10 @@ export interface IOrder extends Document {
     latitude: number;
     longitude: number;
   }>;
+
+  // Rider search: 1 = priority radius, 2 = extended to the maximum radius
+  riderOfferWave?: 1 | 2;
+  riderOfferStartedAt?: Date; // When the current wave started
 
   // Set when admins were alerted that no rider took the order
   noRiderAlertAt?: Date;
@@ -363,6 +368,10 @@ const OrderSchema = new Schema<IOrder>(
     deliveryDistanceKm: {
       type: Number,
     },
+    deliveryDistanceSource: {
+      type: String,
+      enum: ["road", "straight_line"],
+    },
 
     // Seller Pickups (for multi-seller orders)
     sellerPickups: [
@@ -414,6 +423,10 @@ const OrderSchema = new Schema<IOrder>(
         longitude: { type: Number, required: true },
       },
     ],
+
+    // Rider search: 1 = priority radius, 2 = extended to the maximum radius
+    riderOfferWave: { type: Number, enum: [1, 2] },
+    riderOfferStartedAt: { type: Date },
 
     // Set when admins were alerted that no rider took the order
     noRiderAlertAt: { type: Date },

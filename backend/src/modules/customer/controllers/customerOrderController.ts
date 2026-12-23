@@ -14,7 +14,8 @@ import { sendOrderStatusNotification } from "../../../services/notificationServi
 import { generateDeliveryOtp } from "../../../services/deliveryOtpService";
 import { Server as SocketIOServer } from "socket.io";
 import AppSettings from "../../../models/AppSettings";
-import { getRoadDistances } from "../../../services/mapService";
+import { getRoadDistances, longestRoute, RouteDistance } from "../../../services/mapService";
+import { getMaxSellerRadiusKm, getSellerRadiusKm } from "../../../services/radiusSettingsService";
 import { checkCouponEligibility, getEligibleSubtotal, calculateCouponDiscount, claimCouponUse } from "../../../services/couponService";
 
 // Create a new order
@@ -358,8 +359,7 @@ export const createOrder = async (req: Request, res: Response) => {
         }
 
         // Validate all sellers can deliver to user's location and compute actual delivery distance
-        let maxOrderDistance = 0;
-        let sellerLocationsForDistance: { lat: number; lng: number }[] = [];
+        const sellerLocations: { sellerId: string; lat: number; lng: number }[] = [];
         const pickupLocations: any[] = [];
         if (sellerIds.size > 0) {
             const uniqueSellerIds = Array.from(sellerIds).map(id => new mongoose.Types.ObjectId(id));
@@ -370,6 +370,8 @@ export const createOrder = async (req: Request, res: Response) => {
                 status: "Approved",
                 location: { $exists: true, $ne: null },
             });
+
+            const maxSellerRadius = await getMaxSellerRadiusKm();
 
             // Check each seller can deliver to user's location
             for (const seller of sellers) {
@@ -384,7 +386,7 @@ export const createOrder = async (req: Request, res: Response) => {
                 const sellerLng = seller.location.coordinates[0];
                 const sellerLat = seller.location.coordinates[1];
                 const distance = calculateDistance(deliveryLat, deliveryLng, sellerLat, sellerLng);
-                const serviceRadius = seller.serviceRadiusKm || 10;
+                const serviceRadius = getSellerRadiusKm(seller, maxSellerRadius);
 
                 if (distance > serviceRadius) {
                     if (session) await session.abortTransaction();
@@ -394,10 +396,7 @@ export const createOrder = async (req: Request, res: Response) => {
                     });
                 }
                 
-                if (distance > maxOrderDistance) {
-                    maxOrderDistance = distance;
-                }
-                sellerLocationsForDistance.push({ lat: sellerLat, lng: sellerLng });
+                sellerLocations.push({ sellerId: String(seller._id), lat: sellerLat, lng: sellerLng });
 
                 // Remember where this order is picked up, even if the seller moves later
                 const pickup = buildPickupSnapshot(seller);
@@ -405,30 +404,14 @@ export const createOrder = async (req: Request, res: Response) => {
             }
         }
 
-        // Get road distance for exact rider payout if Google Maps is configured
+        // Road distance from each store to the customer. Rider pay always uses it;
+        // the customer's fee only does when distance-based pricing is on.
         const feeSettings: any = await AppSettings.getSettings();
-        try {
-            const settings = feeSettings;
-            if (settings?.deliveryConfig?.isDistanceBased && settings.deliveryConfig.googleMapsKey && sellerLocationsForDistance.length > 0) {
-                const distances = await getRoadDistances(
-                    sellerLocationsForDistance,
-                    { lat: deliveryLat, lng: deliveryLng },
-                    settings.deliveryConfig.googleMapsKey
-                );
-                if (distances && distances.length > 0) {
-                    const maxRoadDistance = Math.max(...distances);
-                    newOrder.deliveryDistanceKm = maxRoadDistance;
-                } else {
-                    newOrder.deliveryDistanceKm = Number(maxOrderDistance.toFixed(2));
-                }
-            } else {
-                // Fallback to haversine distance if Maps is disabled or fails
-                newOrder.deliveryDistanceKm = Number(maxOrderDistance.toFixed(2));
-            }
-        } catch (distErr) {
-            console.error("Error fetching road distances, falling back to Haversine:", distErr);
-            newOrder.deliveryDistanceKm = Number(maxOrderDistance.toFixed(2));
-        }
+        const routes = await getRoadDistances(sellerLocations, { lat: deliveryLat, lng: deliveryLng });
+        const routeBySeller = new Map<string, RouteDistance>(
+            sellerLocations.map((location, i) => [location.sellerId, routes[i]])
+        );
+        Object.assign(newOrder, longestRoute(routes));
 
         // Apply fees - always computed on the server from admin Billing settings (never trust client values)
         const platformFee = Number(feeSettings?.platformFee) || 0;
@@ -519,7 +502,8 @@ export const createOrder = async (req: Request, res: Response) => {
                     paymentMethod: newOrder.paymentMethod,
                     paymentStatus: newOrder.paymentStatus,
                     status: newOrder.status,
-                    deliveryDistanceKm: newOrder.deliveryDistanceKm,
+                    // Each store's own trip, so its rider is paid for that distance
+                    ...longestRoute([routeBySeller.get(String(sellerId))].filter((r): r is RouteDistance => !!r)),
                     subtotal: Number(childSubtotal.toFixed(2)),
                     tax: Number(childTax.toFixed(2)),
                     shipping: childShipping,

@@ -12,6 +12,7 @@ import { processCustomerWalletTransaction } from "../../../services/walletServic
 import { notifySellersOfOrderUpdate } from "../../../services/sellerNotificationService";
 import { notifyDeliveryBoysOfReturnPickup } from "../../../services/returnNotificationService";
 import { sendNotification, sendOrderStatusNotification } from "../../../services/notificationService";
+import { ensureRoadDistance } from "../../../services/mapService";
 import { withdrawRiderOffer } from "../../../services/orderNotificationService";
 import AppSettings from "../../../models/AppSettings";
 import { Server as SocketIOServer } from "socket.io";
@@ -324,6 +325,7 @@ export const assignDeliveryBoy = asyncHandler(
     // Same as when a rider accepts: the rider app only lists "Processed" onwards
     if (order.status === "Accepted") order.status = "Processed";
     await order.save();
+    await ensureRoadDistance(order);
 
     // Create or update delivery assignment
     await DeliveryAssignment.findOneAndUpdate(

@@ -1,3 +1,4 @@
+import { getMaxSellerRadiusKm, getSellerRadiusKm } from "../../../services/radiusSettingsService";
 import { Request, Response } from "express";
 import Product from "../../../models/Product";
 import Seller from "../../../models/Seller";
@@ -509,6 +510,7 @@ export const getHomeContent = async (req: Request, res: Response) => {
         status: "Approved",
       }).select("storeName logo storeBanner address location serviceRadiusKm isShopOpen rating reviewsCount latitude longitude city categories workingHours").lean();
 
+      const maxRadiusKm = await getMaxSellerRadiusKm();
       nearbyStores = allApprovedSellers.map((seller: any) => {
         let sellerLat: number | null = null;
         let sellerLng: number | null = null;
@@ -534,7 +536,7 @@ export const getHomeContent = async (req: Request, res: Response) => {
           distance = parseFloat((R * c).toFixed(1));
         }
 
-        const isNearby = distance !== null && distance <= (seller.serviceRadiusKm || 10);
+        const isNearby = distance !== null && distance <= getSellerRadiusKm(seller, maxRadiusKm);
         
         // Category filtering logic
         let matchesCategory = true;
@@ -941,6 +943,7 @@ export const getGlobalSearch = async (req: Request, res: Response) => {
       .limit(10)
       .lean();
 
+    const maxRadiusKm = await getMaxSellerRadiusKm();
     const formattedStores = stores.map((seller: any) => {
       let sellerLat: number | null = null;
       let sellerLng: number | null = null;
@@ -965,7 +968,7 @@ export const getGlobalSearch = async (req: Request, res: Response) => {
         distance = parseFloat((R * c).toFixed(1));
       }
 
-      const isNearby = distance !== null && distance <= (seller.serviceRadiusKm || 10);
+      const isNearby = distance !== null && distance <= getSellerRadiusKm(seller, maxRadiusKm);
 
       return {
         id: seller._id.toString(),

@@ -1,3 +1,4 @@
+import { limitRadius, useMaxSellerRadius } from '../../../hooks/useMaxSellerRadius';
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Info } from 'lucide-react';
@@ -50,6 +51,7 @@ const SellerAccountSettings = () => {
   const navigate = useNavigate();
   const { user, updateUser, logout } = useAuth();
   const { showToast } = useToast();
+  const maxSellerRadius = useMaxSellerRadius();
   const [activeTab, setActiveTab] = useState('profile');
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -501,9 +503,9 @@ const SellerAccountSettings = () => {
       }
 
       // Validate service radius
-      const radius = parseFloat(sellerData.serviceRadiusKm);
-      if (isNaN(radius) || radius < 0.1 || radius > 100) {
-        showToast('Service radius must be between 0.1 and 100 kilometers', 'error');
+      const radius = limitRadius(parseFloat(sellerData.serviceRadiusKm), maxSellerRadius);
+      if (isNaN(radius) || radius < 0.1) {
+        showToast('Please select a service radius', 'error');
         setSaveLoading(false);
         return;
       }
@@ -624,6 +626,12 @@ const SellerAccountSettings = () => {
       )
     },
   ];
+
+  // The admin's maximum applies even if the seller picked more earlier
+  const currentRadius = limitRadius(parseFloat(sellerData.serviceRadiusKm) || 10, maxSellerRadius);
+  const radiusOptions = [...new Set([1, 2, 5, 10, 20, 50, currentRadius, maxSellerRadius ?? currentRadius])]
+    .filter(km => limitRadius(km, maxSellerRadius) === km)
+    .sort((a, b) => a - b);
 
   const { percentage } = calculateProfileCompletion(sellerData);
 
@@ -932,18 +940,20 @@ const SellerAccountSettings = () => {
                             </label>
                             <select
                               name="serviceRadiusKm"
-                              value={sellerData.serviceRadiusKm}
+                              value={currentRadius}
                               onChange={handleInputChange}
                               disabled={!isEditing}
                               className="w-full px-4 py-2.5 rounded-lg border border-gray-300 focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 outline-none disabled:bg-gray-50/50 disabled:text-gray-500 transition-all appearance-none bg-white"
                             >
-                              <option value="1">1 km</option>
-                              <option value="2">2 km</option>
-                              <option value="5">5 km</option>
-                              <option value="10">10 km</option>
-                              <option value="20">20 km</option>
-                              <option value="50">50 km</option>
+                              {radiusOptions.map(km => (
+                                <option key={km} value={km}>{km} km</option>
+                              ))}
                             </select>
+                            {maxSellerRadius !== null && (
+                              <p className="mt-1 text-xs font-medium text-teal-700">
+                                Maximum radius set by admin for all sellers: {maxSellerRadius} km
+                              </p>
+                            )}
                             {isEditing && (
                               <p className="mt-1 text-xs text-gray-500">
                                 Products will be shown to users within this radius from your store location
