@@ -195,15 +195,31 @@ export const getPayoutSettings = async (req: Request, res: Response) => {
 const RAZORPAY_QR_LIFETIME_MS = 2 * 60 * 60 * 1000; // single-use QR codes, when Razorpay doesn't say
 
 /**
+ * For checking real payments cheaply: the rider whose mobile is in
+ * PAYOUT_QR_TEST_MOBILE gets a ₹2 QR. Only the ₹2 paid is settled.
+ */
+const TEST_QR_AMOUNT = 2;
+const isTestRider = async (deliveryBoyId: string) => {
+    const testMobile = process.env.PAYOUT_QR_TEST_MOBILE?.replace(/\D/g, '').slice(-10);
+    if (testMobile?.length !== 10) return false;
+    const rider = await Delivery.findById(deliveryBoyId).select('mobile');
+    return String(rider?.mobile || '').replace(/\D/g, '').slice(-10) === testMobile;
+};
+
+/**
  * Generate Razorpay QR Code for Payout
  */
 export const generatePayoutQR = async (req: Request, res: Response) => {
     try {
         const deliveryBoyId = req.user!.userId;
-        const amount = Number(req.body.amount);
+        let amount = Number(req.body.amount);
 
         if (!(amount > 0)) {
             return res.status(400).json({ success: false, message: "Invalid amount" });
+        }
+
+        if (await isTestRider(deliveryBoyId)) {
+            amount = Math.min(amount, TEST_QR_AMOUNT);
         }
 
         // An earlier QR may already be paid; never ask the rider to pay again

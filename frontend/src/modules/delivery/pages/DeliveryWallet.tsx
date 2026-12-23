@@ -826,6 +826,7 @@ export default function DeliveryWallet() {
                                         } else if (res.success) {
                                             setRazorpayQR(res.data);
                                             setWatchedQrId(res.data.id);
+                                            if (res.data.payment_amount) setPayoutAmount(String(res.data.payment_amount / 100));
                                         } else {
                                             showToast(res.message || "Failed to generate QR", "error");
                                         }
