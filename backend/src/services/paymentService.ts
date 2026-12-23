@@ -364,6 +364,34 @@ export const createRazorpayQRCode = async (
 };
 
 /**
+ * Close a QR code so it can no longer be paid. Never throws.
+ */
+export const closeRazorpayQRCode = async (qrCodeId: string) => {
+    try {
+        await getRazorpayInstance().qrCode.close(qrCodeId);
+    } catch (error: any) {
+        // Already paid/expired QR codes can't be closed - that's fine
+        console.warn(`[PayoutQR] Could not close ${qrCodeId}:`, error?.error?.description || error?.message);
+    }
+};
+
+/**
+ * Successful, not refunded payments received on a rider's settlement QR or payment link
+ */
+export const fetchPayoutPayments = async (razorpayId: string, kind: 'qr_code' | 'payment_link'): Promise<any[]> => {
+    const razorpay = getRazorpayInstance();
+    let payments: any[];
+    if (kind === 'qr_code') {
+        payments = ((await razorpay.qrCode.fetchAllPayments(razorpayId)) as any)?.items || [];
+    } else {
+        const link: any = await razorpay.paymentLink.fetch(razorpayId);
+        const ids = (link?.payments || []).map((p: any) => p.payment_id).filter(Boolean);
+        payments = await Promise.all(ids.map((id: string) => razorpay.payments.fetch(id)));
+    }
+    return payments.filter((p: any) => p.status === 'captured' && !(p.amount_refunded > 0));
+};
+
+/**
  * Verify Razorpay payment signature
  */
 export const verifyPaymentSignature = (

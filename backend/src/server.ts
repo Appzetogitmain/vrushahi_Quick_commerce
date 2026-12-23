@@ -22,6 +22,7 @@ import cron from "node-cron";
 import { processExpiredRiderOffers } from "./services/orderNotificationService";
 import { checkAndExpireSubscriptions } from "./services/subscriptionService";
 import { cancelUnpaidOnlineOrders } from "./services/unpaidOrderCleanupService";
+import { checkOpenPayoutQrs } from "./services/riderPayoutQrService";
 
 const app: Application = express();
 const httpServer = createServer(app);
@@ -177,6 +178,11 @@ async function startServer() {
   // Every 15 seconds: extend the rider search, or alert admins, for orders no rider took in time
   cron.schedule("*/15 * * * * *", () => {
     processExpiredRiderOffers(io).catch((err) => console.error("[RiderOffers] Job error:", err));
+  });
+
+  // Every 30 seconds: settle rider payout QRs that were paid, even if no webhook arrived
+  cron.schedule("*/30 * * * * *", () => {
+    checkOpenPayoutQrs(io).catch((err) => console.error("[PayoutQR] Job error:", err));
   });
 
   httpServer.listen(PORT, () => {

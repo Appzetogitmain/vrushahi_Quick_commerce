@@ -13,6 +13,7 @@ import {
     verifyAdminPayout,
     submitOfflinePayout,
     generatePayoutQR,
+    getPayoutQRStatus,
     getAdminPayoutSettings,
 } from "../../../services/api/deliveryWalletService";
 import { uploadFile } from "../../../services/api/uploadService";
@@ -56,6 +57,8 @@ export default function DeliveryWallet() {
     const [payoutSettings, setPayoutSettings] = useState<any>(null);
     const [paymentStatus, setPaymentStatus] = useState<'Clear' | 'Blocked'>('Clear');
     const [razorpayQR, setRazorpayQR] = useState<any>(null);
+    // QR being watched for payment; kept after the modal closes, as the rider may pay in another app
+    const [watchedQrId, setWatchedQrId] = useState<string | null>(null);
     const [isGeneratingQR, setIsGeneratingQR] = useState(false);
 
     // Prevent body/main scroll when modals are open
@@ -87,25 +90,50 @@ export default function DeliveryWallet() {
         fetchWalletData();
     }, []);
 
-    // While a settlement QR is on screen, watch for the payment so the rider doesn't pay twice
+    const closePayoutModal = () => {
+        setShowPayoutModal(false);
+        setPaymentOption("Online");
+        setRazorpayQR(null);
+    };
+
+    // Ask the server whether the QR was paid, also right after the rider returns from a UPI app
     useEffect(() => {
-        if (!showPayoutModal || paymentOption !== "Offline" || !razorpayQR) return;
-        const timer = setInterval(async () => {
+        if (!watchedQrId) return;
+        let checking = false;
+        let stopped = false;
+        const check = async () => {
+            if (checking || document.hidden) return;
+            checking = true;
             try {
-                const res = await getDeliveryWalletBalance();
-                if (res.success && (res.data.pendingAdminPayout || 0) < pendingAdminPayout) {
-                    clearInterval(timer);
-                    setShowPayoutModal(false);
-                    setRazorpayQR(null);
+                const res = await getPayoutQRStatus(watchedQrId);
+                if (stopped || !res.success) return;
+                if (res.data.status === "Paid") {
+                    setWatchedQrId(null);
+                    closePayoutModal();
                     showToast("Payment received. Your balance is updated.", "success");
                     fetchWalletData();
+                } else if (res.data.expired) {
+                    // The server keeps looking for a late payment
+                    setWatchedQrId(null);
+                    if (razorpayQR) {
+                        closePayoutModal();
+                        showToast("This QR has expired. Please generate a new one.", "error");
+                    }
                 }
             } catch {
                 /* try again on the next tick */
+            } finally {
+                checking = false;
             }
-        }, 5000);
-        return () => clearInterval(timer);
-    }, [showPayoutModal, paymentOption, razorpayQR, pendingAdminPayout]);
+        };
+        const timer = setInterval(check, 5000);
+        document.addEventListener("visibilitychange", check);
+        return () => {
+            stopped = true;
+            clearInterval(timer);
+            document.removeEventListener("visibilitychange", check);
+        };
+    }, [watchedQrId, razorpayQR]);
 
     const fetchWalletData = async () => {
         try {
@@ -757,7 +785,7 @@ export default function DeliveryWallet() {
                         className="bg-white rounded-t-[32px] sm:rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl max-h-[95vh] overflow-y-auto">
                         <div className="flex justify-between items-center mb-6">
                             <h2 className="text-2xl font-black text-neutral-900">Vrushahi Payout</h2>
-                            <button onClick={() => setShowPayoutModal(false)} className="text-neutral-400 hover:text-neutral-900">
+                            <button onClick={closePayoutModal} className="text-neutral-400 hover:text-neutral-900">
                                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                                     <path d="M18 6L6 18M6 6l12 12" />
                                 </svg>
@@ -791,8 +819,13 @@ export default function DeliveryWallet() {
                                     try {
                                         setIsGeneratingQR(true);
                                         const res = await generatePayoutQR(pendingAdminPayout);
-                                        if (res.success) {
+                                        if (res.success && res.data.alreadyPaid) {
+                                            closePayoutModal();
+                                            showToast("Your earlier payment was received. Your balance is updated.", "success");
+                                            fetchWalletData();
+                                        } else if (res.success) {
                                             setRazorpayQR(res.data);
+                                            setWatchedQrId(res.data.id);
                                         } else {
                                             showToast(res.message || "Failed to generate QR", "error");
                                         }
@@ -879,10 +912,7 @@ export default function DeliveryWallet() {
 
                         <div className="flex gap-3">
                             <button
-                                onClick={() => {
-                                    setShowPayoutModal(false);
-                                    setRazorpayQR(null);
-                                }}
+                                onClick={closePayoutModal}
                                 className="flex-1 py-4 rounded-2xl font-bold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 transition-all"
                                 disabled={isSubmitting}>
                                 Cancel
