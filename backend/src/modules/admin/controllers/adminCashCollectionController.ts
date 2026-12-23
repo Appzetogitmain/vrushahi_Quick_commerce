@@ -4,8 +4,6 @@ import { asyncHandler } from "../../../utils/asyncHandler";
 import CashCollection from "../../../models/CashCollection";
 import Delivery from "../../../models/Delivery";
 import Order from "../../../models/Order";
-import PlatformWallet from "../../../models/PlatformWallet";
-import { processPendingCODPayouts } from "../../../services/commissionService";
 import { settleRiderPayout } from "../../../services/riderPayoutService";
 import { fetchRazorpayPayment, findPayoutRiderId } from "../../../services/paymentService";
 import mongoose from "mongoose";
@@ -349,82 +347,57 @@ export const getAgentsCashSummary = asyncHandler(async (req: Request, res: Respo
  * Process Agent-level Cash Collection (Reconcile)
  */
 export const processAgentCollection = asyncHandler(async (req: Request, res: Response) => {
-  const { deliveryBoyId, amount, paymentMode, referenceId, remark } = req.body;
+  const { deliveryBoyId, paymentMode, remark } = req.body;
+  const amount = Number(req.body.amount);
+  const referenceId = String(req.body.referenceId || "").trim();
 
-  if (!deliveryBoyId || !amount || amount < 1) {
+  if (!deliveryBoyId || !(amount >= 1)) {
     return res.status(400).json({
       success: false,
       message: "Delivery boy ID and amount (min ₹1) are required"
     });
   }
 
-  const agent = await Delivery.findById(deliveryBoyId);
-  if (!agent) {
+  if (!(await Delivery.exists({ _id: deliveryBoyId }))) {
     return res.status(404).json({
       success: false,
       message: "Delivery agent not found"
     });
   }
 
-  if (amount > agent.cashCollected) {
-    return res.status(400).json({
-      success: false,
-      message: `Amount exceeds agent's pending cash (₹${agent.cashCollected})`
-    });
-  }
-
-  const session = await mongoose.startSession();
-  session.startTransaction();
-
   try {
-    // Create general cash collection record
-    const collection = await CashCollection.create([{
-      deliveryBoy: deliveryBoyId,
+    // The amount pays what the rider owes ("Pending"), rupee for rupee, like QR and online payouts
+    const result = await settleRiderPayout({
+      deliveryBoyId: String(deliveryBoyId),
       amount,
-      paymentMode,
-      referenceId,
+      // A Razorpay payment entered by hand must not be counted again by the webhook
+      paymentId: /^pay_\w+$/.test(referenceId) ? referenceId : `COLLECT-${new mongoose.Types.ObjectId()}`,
       remark,
+      rejectOverpayment: true,
       collectedBy: req.user?.userId,
-      collectedAt: new Date(),
-    }], { session });
-
-    // Calculate the 'Owed' portion (Net) to update Platform Wallet
-    const ratio = agent.pendingAdminPayout / (agent.cashCollected || 1);
-    const netAmount = Math.round(amount * ratio * 100) / 100;
-
-    // Decrease rider's balances
-    agent.cashCollected = Math.max(0, agent.cashCollected - amount);
-    agent.pendingAdminPayout = Math.max(0, agent.pendingAdminPayout - netAmount);
-    await agent.save({ session });
-
-    // Update Platform Wallet Stats (Live Sync)
-    const wallet = await PlatformWallet.getWallet();
-    wallet.pendingFromDeliveryBoy = Math.max(0, wallet.pendingFromDeliveryBoy - netAmount);
-    wallet.currentPlatformBalance += amount; // Admin now has this cash available
-    await wallet.save({ session });
-
-    // CRITICAL: Trigger commission distribution to Sellers and recognization of Admin Earning
-    // This credits the sellers' wallets for the portion of this cash that belongs to them.
-    await processPendingCODPayouts(deliveryBoyId, amount, session);
-
-    await session.commitTransaction();
+      record: { type: "Direct", paymentMode, referenceId },
+    });
+    if (result.alreadySettled) {
+      return res.status(400).json({
+        success: false,
+        message: "This payment was already counted. Nothing was changed."
+      });
+    }
 
     return res.status(201).json({
       success: true,
-      message: "Cash collected successfully and balances reconciled",
-      data: collection[0]
+      message: `Cash collected successfully. Pending now: ₹${result.pendingAdminPayout}`,
+      data: result
     });
   } catch (error: any) {
-    await session.abortTransaction();
     console.error("Error in processAgentCollection:", error);
-    return res.status(500).json({
+    return res.status(400).json({
       success: false,
-      message: error.message || "Internal server error during reconciliation"
+      message: error.message || "Could not record this collection"
     });
-  } finally {
-    session.endSession();
   }
 });
+
 /**
  * Get Pending Offline Payouts
  */

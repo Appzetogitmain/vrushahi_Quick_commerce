@@ -20,6 +20,8 @@ interface RiderPayout {
   /** Offline payout being approved; without it a new collection record is created */
   collection?: any;
   collectedBy?: string;
+  /** How the new collection record is saved, when it isn't a Razorpay payment */
+  record?: { type: string; paymentMode?: string; referenceId?: string };
 }
 
 /**
@@ -119,6 +121,7 @@ export async function settleRiderPayout(payout: RiderPayout) {
               remark: excess > 0 ? `${payout.remark} (₹${excess} more than was owed)` : payout.remark,
               collectedBy: payout.collectedBy,
               collectedAt: new Date(),
+              ...payout.record,
             },
           ],
           { session },
