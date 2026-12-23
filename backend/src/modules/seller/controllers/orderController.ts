@@ -233,7 +233,8 @@ export const getOrderById = asyncHandler(
         image,
         soldBy: (item.seller as any)?.storeName || 'N/A',
         unit: unit,
-        price: item.basePrice ? item.basePrice : (item.unitPrice || 0),
+        // One unit without tax; total and taxAmount cover the whole quantity
+        price: ((item.total || 0) - (item.taxAmount || 0)) / (item.quantity || 1),
         tax: item.taxAmount || 0,
         taxPercent: item.taxPercentage || 0,
         taxName: item.taxName,

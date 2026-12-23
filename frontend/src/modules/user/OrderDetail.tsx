@@ -417,7 +417,7 @@ const OrderSummaryCard = ({
             <div className="flex justify-between text-sm">
               <span className="text-gray-500">Total Base Price</span>
               <span className="font-medium text-gray-900">
-                ₹{order.items.reduce((sum: number, item: any) => sum + ((item.basePrice || 0) * (item.quantity || 1)), 0).toFixed(2)}
+                ₹{order.items.reduce((sum: number, item: any) => sum + (item.total || 0) - (item.taxAmount || 0), 0).toFixed(2)}
               </span>
             </div>
           ) : (

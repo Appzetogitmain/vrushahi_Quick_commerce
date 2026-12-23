@@ -327,7 +327,7 @@ export default function SellerOrderDetail() {
 
     // Calculate totals
     const totalSubtotal = orderDetail.items.reduce(
-      (sum, item) => sum + item.subtotal,
+      (sum, item) => sum + item.subtotal - item.tax, // item subtotals include tax
       0
     );
     const totalTax = orderDetail.items.reduce((sum, item) => sum + item.tax, 0);
@@ -731,7 +731,7 @@ export default function SellerOrderDetail() {
               <div className="flex justify-between text-sm text-neutral-600">
                 <span>Subtotal:</span>
                 <span className="font-medium text-neutral-900">
-                  ₹{orderDetail.items.reduce((sum, item) => sum + item.subtotal, 0).toFixed(2)}
+                  ₹{orderDetail.items.reduce((sum, item) => sum + item.subtotal - item.tax, 0).toFixed(2)}
                 </span>
               </div>
               <div className="flex justify-between text-sm text-neutral-600">
@@ -743,7 +743,7 @@ export default function SellerOrderDetail() {
               <div className="flex justify-between text-base font-bold text-neutral-900 pt-3 border-t border-neutral-200">
                 <span>Grand Total:</span>
                 <span>
-                  ₹{(orderDetail.items.reduce((sum, item) => sum + item.subtotal + item.tax, 0)).toFixed(2)}
+                  ₹{(orderDetail.items.reduce((sum, item) => sum + item.subtotal, 0)).toFixed(2)}
                 </span>
               </div>
             </div>
