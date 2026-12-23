@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import Payment from '../models/Payment';
 import Order from '../models/Order';
 import mongoose from 'mongoose';
+import { settleRiderPayout } from './riderPayoutService';
 
 // Initialize Razorpay instance
 const getRazorpayInstance = () => {
@@ -32,6 +33,22 @@ const getRazorpayInstance = () => {
 export const fetchRazorpayPayment = async (razorpayPaymentId: string) => {
     const razorpay = getRazorpayInstance();
     return (await razorpay.payments.fetch(razorpayPaymentId)) as any;
+};
+
+/**
+ * The rider a settlement payment was made for, or null when Razorpay doesn't say.
+ * For QR codes the rider is noted on the QR, not always on the payment.
+ */
+export const findPayoutRiderId = async (payment: any): Promise<string | null> => {
+    if (payment.notes?.deliveryBoyId) return String(payment.notes.deliveryBoyId);
+    try {
+        const codes: any = await getRazorpayInstance().qrCode.all({ payment_id: payment.id } as any);
+        const code = codes?.items?.find((c: any) => c.notes?.type === 'RIDER_PAYOUT');
+        return code ? String(code.notes.deliveryBoyId) : null;
+    } catch (error: any) {
+        console.warn('Could not look up the QR code of payment', payment.id, error?.error?.description || error?.message);
+        return null;
+    }
 };
 
 const safeEqual = (a: string, b: string) => {
@@ -722,6 +739,13 @@ export const handleWebhook = async (
         const event = body.event;
         console.log('Razorpay Webhook Event:', event);
 
+        // A failure here is reported to Razorpay, so that it sends the event again
+        const riderPayout = getRiderPayout(body);
+        if (riderPayout) {
+            await handleRiderPayout(riderPayout, io);
+            return { success: true, message: 'Webhook processed successfully' };
+        }
+
         // Handle different events
         switch (event) {
             case 'payment.captured':
@@ -731,16 +755,6 @@ export const handleWebhook = async (
             case 'payment_link.paid':
                 await handlePaymentLinkPaid(body, io);
                 break;
-
-            case 'qr_code.credited': {
-                // Rider settlement QR (Razorpay QR Codes API)
-                const qr = body.payload?.qr_code?.entity;
-                const pay = body.payload?.payment?.entity;
-                if (pay && qr?.notes?.type === 'RIDER_PAYOUT') {
-                    await handleRiderPayout({ ...pay, notes: { ...qr.notes, ...pay.notes } }, io);
-                }
-                break;
-            }
 
             case 'payment.failed':
                 await handlePaymentFailed(body.payload.payment.entity);
@@ -773,13 +787,6 @@ const handlePaymentCaptured = async (payload: any, io?: any) => {
         const razorpayPaymentId = payload.id;
         const razorpayOrderId = payload.order_id;
         const orderIdFromNotes = payload.notes?.orderId;
-        const payoutType = payload.notes?.type;
-
-        // Handle Rider Payout (Dynamic QR)
-        if (payoutType === "RIDER_PAYOUT") {
-            await handleRiderPayout(payload, io);
-            return;
-        }
 
         // Find order either by Order ID in notes (for QR) or Razorpay Order ID
         let order;
@@ -849,23 +856,7 @@ const handlePaymentCaptured = async (payload: any, io?: any) => {
                 }
             }
 
-            // Auto-mark as Delivered for COD QR payment during delivery
-            if (order.status === 'Picked up' || order.status === 'Out for Delivery') {
-                order.status = 'Delivered';
-                order.deliveryBoyStatus = 'Delivered';
-                order.deliveredAt = new Date();
-
-                // CRITICAL: Re-save for status update before transition
-                await order.save();
-
-                // Financial transition logic
-                try {
-                    const { processOrderStatusTransition } = await import('./orderService');
-                    await processOrderStatusTransition(order._id.toString(), 'Delivered', previousStatus);
-                } catch (transitionError) {
-                    console.error('Error processing auto-delivery transition in handlePaymentCaptured:', transitionError);
-                }
-            }
+            // A rider still completes the delivery with the customer's OTP
 
             // Emit socket if available
             if (io && order.deliveryBoy) {
@@ -881,92 +872,42 @@ const handlePaymentCaptured = async (payload: any, io?: any) => {
 };
 
 /**
- * Handle automated Rider Payout from dynamic QR Code
+ * The payment of a rider settling cash with the admin, if this event is one.
+ * The same payment can arrive as payment.captured and as qr_code.credited or
+ * payment_link.paid; settleRiderPayout counts it once.
  */
-const riderPayoutsInFlight = new Set<string>();
+const getRiderPayout = (body: any) => {
+    if (!['payment.captured', 'payment_link.paid', 'qr_code.credited'].includes(body.event)) return null;
+    const payment = body.payload?.payment?.entity;
+    if (!payment?.id) return null;
+    const notes = {
+        ...body.payload.qr_code?.entity?.notes,
+        ...body.payload.payment_link?.entity?.notes,
+        ...payment.notes,
+    };
+    return notes.type === 'RIDER_PAYOUT' ? { ...payment, notes } : null;
+};
 
-const handleRiderPayout = async (payload: any, io?: any) => {
-    const razorpayPaymentId = payload.id;
-    // Same payment can arrive via payment.captured + qr_code.credited/payment_link.paid + retries
-    if (!razorpayPaymentId || riderPayoutsInFlight.has(razorpayPaymentId)) return;
-    riderPayoutsInFlight.add(razorpayPaymentId);
-
-    const CashCollection = (await import('../models/CashCollection')).default;
-    if (await CashCollection.exists({ referenceId: razorpayPaymentId })) {
-        riderPayoutsInFlight.delete(razorpayPaymentId);
+const handleRiderPayout = async (payment: any, io?: any) => {
+    const deliveryBoyId = payment.notes.deliveryBoyId;
+    const Delivery = (await import('../models/Delivery')).default;
+    if (!mongoose.isValidObjectId(deliveryBoyId) || !(await Delivery.exists({ _id: deliveryBoyId }))) {
+        // Sending the event again can't fix this
+        console.error(`[Payout] Payment ${payment.id} names an unknown rider: ${deliveryBoyId}`);
         return;
     }
 
-    const session = await mongoose.startSession();
-    session.startTransaction();
-    try {
-        const deliveryBoyId = payload.notes?.deliveryBoyId;
-        const amount = payload.amount / 100;
-
-        if (!deliveryBoyId) throw new Error("DeliveryBoy ID missing in notes");
-
-        // Dynamic imports to avoid circular dependencies
-        const Delivery = (await import('../models/Delivery')).default;
-        const PlatformWallet = (await import('../models/PlatformWallet')).default;
-        const AppSettings = (await import('../models/AppSettings')).default;
-        const { processPendingCODPayouts } = await import('./commissionService');
-
-        const agent = await Delivery.findById(deliveryBoyId).session(session);
-        if (!agent) throw new Error("Delivery agent not found");
-
-        // Update balances
-        const ratio = (agent.pendingAdminPayout || 0) / (agent.cashCollected || 1);
-        const netAmount = Math.round(amount * ratio * 100) / 100;
-
-        agent.cashCollected = Math.max(0, (agent.cashCollected || 0) - amount);
-        agent.pendingAdminPayout = Math.max(0, (agent.pendingAdminPayout || 0) - netAmount);
-
-        // Check for unblocking
-        const settings = await AppSettings.getSettings();
-        const limit = agent.cashLimit || settings.riderCashLimit || 500;
-
-        if (agent.pendingAdminPayout < limit && agent.paymentStatus === 'Blocked') {
-            agent.paymentStatus = 'Clear';
-        }
-
-        await agent.save({ session });
-
-        // Update Platform Wallet
-        const wallet = await PlatformWallet.getWallet();
-        wallet.pendingFromDeliveryBoy = Math.max(0, (wallet.pendingFromDeliveryBoy || 0) - netAmount);
-        wallet.currentPlatformBalance += amount;
-        await wallet.save({ session });
-
-        // Create a completed cash collection record
-        await CashCollection.create([{
-            deliveryBoy: deliveryBoyId,
-            amount,
-            paymentMode: "Razorpay_QR",
-            type: "Online",
-            status: "Completed",
-            referenceId: razorpayPaymentId,
-            remark: "Automated Razorpay QR Payout",
-            collectedAt: new Date()
-        }], { session });
-
-        // Process pending commissions
-        await processPendingCODPayouts(agent._id.toString(), amount, session);
-
-        await session.commitTransaction();
-
-        // Socket notification
-        if (io && deliveryBoyId) {
-            io.to(`delivery-${deliveryBoyId}`).emit('payout-success', {
-                amount,
-                message: 'Payout settled successfully via QR'
-            });
-        }
-    } catch (error) {
-        await session.abortTransaction();
-        console.error('Error in handleRiderPayout:', error);
-    } finally {
-        session.endSession();
-        riderPayoutsInFlight.delete(razorpayPaymentId);
+    const result = await settleRiderPayout({
+        deliveryBoyId: String(deliveryBoyId),
+        amount: payment.amount / 100,
+        paymentId: payment.id,
+        remark: 'Razorpay QR payout',
+    });
+    if (io && !result.alreadySettled) {
+        io.to(`delivery-${deliveryBoyId}`).emit('payout-success', {
+            amount: result.amount,
+            message: 'Payout settled successfully via QR'
+        });
     }
 };
 
@@ -975,13 +916,6 @@ const handlePaymentLinkPaid = async (body: any, io?: any) => {
         const payload = body.payload;
         const paymentLink = payload.payment_link.entity;
         const razorpayPaymentId = payload.payment.entity.id;
-        
-        // Exact mapping as requested: payload?.payload?.payment_link?.entity?.notes?.orderId
-        // Rider settlement via payment link (fallback when QR Codes API is unavailable)
-        if (paymentLink.notes?.type === 'RIDER_PAYOUT') {
-            await handleRiderPayout({ ...payload.payment.entity, notes: { ...paymentLink.notes, ...payload.payment.entity.notes } }, io);
-            return;
-        }
 
         const orderId = paymentLink.notes?.orderId;
         if (!orderId) return;

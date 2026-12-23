@@ -1,10 +1,8 @@
 import { Request, Response } from 'express';
-import { getCommissionSummary, processPendingCODPayouts } from '../../../services/commissionService';
+import { getCommissionSummary } from '../../../services/commissionService';
 import Delivery from '../../../models/Delivery';
 import { createRazorpayOrder, verifyPaymentSignature, createRazorpayQRCode, createRazorpayPaymentLink, fetchRazorpayPayment } from '../../../services/paymentService';
-import WalletTransaction from '../../../models/WalletTransaction';
-import PlatformWallet from '../../../models/PlatformWallet';
-import mongoose from 'mongoose';
+import { settleRiderPayout } from '../../../services/riderPayoutService';
 import CashCollection from '../../../models/CashCollection';
 import AppSettings from '../../../models/AppSettings';
 import {
@@ -290,9 +288,6 @@ export const createAdminPayoutOrder = async (req: Request, res: Response) => {
  * Verify Admin Payout (Razorpay)
  */
 export const verifyAdminPayout = async (req: Request, res: Response) => {
-    const session = await mongoose.startSession();
-    session.startTransaction();
-
     try {
         const deliveryBoyId = req.user!.userId;
         const {
@@ -312,97 +307,23 @@ export const verifyAdminPayout = async (req: Request, res: Response) => {
         if (rzpPayment.order_id !== razorpayOrderId || !['captured', 'authorized'].includes(rzpPayment.status)) {
             throw new Error("Payment not successful");
         }
-        const amount = rzpPayment.amount / 100;
-
-        // Prevent replaying the same payment
-        const alreadyUsed = await WalletTransaction.exists({ reference: `PAYOUT-${razorpayPaymentId}` });
-        if (alreadyUsed) {
+        const result = await settleRiderPayout({
+            deliveryBoyId,
+            amount: rzpPayment.amount / 100,
+            paymentId: razorpayPaymentId,
+            remark: "Razorpay Online Payout",
+        });
+        if (result.alreadySettled) {
             throw new Error("This payment has already been processed");
         }
-
-        // 2. Update delivery boy pendingAdminPayout
-        const deliveryBoy = await Delivery.findById(deliveryBoyId).session(session);
-        if (!deliveryBoy) {
-            throw new Error("Delivery boy not found");
-        }
-
-        // Round pending payout for comparison
-        const currentPending = Math.round((deliveryBoy.pendingAdminPayout || 0) * 100) / 100;
-
-        // Validate amount doesn't significantly exceed pending
-        if (amount > currentPending + 0.01) {
-            throw new Error(`Payment amount (₹${amount}) exceeds pending admin payout (₹${currentPending})`);
-        }
-
-        // Record transaction first
-        const reference = `PAYOUT-${razorpayPaymentId}`;
-        const transaction = new WalletTransaction({
-            userId: deliveryBoyId,
-            userType: "DELIVERY_BOY",
-            amount: amount,
-            type: "Settlement",
-            description: "Payout to Admin (COD Settlement)",
-            status: "Completed",
-            reference,
-        });
-        await transaction.save({ session });
-
-        // Update Platform Wallet
-        const platformWallet = await PlatformWallet.findOne().session(session);
-        if (platformWallet) {
-            platformWallet.totalPlatformEarning += amount;
-            platformWallet.currentPlatformBalance += amount;
-            platformWallet.pendingFromDeliveryBoy = Math.max(0, platformWallet.pendingFromDeliveryBoy - amount);
-            await platformWallet.save({ session });
-        }
-
-        // 3. Distribute funds to sellers (process pending COD payouts)
-        await processPendingCODPayouts(deliveryBoyId, amount, session);
-
-        // Calculate proportional reduction for cashCollected
-        const currentCashCollected = deliveryBoy.cashCollected || 0;
-        const ratio = currentPending > 0 ? currentCashCollected / currentPending : 1;
-        const cashEquivalent = Math.round(amount * ratio * 100) / 100;
-
-        // Update delivery boy pending amount and cash collected
-        deliveryBoy.pendingAdminPayout = Math.max(0, currentPending - amount);
-        deliveryBoy.cashCollected = Math.max(0, currentCashCollected - cashEquivalent);
-        
-        // 4. Check for unblocking
-        const settings = await AppSettings.getSettings();
-        const limit = deliveryBoy.cashLimit || settings.riderCashLimit || 500;
-        
-        if (deliveryBoy.pendingAdminPayout < limit && deliveryBoy.paymentStatus === 'Blocked') {
-            deliveryBoy.paymentStatus = 'Clear';
-            console.log(`[Payout] 🔓 Rider ${deliveryBoyId} UNBLOCKED. Balance (₹${deliveryBoy.pendingAdminPayout}) < Limit (₹${limit})`);
-        }
-        
-        await deliveryBoy.save({ session });
-
-        // 5. Create CashCollection record for history
-        await CashCollection.create([{
-            deliveryBoy: deliveryBoyId,
-            amount: amount,
-            paymentMode: "UPI", // Razorpay usually ends up as UPI/Bank
-            type: "Online",
-            status: "Completed",
-            referenceId: razorpayPaymentId,
-            remark: "Razorpay Online Payout",
-            collectedAt: new Date(),
-        }], { session });
-
-        await session.commitTransaction();
 
         return res.status(200).json({
             success: true,
             message: "Admin payout verified and processed successfully"
         });
     } catch (error: any) {
-        await session.abortTransaction();
         console.error("Error verifying admin payout:", error);
         return res.status(500).json({ success: false, message: error.message });
-    } finally {
-        session.endSession();
     }
 };
 /**

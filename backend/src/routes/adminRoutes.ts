@@ -277,6 +277,7 @@ router.get("/cash-collections/dashboard/agents-summary", cashCollectionControlle
 router.post("/cash-collections/dashboard/collect", cashCollectionController.processAgentCollection);
 router.get("/cash-collections/dashboard/pending-payouts", cashCollectionController.getPendingOfflinePayouts);
 router.post("/cash-collections/dashboard/verify-payout", cashCollectionController.verifyOfflinePayout);
+router.post("/cash-collections/dashboard/settle-payment", cashCollectionController.settleMissedPayout);
 router.patch("/cash-collections/dashboard/toggle-block/:riderId", cashCollectionController.toggleRiderBlock);
 router.post("/cash-collections/dashboard/reminder/:riderId", cashCollectionController.sendPaymentReminder);
 

@@ -89,6 +89,18 @@ export const verifyOfflinePayout = async (data: {
 };
 
 /**
+ * Settle a rider's Razorpay payment the app missed
+ */
+export const settleMissedPayout = async (data: {
+  deliveryBoyId: string;
+  paymentId: string;
+  confirmed?: boolean;
+}): Promise<ApiResponse<any>> => {
+  const response = await api.post<ApiResponse<any>>("/admin/cash-collections/dashboard/settle-payment", data);
+  return response.data;
+};
+
+/**
  * Toggle Rider Manual Block
  */
 export const toggleRiderBlock = async (riderId: string, status: 'Clear' | 'Blocked'): Promise<ApiResponse<any>> => {

@@ -87,6 +87,26 @@ export default function DeliveryWallet() {
         fetchWalletData();
     }, []);
 
+    // While a settlement QR is on screen, watch for the payment so the rider doesn't pay twice
+    useEffect(() => {
+        if (!showPayoutModal || paymentOption !== "Offline" || !razorpayQR) return;
+        const timer = setInterval(async () => {
+            try {
+                const res = await getDeliveryWalletBalance();
+                if (res.success && (res.data.pendingAdminPayout || 0) < pendingAdminPayout) {
+                    clearInterval(timer);
+                    setShowPayoutModal(false);
+                    setRazorpayQR(null);
+                    showToast("Payment received. Your balance is updated.", "success");
+                    fetchWalletData();
+                }
+            } catch {
+                /* try again on the next tick */
+            }
+        }, 5000);
+        return () => clearInterval(timer);
+    }, [showPayoutModal, paymentOption, razorpayQR, pendingAdminPayout]);
+
     const fetchWalletData = async () => {
         try {
             setLoading(true);

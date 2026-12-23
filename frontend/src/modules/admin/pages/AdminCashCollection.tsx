@@ -14,6 +14,7 @@ import { useAuth } from "../../../context/AuthContext";
 import { useToast } from "../../../context/ToastContext";
 import CashSummaryCards from "../components/CashSummaryCards";
 import AgentCollectModal from "../components/AgentCollectModal";
+import MissedPayoutForm from "../components/MissedPayoutForm";
 import LoadingSpinner from "../../../components/LoadingSpinner";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -178,6 +179,8 @@ export default function AdminCashCollection() {
 
       {/* Summary Cards */}
       <CashSummaryCards stats={stats} loading={loading && agents.length === 0} />
+
+      <MissedPayoutForm agents={agents} onSettled={fetchData} />
 
       {/* Tabs */}
       <div className="flex border-b border-neutral-200">
