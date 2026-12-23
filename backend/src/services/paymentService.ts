@@ -87,20 +87,7 @@ const finalizeQrOrderPayment = async (prev: any, razorpayPaymentId: string, io?:
         }
     }
 
-    // Auto-mark as Delivered for COD QR payment during delivery
-    if (order.status === 'Picked up' || order.status === 'Out for Delivery') {
-        order.status = 'Delivered';
-        order.deliveryBoyStatus = 'Delivered';
-        order.deliveredAt = new Date();
-        await order.save();
-        try {
-            const { processOrderStatusTransition } = await import('./orderService');
-            await processOrderStatusTransition(order._id.toString(), 'Delivered', previousStatus);
-        } catch (transitionError) {
-            console.error('Error processing auto-delivery transition after QR payment:', transitionError);
-        }
-    }
-
+    // The rider still completes the delivery with the customer's OTP
     if (io && order.deliveryBoy) {
         io.to(`delivery-${order.deliveryBoy}`).emit('qr-payment-success', {
             orderId: order._id,

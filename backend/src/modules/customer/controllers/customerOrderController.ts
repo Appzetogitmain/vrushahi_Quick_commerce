@@ -775,14 +775,9 @@ export const getOrderById = async (req: Request, res: Response) => {
             return acc;
         }, {});
 
-        // Get customer's permanent delivery OTP - only if sent and not COD
+        // Show the customer's delivery OTP once the delivery partner asks for it
         const customer = await Customer.findById(userId).select('deliveryOtp');
-        // OTP should only show if:
-        // 1. It's not a COD order (COD uses cash collection logic)
-        // 2. The delivery partner has explicitly clicked "Get OTP" (deliveryOtpSent is true)
-        const deliveryOtp = (order.paymentMethod !== 'COD' && order.deliveryOtpSent) 
-            ? customer?.deliveryOtp 
-            : undefined;
+        const deliveryOtp = order.deliveryOtpSent ? customer?.deliveryOtp : undefined;
 
         // Transform order to match frontend Order type
         const orderObj = order.toObject();

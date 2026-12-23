@@ -6,6 +6,7 @@ import Order from "../../../models/Order";
 import OrderItem from "../../../models/OrderItem";
 import Seller from "../../../models/Seller";
 import Delivery from "../../../models/Delivery";
+import { recordRiderLocation, recordRiderLocationForActiveOrders } from "../../../services/riderTrackingService";
 import { getMaxSellerRadiusKm, getRiderSearchSettings, getSellerRadiusKm } from "../../../services/radiusSettingsService";
 
 /**
@@ -81,88 +82,15 @@ export const updateDeliveryLocation = asyncHandler(
       });
     }
 
-    // Verify order is assigned to this delivery partner
-    const order = await Order.findOne({
-      _id: orderId,
-      deliveryBoy: deliveryBoyId,
-    });
+    const io = (req.app as any).get("io");
+    const update = await recordRiderLocation(io, orderId, deliveryBoyId, Number(latitude), Number(longitude));
 
-    if (!order) {
+    if (!update) {
       return res.status(404).json({
         success: false,
         message: "Order not found or not assigned to you",
       });
     }
-
-    // Calculate distance to delivery address
-    const deliveryLat = order.deliveryAddress?.latitude || 0;
-    const deliveryLng = order.deliveryAddress?.longitude || 0;
-
-    // Find or create tracking record
-    let tracking = await DeliveryTracking.findOne({ order: orderId });
-
-    if (!tracking) {
-      // Determine initial status based on order status
-      let initialStatus: 'idle' | 'picked_up' | 'in_transit' | 'nearby' = 'idle';
-      if (order.status === 'Picked up' || order.status === 'Out for Delivery') {
-        initialStatus = 'picked_up';
-      } else {
-        initialStatus = 'idle';
-      }
-
-      tracking = new DeliveryTracking({
-        order: orderId,
-        deliveryBoy: deliveryBoyId,
-        latitude, // Legacy field
-        longitude, // Legacy field
-        currentLocation: {
-          latitude,
-          longitude,
-          timestamp: new Date(),
-        },
-        route: [{ lat: latitude, lng: longitude }],
-        status: initialStatus,
-      });
-    } else {
-      tracking.currentLocation = {
-        latitude,
-        longitude,
-        timestamp: new Date(),
-      };
-      // Update legacy fields
-      tracking.latitude = latitude;
-      tracking.longitude = longitude;
-      // Add to route history (keep last 50 points)
-      tracking.route.push({ lat: latitude, lng: longitude });
-      if (tracking.route.length > 50) {
-        tracking.route = tracking.route.slice(-50);
-      }
-    }
-
-    // Calculate distance and ETA
-    const distance = tracking.calculateDistance(deliveryLat, deliveryLng);
-    const eta = tracking.calculateETA(distance);
-
-    tracking.distance = distance;
-    tracking.eta = eta;
-
-    // Update status based on order status and distance
-    if (order.status === 'Delivered') {
-      tracking.status = "delivered";
-    } else if (order.status === 'Picked up' || order.status === 'Out for Delivery') {
-      if (distance < 100) {
-        tracking.status = "nearby";
-      } else if (distance < 5000) {
-        tracking.status = "in_transit";
-      } else {
-        tracking.status = "picked_up";
-      }
-    } else {
-      // Order is still assigned but not picked up yet
-      tracking.status = "idle";
-    }
-
-    await tracking.save();
 
     // Also update the delivery partner's general location
     await Delivery.findByIdAndUpdate(deliveryBoyId, {
@@ -172,25 +100,13 @@ export const updateDeliveryLocation = asyncHandler(
       },
     });
 
-    // Emit update via Socket.io (will be handled in socket service)
-    const io = (req.app as any).get("io");
-    if (io) {
-      io.to(`order-${orderId}`).emit("location-update", {
-        orderId,
-        location: tracking.currentLocation,
-        eta: tracking.eta,
-        distance: tracking.distance,
-        status: tracking.status,
-      });
-    }
-
     return res.status(200).json({
       success: true,
       message: "Location updated successfully",
       data: {
-        distance,
-        eta,
-        status: tracking.status,
+        distance: update.distance,
+        eta: update.eta,
+        status: update.status,
       },
     });
   }
@@ -228,6 +144,14 @@ export const updateGeneralLocation = asyncHandler(
     };
 
     await deliveryBoy.save();
+
+    // Keep live tracking and arrival detection going when the rider is not on the order page
+    recordRiderLocationForActiveOrders(
+      (req.app as any).get("io"),
+      String(deliveryBoyId),
+      Number(latitude),
+      Number(longitude)
+    ).catch((err) => console.error("Error updating active orders from rider location:", err));
 
     return res.status(200).json({
       success: true,

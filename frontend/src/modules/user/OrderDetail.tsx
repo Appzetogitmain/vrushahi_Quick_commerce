@@ -1065,6 +1065,14 @@ export default function OrderDetail() {
     }
   }, [confirmed, order]);
 
+  // The OTP is only sent once the delivery partner asks for it, so load it then
+  useEffect(() => {
+    if (!otpRequested || !id) return;
+    fetchOrderById(id).then((fetchedOrder) => {
+      if (fetchedOrder) setOrder(fetchedOrder);
+    });
+  }, [otpRequested, id, fetchOrderById]);
+
   // Handle OTP socket request
   useEffect(() => {
     if (otpRequested && orderStatus !== "Delivered") {

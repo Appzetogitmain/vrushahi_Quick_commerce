@@ -7,17 +7,62 @@ import Seller from "../models/Seller";
 import Order from "../models/Order";
 import { SELLER_OFFER_WINDOW_MS } from "./orderOfferWindow";
 
+type SellerOrderEvent =
+  | "NEW_ORDER"
+  | "STATUS_UPDATE"
+  | "ORDER_CANCELLED"
+  | "RIDER_ARRIVED"
+  | "PARCEL_PICKED_UP";
+
+const sellerMessage = (order: any, type: SellerOrderEvent) => {
+  switch (type) {
+    case "NEW_ORDER":
+      return {
+        title: "New Order Received",
+        message: `You have received a new order #${order.orderNumber}`,
+        priority: "High",
+      };
+    case "ORDER_CANCELLED":
+      return {
+        title: "Order Cancelled",
+        message: `Order #${order.orderNumber} has been cancelled`,
+        priority: "Urgent",
+      };
+    case "RIDER_ARRIVED":
+      return {
+        title: "Rider Arrived",
+        message: `Your delivery rider has arrived. Please hand over the parcel. Open order #${order.orderNumber} for the pickup OTP.`,
+        priority: "High",
+      };
+    case "PARCEL_PICKED_UP":
+      return {
+        title: "Parcel Picked Up",
+        message: `Parcel successfully picked up by the rider. Order #${order.orderNumber}`,
+        priority: "Medium",
+      };
+    default:
+      return {
+        title: "Order Status Updated",
+        message: `Order #${order.orderNumber} status changed to ${order.status}`,
+        priority: "Medium",
+      };
+  }
+};
+
 /**
- * Build the payload the seller app's Accept/Reject popup shows
+ * Build the payload the seller app's popup shows
  */
 function buildSellerNotificationData(
   order: any,
   sellerItems: any[],
-  type: "NEW_ORDER" | "STATUS_UPDATE" | "ORDER_CANCELLED",
+  type: SellerOrderEvent,
 ) {
   const placedAt = order.createdAt ? new Date(order.createdAt) : new Date();
+  const { title, message } = sellerMessage(order, type);
   return {
     type,
+    title,
+    message,
     orderId: order._id,
     orderNumber: order.orderNumber,
     status: order.status,
@@ -87,12 +132,14 @@ export async function getPendingSellerOrderAlerts(sellerId: string) {
 }
 
 /**
- * Notify all sellers involved in an order about a new order or status change
+ * Notify the sellers involved in an order about a new order or a change.
+ * With onlySellerId, just that seller is told.
  */
 export async function notifySellersOfOrderUpdate(
   io: SocketIOServer,
   order: any,
-  type: "NEW_ORDER" | "STATUS_UPDATE" | "ORDER_CANCELLED",
+  type: SellerOrderEvent,
+  onlySellerId?: string,
 ): Promise<void> {
   try {
     if (!io) {
@@ -129,7 +176,9 @@ export async function notifySellersOfOrderUpdate(
     const sellerIdsSet = new Set<string>(
       orderItems.map(getSellerId).filter(Boolean) as string[],
     );
-    const sellerIds = Array.from(sellerIdsSet);
+    const sellerIds = Array.from(sellerIdsSet).filter(
+      (id) => !onlySellerId || id === String(onlySellerId),
+    );
 
     console.log(
       `🔔 Notifying ${sellerIds.length} sellers about ${type} for order ${order.orderNumber}`,
@@ -162,19 +211,7 @@ export async function notifySellersOfOrderUpdate(
       );
 
       // Save notification to database
-      let title = "New Order Received";
-      let message = `You have received a new order #${order.orderNumber}`;
-      let priority = "High";
-
-      if (type === "STATUS_UPDATE") {
-        title = "Order Status Updated";
-        message = `Order #${order.orderNumber} status changed to ${order.status}`;
-        priority = "Medium";
-      } else if (type === "ORDER_CANCELLED") {
-        title = "Order Cancelled";
-        message = `Order #${order.orderNumber} has been cancelled`;
-        priority = "Urgent";
-      }
+      const { title, message, priority } = sellerMessage(order, type);
 
       try {
         await Notification.create({

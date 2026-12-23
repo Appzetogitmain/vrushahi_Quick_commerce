@@ -134,7 +134,7 @@ const SellerNotificationAlert: React.FC<SellerNotificationAlertProps> = ({ notif
             </div>
             <div>
               <h2 className="text-xl font-bold">
-                {notification.type === 'NEW_ORDER' ? 'New Order Received!' : 'Order Status Updated'}
+                {notification.type === 'NEW_ORDER' ? 'New Order Received!' : notification.title || 'Order Status Updated'}
               </h2>
               <div className="flex items-center gap-2">
                 <p className="text-sm opacity-90">#{notification.orderNumber}</p>
@@ -168,6 +168,10 @@ const SellerNotificationAlert: React.FC<SellerNotificationAlertProps> = ({ notif
 
         {/* Content */}
         <div className="p-6 max-h-[70vh] overflow-y-auto">
+          {notification.type !== 'NEW_ORDER' && notification.message && (
+            <p className="mb-6 text-lg font-semibold text-neutral-900">{notification.message}</p>
+          )}
+
           {/* Volume Control */}
           <div className="mb-6 bg-neutral-50 p-3 rounded-lg flex items-center gap-4">
             <span className="text-neutral-500">
@@ -260,6 +264,16 @@ const SellerNotificationAlert: React.FC<SellerNotificationAlertProps> = ({ notif
                  {loading ? 'Please wait...' : 'Reject Order'}
                </button>
              </div>
+          ) : notification.type === 'RIDER_ARRIVED' ? (
+            <button
+              onClick={() => {
+                onClose();
+                navigate(`/seller/orders/${notification.orderId}`);
+              }}
+              className="w-full py-4 rounded-xl font-bold text-white shadow-lg transition-transform active:scale-95 bg-teal-600 hover:bg-teal-700"
+            >
+              View Pickup OTP
+            </button>
           ) : (
             <button
               onClick={onClose}

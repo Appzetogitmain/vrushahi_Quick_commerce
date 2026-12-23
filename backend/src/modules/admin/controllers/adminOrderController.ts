@@ -12,6 +12,7 @@ import { processCustomerWalletTransaction } from "../../../services/walletServic
 import { notifySellersOfOrderUpdate } from "../../../services/sellerNotificationService";
 import { notifyDeliveryBoysOfReturnPickup } from "../../../services/returnNotificationService";
 import { sendNotification, sendOrderStatusNotification } from "../../../services/notificationService";
+import { getRiderJourney, resetPendingPickups } from "../../../services/riderTrackingService";
 import { ensureRoadDistance } from "../../../services/mapService";
 import { withdrawRiderOffer } from "../../../services/orderNotificationService";
 import AppSettings from "../../../models/AppSettings";
@@ -147,7 +148,8 @@ export const getOrderById = asyncHandler(
       message: "Order fetched successfully",
       data: {
         ...orderObj,
-        commissions
+        commissions,
+        riderJourney: await getRiderJourney(order),
       },
     });
   }
@@ -319,6 +321,7 @@ export const assignDeliveryBoy = asyncHandler(
     }
 
     // Update order
+    if (String(order.deliveryBoy || "") !== String(deliveryBoyId)) resetPendingPickups(order);
     order.deliveryBoy = deliveryBoyId as any;
     order.deliveryBoyStatus = "Assigned";
     order.assignedAt = new Date();

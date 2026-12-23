@@ -1,6 +1,7 @@
 import { useParams, useNavigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { getOrderById, updateOrderStatus, processAdminRefund, Order } from '../../../services/api/admin/adminOrderService';
+import RiderJourneyPanel from '../../../components/RiderJourneyPanel';
 import AssignDeliveryBoyModal from '../components/AssignDeliveryBoyModal';
 
 export default function AdminOrderDetail() {
@@ -49,7 +50,7 @@ export default function AdminOrderDetail() {
     try {
       const response = await updateOrderStatus(order._id, { status: newStatus });
       if (response.success && response.data) {
-        setOrder(response.data);
+        await reloadOrder();
         alert('Order status updated successfully');
       } else {
         alert('Failed to update order status');
@@ -236,6 +237,8 @@ export default function AdminOrderDetail() {
           </div>
         </div>
       )}
+
+      <RiderJourneyPanel orderId={order._id} journey={order.riderJourney} onChange={reloadOrder} />
 
       <AssignDeliveryBoyModal
         isOpen={showAssignModal}

@@ -1,3 +1,4 @@
+import type { RiderJourney } from '../../components/RiderJourneyPanel';
 import api from './config';
 
 export interface ApiResponse<T> {
@@ -65,6 +66,7 @@ export interface OrderDetail {
   deliveryAddress: DeliveryAddress;
   pickupOtp?: string;
   pickupOtpVerified?: boolean;
+  riderJourney?: RiderJourney | null;
 }
 
 export interface UpdateOrderStatusData {

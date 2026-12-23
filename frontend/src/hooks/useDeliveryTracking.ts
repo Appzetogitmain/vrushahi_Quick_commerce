@@ -10,8 +10,9 @@ interface LocationUpdate {
         longitude: number
         timestamp: Date
     }
-    eta: number
-    distance: number
+    eta: number | null // minutes to the customer; null when the address has no location
+    distance: number | null
+    storeEta: number | null // minutes to the next pickup, before all are picked up
     status: string
     timestamp: Date
 }
@@ -20,6 +21,8 @@ interface TrackingData {
     deliveryLocation: { lat: number; lng: number } | null
     eta: number
     distance: number
+    storeEta: number | null
+    changes: number // goes up when the order moved on, so pages know to reload it
     status: string
     orderStatus: string | null // The actual order status (Placed, Out for Delivery, Delivered, etc.)
     isConnected: boolean
@@ -38,6 +41,8 @@ export const useDeliveryTracking = (orderId: string | undefined) => {
         deliveryLocation: null,
         eta: 30,
         distance: 0,
+        storeEta: null,
+        changes: 0,
         status: 'idle',
         orderStatus: null,
         isConnected: false,
@@ -93,6 +98,18 @@ export const useDeliveryTracking = (orderId: string | undefined) => {
 
         socket.on('tracking-started', (data: any) => {
             console.log('📡 Tracking started:', data)
+            const last = data?.lastLocation
+            setTrackingData(prev => {
+                // Also runs after a reconnect: reload whatever was missed meanwhile
+                const next = { ...prev, changes: prev.changes + 1 }
+                const lastTime = last ? new Date(last.timestamp) : null
+                if (!lastTime || (prev.lastUpdate && prev.lastUpdate >= lastTime)) return next
+                return {
+                    ...next,
+                    deliveryLocation: { lat: last.latitude, lng: last.longitude },
+                    lastUpdate: lastTime,
+                }
+            })
         })
 
         socket.on('tracking-error', (data: any) => {
@@ -109,7 +126,12 @@ export const useDeliveryTracking = (orderId: string | undefined) => {
             setTrackingData(prev => ({
                 ...prev,
                 isConnected: true,
+                changes: prev.changes + 1,
             }))
+        })
+
+        socket.on('rider-arrived', () => {
+            setTrackingData(prev => ({ ...prev, changes: prev.changes + 1 }))
         })
 
         socket.on('otp-sent', (data: any) => {
@@ -146,8 +168,9 @@ export const useDeliveryTracking = (orderId: string | undefined) => {
                     lat: update.location.latitude,
                     lng: update.location.longitude,
                 },
-                eta: update.eta,
-                distance: update.distance,
+                eta: update.eta ?? prev.eta,
+                distance: update.distance ?? prev.distance,
+                storeEta: update.storeEta ?? null,
                 status: update.status,
                 lastUpdate: timestamp,
                 error: null,
@@ -160,19 +183,17 @@ export const useDeliveryTracking = (orderId: string | undefined) => {
             setTrackingData(prev => ({
                 ...prev,
                 orderStatus: 'Picked up',
-                lastUpdate: new Date(),
+                changes: prev.changes + 1,
             }))
         })
 
         socket.on('seller-pickup-confirmed', (data: any) => {
             console.log('🏪 Seller pickup confirmed:', data)
-            if (data.allPickedUp && data.newStatus) {
-                setTrackingData(prev => ({
-                    ...prev,
-                    orderStatus: data.newStatus,
-                    lastUpdate: new Date(),
-                }))
-            }
+            setTrackingData(prev => ({
+                ...prev,
+                orderStatus: data.allPickedUp && data.newStatus ? data.newStatus : prev.orderStatus,
+                changes: prev.changes + 1,
+            }))
         })
 
         socket.on('order-delivered', (data: any) => {
@@ -180,7 +201,7 @@ export const useDeliveryTracking = (orderId: string | undefined) => {
             setTrackingData(prev => ({
                 ...prev,
                 orderStatus: 'Delivered',
-                lastUpdate: new Date(),
+                changes: prev.changes + 1,
             }))
         })
 

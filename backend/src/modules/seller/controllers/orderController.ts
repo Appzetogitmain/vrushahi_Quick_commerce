@@ -7,6 +7,7 @@ import Seller from "../../../models/Seller";
 import { creditWallet } from "../../../services/walletManagementService";
 import { notifyDeliveryBoysOfNewOrder } from "../../../services/orderNotificationService";
 import { getPendingSellerOrderAlerts } from "../../../services/sellerNotificationService";
+import { getRiderJourney } from "../../../services/riderTrackingService";
 import { sendOrderStatusNotification } from "../../../services/notificationService";
 import { Server as SocketIOServer } from "socket.io";
 
@@ -265,6 +266,7 @@ export const getOrderById = asyncHandler(
       // Add pickup OTP info for the seller
       pickupOtp: order.sellerPickups?.find((p: any) => p.seller.toString() === sellerId)?.pickupOtp || null,
       pickupOtpVerified: order.sellerPickups?.find((p: any) => p.seller.toString() === sellerId)?.pickupOtpVerified || false,
+      riderJourney: await getRiderJourney(order, sellerId),
     };
 
     return res.status(200).json({
@@ -317,6 +319,14 @@ export const updateOrderStatus = asyncHandler(
       return res.status(400).json({
         success: false,
         message: `Order is already ${status}`,
+      });
+    }
+
+    // Once a rider has the order, pickup and delivery are confirmed with OTPs
+    if (order.deliveryBoy && (status === "Out for Delivery" || status === "Delivered")) {
+      return res.status(400).json({
+        success: false,
+        message: "The rider confirms pickup and delivery with an OTP for this order",
       });
     }
 

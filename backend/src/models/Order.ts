@@ -89,6 +89,7 @@ export interface IOrder extends Document {
   // Seller Pickups (for multi-seller orders)
   sellerPickups?: Array<{
     seller: mongoose.Types.ObjectId;
+    arrivedAt?: Date; // when the rider reached the store
     pickedUpAt?: Date;
     pickedUpBy?: mongoose.Types.ObjectId; // delivery boy who picked up
     latitude?: number; // location where pickup was confirmed
@@ -380,6 +381,9 @@ const OrderSchema = new Schema<IOrder>(
           type: Schema.Types.ObjectId,
           ref: "Seller",
           required: true,
+        },
+        arrivedAt: {
+          type: Date,
         },
         pickedUpAt: {
           type: Date,

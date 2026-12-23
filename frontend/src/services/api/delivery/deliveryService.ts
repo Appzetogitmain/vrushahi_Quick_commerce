@@ -223,9 +223,9 @@ export const createQrPayment = async (orderId: string) => {
     }
 };
 
-export const markCashPaid = async (orderId: string) => {
+export const markCashPaid = async (orderId: string, otp: string) => {
     try {
-        const response = await api.post(`${BASE_URL}/orders/${orderId}/mark-cash-paid`);
+        const response = await api.post(`${BASE_URL}/orders/${orderId}/mark-cash-paid`, { otp });
         return response.data;
     } catch (error) {
         throw handleApiError(error);

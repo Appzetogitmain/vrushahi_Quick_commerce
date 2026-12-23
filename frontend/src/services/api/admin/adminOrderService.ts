@@ -1,3 +1,4 @@
+import type { RiderJourney } from "../../../components/RiderJourneyPanel";
 import api from "../config";
 
 
@@ -99,6 +100,7 @@ export interface Order {
   // Set when no rider took the order and admins were alerted
   noRiderAlertAt?: string;
   noRiderReason?: string;
+  riderJourney?: RiderJourney | null;
 }
 
 export interface GetOrdersParams {
