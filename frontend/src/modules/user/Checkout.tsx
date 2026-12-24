@@ -41,6 +41,16 @@ import { calculateProductPrice } from "../../utils/priceUtils";
 
 // const STORAGE_KEY = 'saved_address'; // Removed
 
+// Keeps a "Buy now" item while the customer is away on the bank's page
+const BUY_NOW_STORAGE_KEY = "pending_buy_now_item";
+
+const PAYMENT_RETURN_ERRORS: Record<string, string> = {
+  failed: "Payment was not completed. Please try again.",
+  late: "This order was cancelled because payment took too long. Your money will be refunded automatically.",
+  unconfirmed:
+    "We couldn't confirm your payment. If money was deducted, please check My Orders before paying again.",
+};
+
 // Similar products helper removed - using API
 
 export default function Checkout() {
@@ -62,6 +72,17 @@ export default function Checkout() {
   const location = useLocation();
   const buyNowItem = location.state?.buyNowItem;
 
+  // Set when the customer returns from the bank's page (see getPaymentCallbackUrl)
+  const [paymentReturn] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    return {
+      status: params.get("payment"),
+      orderId: params.get("orderId"),
+      isMultiSeller: params.get("multi") === "1",
+    };
+  });
+  const returnedPaid = paymentReturn.status === "success";
+
   const [savedAddresses, setSavedAddresses] = useState<OrderAddress[]>([]);
   const [selectedAddress, setSelectedAddress] = useState<OrderAddress | null>(
     null
@@ -78,8 +99,10 @@ export default function Checkout() {
   const [selectedCoupon, setSelectedCoupon] = useState<ApiCoupon | null>(null);
   const [showPartyPopper, setShowPartyPopper] = useState(false);
   const [hasAppliedCouponBefore, setHasAppliedCouponBefore] = useState(false);
-  const [showOrderSuccess, setShowOrderSuccess] = useState(false);
-  const [placedOrderId, setPlacedOrderId] = useState<string | null>(null);
+  const [showOrderSuccess, setShowOrderSuccess] = useState(returnedPaid);
+  const [placedOrderId, setPlacedOrderId] = useState<string | null>(
+    returnedPaid ? paymentReturn.orderId : null
+  );
   const [availableCoupons, setAvailableCoupons] = useState<ApiCoupon[]>([]);
   const [isValidatingCoupon, setIsValidatingCoupon] = useState(false);
   const [couponError, setCouponError] = useState<string | null>(null);
@@ -89,7 +112,7 @@ export default function Checkout() {
   const [showRazorpayCheckout, setShowRazorpayCheckout] = useState(false);
   const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<"COD" | "Online">("COD");
-  const [isMultiSellerCheckout, setIsMultiSellerCheckout] = useState(false);
+  const [isMultiSellerCheckout, setIsMultiSellerCheckout] = useState(paymentReturn.isMultiSeller);
 
   // Profile completion modal state
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -119,6 +142,28 @@ export default function Checkout() {
   const isPlaceholderUser = !user?.name || user?.name === "User";
 
   // Removed redirect if empty to prevent silent kicks when location changes cause items to be filtered out.
+
+  // Back from the bank's page: tell the customer the result and clean the URL
+  useEffect(() => {
+    if (!paymentReturn.status) return;
+
+    const savedItem = sessionStorage.getItem(BUY_NOW_STORAGE_KEY);
+    sessionStorage.removeItem(BUY_NOW_STORAGE_KEY);
+
+    if (returnedPaid) {
+      showGlobalToast("Payment successful!", "success");
+      navigate("/checkout", { replace: true });
+    } else {
+      showGlobalToast(
+        PAYMENT_RETURN_ERRORS[paymentReturn.status] || PAYMENT_RETURN_ERRORS.failed,
+        "error"
+      );
+      navigate("/checkout", {
+        replace: true,
+        state: savedItem ? { buyNowItem: JSON.parse(savedItem) } : null,
+      });
+    }
+  }, []);
 
   // Prevent background scroll when modals are open
   useEffect(() => {
@@ -522,6 +567,11 @@ export default function Checkout() {
       const placedId = await addOrder(order);
       if (placedId) {
         if (paymentMethod === "Online") {
+          if (buyNowItem) {
+            sessionStorage.setItem(BUY_NOW_STORAGE_KEY, JSON.stringify(buyNowItem));
+          } else {
+            sessionStorage.removeItem(BUY_NOW_STORAGE_KEY);
+          }
           setPendingOrderId(placedId);
           setShowRazorpayCheckout(true);
         } else {

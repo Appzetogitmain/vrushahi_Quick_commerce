@@ -32,6 +32,15 @@ export const verifyPayment = async (paymentData: {
 };
 
 /**
+ * Where Razorpay sends the customer after a payment made in redirect mode.
+ * The backend verifies the payment, then returns them to /checkout on this site.
+ */
+export const getPaymentCallbackUrl = (orderId: string) => {
+    const base = new URL(api.defaults.baseURL || '', window.location.origin).href.replace(/\/$/, '');
+    return `${base}/payment/callback?${new URLSearchParams({ orderId, origin: window.location.origin })}`;
+};
+
+/**
  * Get payment history (if needed)
  */
 export const getPaymentHistory = async () => {
