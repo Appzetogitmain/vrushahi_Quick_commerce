@@ -50,6 +50,7 @@ export interface IOrder extends Document {
   // Order Status
   status:
   | "Received"
+  | "Accepted"
   | "Pending"
   | "Processed"
   | "Shipped"
@@ -68,6 +69,8 @@ export interface IOrder extends Document {
   | "Delivered"
   | "Failed";
   assignedAt?: Date;
+  sellerAcceptedAt?: Date; // When the seller accepted; starts the rider offer window
+  rejectedByDeliveryBoys?: mongoose.Types.ObjectId[]; // Riders who declined the offer
 
   // Tracking
   trackingNumber?: string;
@@ -80,11 +83,13 @@ export interface IOrder extends Document {
   deliveryOtpVerified?: boolean;
   deliveryOtpSent?: boolean;
   invoiceEnabled?: boolean;
-  deliveryDistanceKm?: number;
+  deliveryDistanceKm?: number; // Store to customer
+  deliveryDistanceSource?: "road" | "straight_line";
 
   // Seller Pickups (for multi-seller orders)
   sellerPickups?: Array<{
     seller: mongoose.Types.ObjectId;
+    arrivedAt?: Date; // when the rider reached the store
     pickedUpAt?: Date;
     pickedUpBy?: mongoose.Types.ObjectId; // delivery boy who picked up
     latitude?: number; // location where pickup was confirmed
@@ -94,6 +99,24 @@ export interface IOrder extends Document {
     pickupOtpLastSentAt?: Date;
     pickupOtpVerified?: boolean;
   }>;
+
+  // Seller locations at the time the order was placed
+  pickupLocations?: Array<{
+    seller: mongoose.Types.ObjectId;
+    storeName?: string;
+    address?: string;
+    city?: string;
+    latitude: number;
+    longitude: number;
+  }>;
+
+  // Rider search: 1 = priority radius, 2 = extended to the maximum radius
+  riderOfferWave?: 1 | 2;
+  riderOfferStartedAt?: Date; // When the current wave started
+
+  // Set when admins were alerted that no rider took the order
+  noRiderAlertAt?: Date;
+  noRiderReason?: string;
 
   // Notes
   adminNotes?: string;
@@ -148,7 +171,8 @@ const OrderSchema = new Schema<IOrder>(
     },
     customerEmail: {
       type: String,
-      required: [true, "Customer email is required"],
+      required: false,
+      default: "",
       trim: true,
     },
     customerPhone: {
@@ -302,6 +326,13 @@ const OrderSchema = new Schema<IOrder>(
     assignedAt: {
       type: Date,
     },
+    sellerAcceptedAt: {
+      type: Date,
+    },
+    rejectedByDeliveryBoys: {
+      type: [{ type: Schema.Types.ObjectId, ref: "Delivery" }],
+      default: [],
+    },
 
     // Tracking
     trackingNumber: {
@@ -338,6 +369,10 @@ const OrderSchema = new Schema<IOrder>(
     deliveryDistanceKm: {
       type: Number,
     },
+    deliveryDistanceSource: {
+      type: String,
+      enum: ["road", "straight_line"],
+    },
 
     // Seller Pickups (for multi-seller orders)
     sellerPickups: [
@@ -346,6 +381,9 @@ const OrderSchema = new Schema<IOrder>(
           type: Schema.Types.ObjectId,
           ref: "Seller",
           required: true,
+        },
+        arrivedAt: {
+          type: Date,
         },
         pickedUpAt: {
           type: Date,
@@ -376,6 +414,27 @@ const OrderSchema = new Schema<IOrder>(
         },
       },
     ],
+
+    // Seller locations at the time the order was placed
+    pickupLocations: [
+      {
+        _id: false,
+        seller: { type: Schema.Types.ObjectId, ref: "Seller", required: true },
+        storeName: { type: String },
+        address: { type: String },
+        city: { type: String },
+        latitude: { type: Number, required: true },
+        longitude: { type: Number, required: true },
+      },
+    ],
+
+    // Rider search: 1 = priority radius, 2 = extended to the maximum radius
+    riderOfferWave: { type: Number, enum: [1, 2] },
+    riderOfferStartedAt: { type: Date },
+
+    // Set when admins were alerted that no rider took the order
+    noRiderAlertAt: { type: Date },
+    noRiderReason: { type: String },
 
     // Notes
     adminNotes: {

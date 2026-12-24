@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { createRazorpayOrder, verifyPayment } from '../services/api/paymentService';
+import { createRazorpayOrder, getPaymentCallbackUrl, verifyPayment } from '../services/api/paymentService';
+import { isAppWebView } from '../utils/webView';
 
 interface RazorpayCheckoutProps {
     orderId: string;
@@ -119,6 +120,13 @@ const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
                         },
                     },
                 };
+
+                // Netbanking opens the bank's page in a popup, which stays white inside the
+                // mobile app. There, open it in the same page and come back to /checkout.
+                if (isAppWebView()) {
+                    options.callback_url = getPaymentCallbackUrl(orderId);
+                    options.redirect = true;
+                }
 
                 const razorpay = new window.Razorpay(options);
                 razorpay.on('payment.failed', function (response: any) {

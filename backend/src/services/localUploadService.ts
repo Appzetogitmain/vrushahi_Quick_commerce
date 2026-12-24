@@ -36,6 +36,35 @@ export interface UploadOptions {
   quality?: number;
 }
 
+/** Error with an HTTP status, picked up by the global error handler. */
+class UploadError extends Error {
+  statusCode: number;
+  constructor(message: string, statusCode = 400) {
+    super(message);
+    this.name = "UploadError";
+    this.statusCode = statusCode;
+  }
+}
+
+/**
+ * Resolve a caller-supplied folder to an absolute directory that is guaranteed
+ * to be inside the uploads directory. The folder comes from the request body
+ * (including on the public signup endpoint), so "../" must not escape it.
+ */
+function resolveUploadFolder(folder: string): { relative: string; absolute: string } {
+  const uploadsRoot = path.resolve(getAbsoluteUploadPath("uploads"));
+  const cleaned = String(folder || "")
+    .replace(/\\/g, "/")
+    .replace(/^\/+/, "")
+    .replace(/^uploads(\/|$)/, "");
+  const absolute = path.resolve(uploadsRoot, cleaned);
+  if (absolute !== uploadsRoot && !absolute.startsWith(uploadsRoot + path.sep)) {
+    throw new UploadError("Invalid upload folder");
+  }
+  const relative = path.relative(getAbsoluteUploadPath(""), absolute).split(path.sep).join("/");
+  return { relative, absolute };
+}
+
 // ===== Helpers =====
 
 /**
@@ -66,12 +95,15 @@ async function optimizeImage(
   const maxWidth = options.maxWidth ?? 1920;
   const quality = options.quality ?? 82;
 
-  const image = sharp(buffer);
-  const metadata = await image.metadata();
+  // .rotate() with no args applies the EXIF orientation. Without it, phone
+  // photos come out sideways because the WebP output drops the EXIF tag.
+  const image = sharp(buffer, { failOn: "none" }).rotate();
+  const metadata = await sharp(buffer, { failOn: "none" }).metadata();
 
-  // Only resize if wider than maxWidth
-  const pipeline = metadata.width && metadata.width > maxWidth
-    ? image.resize({ width: maxWidth, withoutEnlargement: true })
+  // Cap the longest side at maxWidth (portrait phone photos are taller than wide)
+  const longest = Math.max(metadata.width || 0, metadata.height || 0);
+  const pipeline = longest > maxWidth
+    ? image.resize({ width: maxWidth, height: maxWidth, fit: "inside", withoutEnlargement: true })
     : image;
 
   const data = await pipeline
@@ -123,9 +155,9 @@ async function saveBufferToDisk(
   isImage: boolean,
   options: UploadOptions = {}
 ): Promise<UploadResult> {
-  // Ensure folder always goes into the uploads directory (legacy frontend passes "products" instead of "uploads/products")
-  const actualFolder = folder.startsWith("uploads") ? folder : `uploads/${folder}`.replace(/\/\//g, "/");
-  const absDir = getAbsoluteUploadPath(actualFolder);
+  // Always lands inside uploads/ (legacy frontend passes "products" instead of
+  // "uploads/products"), and never outside it.
+  const { relative: actualFolder, absolute: absDir } = resolveUploadFolder(folder);
 
   // Ensure directory exists
   if (!fs.existsSync(absDir)) {
@@ -138,7 +170,7 @@ async function saveBufferToDisk(
   let width: number | undefined;
   let height: number | undefined;
 
-  // Optimize images (convert to WebP)
+  // Optimize images (resize + convert to WebP)
   if (isImage && sharp) {
     try {
       const optimized = await optimizeImage(buffer, options);
@@ -151,9 +183,21 @@ async function saveBufferToDisk(
       width = meta.width;
       height = meta.height;
     } catch (err) {
-      console.warn("⚠️  Image optimization failed, saving original:", err);
-      fileBuffer = buffer;
+      // Sharp could not decode it, so it is not a usable image (corrupt, HEIC,
+      // or a renamed file). Saving it would only produce a broken image later.
+      console.warn("⚠️  Rejected unreadable image upload:", originalName, err);
+      throw new UploadError(
+        "This image could not be read. Please upload a JPG, PNG or WEBP photo, or a PDF"
+      );
     }
+  } else if (!isImage) {
+    // Non-image uploads are PDFs only (see the document filter). Check the
+    // header so a renamed file is not stored and served as a "document".
+    if (buffer.subarray(0, 5).toString("latin1") !== "%PDF-") {
+      throw new UploadError("This PDF could not be read. Please upload a valid PDF file");
+    }
+    ext = ".pdf";
+    format = "pdf";
   }
 
   const filename = generateFilename(originalName, ext);
@@ -217,8 +261,14 @@ export async function uploadDocumentFromBuffer(
  */
 export async function deleteImage(publicId: string): Promise<void> {
   try {
-    // publicId is a relative path like /uploads/products/file.webp
-    const absPath = path.join(process.cwd(), publicId);
+    // publicId is a relative path like /uploads/products/file.webp.
+    // Only ever delete inside uploads/ — reject "../" escapes.
+    const uploadsRoot = path.resolve(getAbsoluteUploadPath("uploads"));
+    const absPath = path.resolve(process.cwd(), String(publicId).replace(/^[\\/]+/, ""));
+    if (!absPath.startsWith(uploadsRoot + path.sep)) {
+      console.warn(`⚠️  Refused to delete path outside uploads: ${publicId}`);
+      return;
+    }
     if (fs.existsSync(absPath)) {
       fs.unlinkSync(absPath);
     }

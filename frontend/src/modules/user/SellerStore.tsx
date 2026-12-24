@@ -11,6 +11,32 @@ import SortModal from './components/SortModal';
 import NoProductsFound from './components/NoProductsFound';
 import CartIconButton from '../../components/CartIconButton';
 
+const WEEK_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** "18:00" → "6:00 PM". Values that already carry AM/PM are returned as-is. */
+function formatTime(value?: string): string {
+    if (!value) return '';
+    if (/am|pm/i.test(value)) return value;
+    const [h, m] = value.split(':').map(Number);
+    if (isNaN(h)) return value;
+    const suffix = h >= 12 ? 'PM' : 'AM';
+    const hour = h % 12 === 0 ? 12 : h % 12;
+    return `${hour}:${String(isNaN(m) ? 0 : m).padStart(2, '0')} ${suffix}`;
+}
+
+/** Straight-line distance between two points in km (haversine). */
+function distanceInKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+    const toRad = (d: number) => (d * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function formatDistance(km: number): string {
+    return km < 1 ? `${Math.max(50, Math.round((km * 1000) / 50) * 50)} m` : `${km.toFixed(1)} km`;
+}
+
 
 export default function SellerStore() {
     const { sellerId } = useParams<{ sellerId: string }>();
@@ -22,6 +48,7 @@ export default function SellerStore() {
     const [activeCategory, setActiveCategory] = useState<string>('');
     const [scrolled, setScrolled] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
+    const [showFullDescription, setShowFullDescription] = useState(false);
     
     // Filter & Sort State
     const [isFilterOpen, setIsFilterOpen] = useState(false);
@@ -125,6 +152,28 @@ export default function SellerStore() {
 
     const { seller } = storeData;
 
+    const isOpen = seller.isShopOpen !== false;
+    const description: string = (seller.storeDescription || '').trim();
+    const isDescriptionLong = description.length > 180 || description.split('\n').length > 4;
+    const workingDays: string[] = seller.workingHours?.workingDays || [];
+    const todayName = WEEK_DAYS[(new Date().getDay() + 6) % 7];
+    const totalProducts: number = (storeData.categories || []).reduce(
+        (sum: number, cat: any) => sum + (cat.products?.length || 0), 0
+    );
+
+    // Seller coordinates come as GeoJSON [lng, lat]
+    const sellerLng = Number(seller.location?.coordinates?.[0]);
+    const sellerLat = Number(seller.location?.coordinates?.[1]);
+    const hasSellerCoords = !isNaN(sellerLat) && !isNaN(sellerLng) && (sellerLat !== 0 || sellerLng !== 0);
+    const userLat = Number(location?.latitude);
+    const userLng = Number(location?.longitude);
+    const distanceKm = hasSellerCoords && !isNaN(userLat) && !isNaN(userLng) && location?.latitude != null
+        ? distanceInKm(userLat, userLng, sellerLat, sellerLng)
+        : null;
+    const directionsUrl = hasSellerCoords
+        ? `https://www.google.com/maps/dir/?api=1&destination=${sellerLat},${sellerLng}`
+        : null;
+
     return (
         <div className="min-h-screen bg-neutral-50 pb-20 md:pb-8 pt-[52px] md:pt-[76px] transition-all duration-300">
             {/* Premium Top Navigation Bar - Responsive */}
@@ -193,11 +242,11 @@ export default function SellerStore() {
                 </div>
             </nav>
 
-            {/* Store header: fixed-size banner + logo on the left, matching-height details on the right (desktop) */}
-            <div className="max-w-[1760px] mx-auto md:px-8 md:mt-6 md:grid md:grid-cols-2 lg:grid-cols-[1.15fr_1fr] md:gap-6 md:items-stretch md:mb-8">
+            {/* Store header: banner + logo on the left, store details on the right (desktop) */}
+            <div className="max-w-[1760px] mx-auto md:px-8 md:mt-6 md:grid md:grid-cols-2 lg:grid-cols-[1.15fr_1fr] md:gap-6 md:items-start md:mb-8">
 
-            {/* Left: Fixed-Size Store Background Banner & Logo */}
-            <div className="relative group w-full h-[190px] sm:h-[220px] md:h-[280px] lg:h-[300px] bg-neutral-200 overflow-hidden md:rounded-3xl shadow-md border border-neutral-200/60">
+            {/* Left: Store Banner & Logo */}
+            <div className="relative group w-full h-[200px] sm:h-[240px] md:h-[300px] lg:h-[340px] bg-neutral-200 overflow-hidden md:rounded-3xl shadow-md border border-neutral-200/60 md:sticky md:top-[96px]">
                 <img
                     src={(seller?.storeBanner || seller?.banner) ? getImageUrl(seller.storeBanner || seller.banner) : '/assets/default-store-banner.png'}
                     alt={`${seller.storeName} Banner`}
@@ -210,8 +259,8 @@ export default function SellerStore() {
                     className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-105"
                 />
 
-                {/* Subtle gradient scrim for crisp contrast on any background image */}
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-black/25" />
+                {/* Gradient scrim for contrast on any banner */}
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-black/30" />
 
                 {/* Closed Store Overlay */}
                 {seller.isShopOpen === false && (
@@ -222,9 +271,9 @@ export default function SellerStore() {
                     </div>
                 )}
 
-                {/* Store Logo anchored inside bottom-left of fixed banner */}
-                <div className="absolute bottom-3.5 left-4 md:bottom-5 md:left-5 z-20">
-                    <div className="w-16 h-16 sm:w-20 sm:h-20 md:w-24 md:h-24 rounded-full border-[3px] md:border-4 border-white bg-white shadow-xl overflow-hidden flex items-center justify-center transition-transform duration-500 group-hover:scale-105">
+                {/* Logo + name over the banner */}
+                <div className="absolute bottom-3.5 left-4 right-4 md:bottom-5 md:left-5 md:right-5 z-20 flex items-end gap-3">
+                    <div className="w-16 h-16 sm:w-20 sm:h-20 md:w-24 md:h-24 shrink-0 rounded-2xl border-[3px] md:border-4 border-white bg-white shadow-xl overflow-hidden flex items-center justify-center">
                         {seller.logo ? (
                             <img
                                 src={getImageUrl(seller.logo)}
@@ -235,6 +284,12 @@ export default function SellerStore() {
                             <div className="w-full h-full flex items-center justify-center text-2xl sm:text-3xl md:text-4xl font-black text-neutral-400 uppercase bg-gradient-to-br from-neutral-100 to-neutral-200">
                                 {seller.storeName.charAt(0)}
                             </div>
+                        )}
+                    </div>
+                    <div className="min-w-0 pb-1 md:hidden">
+                        <p className="text-white text-base font-extrabold leading-tight drop-shadow line-clamp-2">{seller.storeName}</p>
+                        {seller.city && (
+                            <p className="text-white/85 text-xs font-medium mt-0.5 drop-shadow">{seller.city}</p>
                         )}
                     </div>
                 </div>
@@ -258,68 +313,124 @@ export default function SellerStore() {
             </div>
 
             {/* Right: Store details */}
-            <div className="px-4 md:px-0 pt-3 md:pt-0 pb-2 md:pb-0 transition-all md:h-[280px] lg:h-[300px]">
-                <div className="bg-white rounded-2xl md:rounded-3xl p-4 md:p-5 lg:p-6 shadow-sm border border-neutral-100 md:h-full flex flex-col justify-between gap-3">
+            <div className="px-4 md:px-0 pt-3 md:pt-0 pb-3 md:pb-0">
+                <div className="bg-white rounded-2xl md:rounded-3xl p-4 md:p-6 shadow-sm border border-neutral-100 flex flex-col gap-4">
+                    {/* Name + status */}
                     <div>
-                        <h1 className="text-xl md:text-2xl lg:text-[28px] font-extrabold text-neutral-900 tracking-tight leading-tight line-clamp-1 mb-1.5">
-                            {seller.storeName}
-                        </h1>
-                        <p className="text-xs md:text-sm text-neutral-500 font-medium italic border-l-[3px] border-pink-300 pl-3 line-clamp-2 max-w-2xl">
-                            "{seller.storeDescription || 'Premium quality, delivered instantly.'}"
-                        </p>
-                    </div>
-                    
-                    <div className="grid grid-cols-1 gap-2.5">
-                        {/* Location & Distance */}
-                        <div className="flex items-center gap-3 bg-neutral-50/80 px-3.5 py-2.5 md:px-4 md:py-3 rounded-2xl border border-neutral-100 hover:border-pink-100 transition-colors group">
-                            <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-white flex items-center justify-center text-neutral-400 shadow-sm flex-shrink-0 group-hover:text-pink-500 transition-colors">
-                                <svg className="w-4 h-4 md:w-5 md:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                                    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                                    <circle cx="12" cy="10" r="3" />
-                                </svg>
-                            </div>
-                            <div className="flex-1 min-w-0">
-                                <p className="text-xs md:text-sm font-bold text-neutral-700 truncate mb-0.5">
-                                    {seller.address || 'Location Details'}
-                                </p>
-                                <div className="flex items-center gap-2.5">
-                                    <span className="text-[10px] md:text-xs font-black text-emerald-600 uppercase tracking-wider">0.0 KM Nearby</span>
-                                    <div className="w-1.5 h-1.5 rounded-full bg-neutral-300" />
-                                    <span className="text-[10px] md:text-xs font-black text-sky-600 uppercase tracking-wider">{seller.deliveryTime || '24 MINS'}</span>
-                                </div>
-                            </div>
+                        <div className="flex items-start justify-between gap-3">
+                            <h1 className="text-xl md:text-2xl lg:text-[28px] font-extrabold text-neutral-900 tracking-tight leading-tight">
+                                {seller.storeName}
+                            </h1>
+                            <span className={`shrink-0 mt-1 inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-full ${
+                                isOpen ? 'bg-emerald-50 text-emerald-700 border border-emerald-100' : 'bg-red-50 text-red-600 border border-red-100'
+                            }`}>
+                                <span className={`w-1.5 h-1.5 rounded-full ${isOpen ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}`} />
+                                {isOpen ? 'Open now' : 'Closed'}
+                            </span>
                         </div>
 
-                        {/* Operating Hours */}
-                        <div className="flex items-center gap-3 bg-pink-50/45 px-3.5 py-2.5 md:px-4 md:py-3 rounded-2xl border border-pink-100/60 hover:bg-pink-50/80 transition-colors group">
-                            <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-white flex items-center justify-center text-[#ff3269] shadow-sm flex-shrink-0">
-                                <svg className="w-4 h-4 md:w-5 md:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                                    <circle cx="12" cy="12" r="10" />
-                                    <path d="M12 6v6l4 2" />
-                                </svg>
-                            </div>
-                            <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-2.5 mb-0.5">
-                                    <span className="text-xs md:text-sm font-black text-neutral-800">
-                                        {seller.workingHours?.open || '09:00 AM'} — {seller.workingHours?.close || '09:00 PM'}
-                                    </span>
-                                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-md uppercase tracking-wider ${
-                                        seller.isShopOpen !== false ? 'bg-emerald-500 text-white shadow-sm' : 'bg-red-500 text-white shadow-sm'
-                                    }`}>
-                                        {seller.isShopOpen !== false ? 'Open' : 'Closed'}
-                                    </span>
-                                </div>
-                                <p className="text-[10px] md:text-xs text-pink-500/80 font-bold uppercase tracking-widest truncate">
-                                    {seller.workingHours?.workingDays?.length > 0 
-                                        ? [...seller.workingHours.workingDays]
-                                            .sort((a, b) => {
-                                                const order = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-                                                return order.indexOf(a) - order.indexOf(b);
-                                            })
-                                            .map((day: string) => day.slice(0, 3))
-                                            .join(', ') 
-                                        : 'Operational all week'}
-                                </p>
+                        {/* Quick stats */}
+                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-700 bg-neutral-50 border border-neutral-100 px-2.5 py-1 rounded-lg">
+                                <svg className="w-3.5 h-3.5 text-sky-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>
+                                {seller.deliveryTime || '24 mins'} delivery
+                            </span>
+                            {distanceKm !== null && (
+                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-700 bg-neutral-50 border border-neutral-100 px-2.5 py-1 rounded-lg">
+                                    <svg className="w-3.5 h-3.5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" /><circle cx="12" cy="10" r="3" /></svg>
+                                    {formatDistance(distanceKm)} away
+                                </span>
+                            )}
+                            {totalProducts > 0 && (
+                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-700 bg-neutral-50 border border-neutral-100 px-2.5 py-1 rounded-lg">
+                                    <svg className="w-3.5 h-3.5 text-[#ff3269]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z" /><path d="M3 6h18M16 10a4 4 0 01-8 0" /></svg>
+                                    {totalProducts} {totalProducts === 1 ? 'product' : 'products'}
+                                </span>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* About the store: the seller's full description */}
+                    {description && (
+                        <div className="rounded-2xl bg-gradient-to-br from-pink-50/70 to-amber-50/40 border border-pink-100/70 p-3.5 md:p-4">
+                            <p className="text-[11px] font-black text-pink-600 uppercase tracking-widest mb-1.5">About the store</p>
+                            <p className={`text-sm text-neutral-700 leading-relaxed whitespace-pre-line break-words ${
+                                isDescriptionLong && !showFullDescription ? 'line-clamp-4' : ''
+                            }`}>
+                                {description}
+                            </p>
+                            {isDescriptionLong && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowFullDescription(v => !v)}
+                                    className="mt-1.5 text-xs font-bold text-[#ff3269] hover:underline"
+                                >
+                                    {showFullDescription ? 'Show less' : 'Read more'}
+                                </button>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Address */}
+                    <div className="flex items-start gap-3">
+                        <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-neutral-50 border border-neutral-100 flex items-center justify-center text-neutral-500 flex-shrink-0">
+                            <svg className="w-4 h-4 md:w-5 md:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                                <circle cx="12" cy="10" r="3" />
+                            </svg>
+                        </div>
+                        <div className="flex-1 min-w-0">
+                            <p className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider">Store address</p>
+                            <p className="text-sm font-semibold text-neutral-800 leading-snug line-clamp-2">
+                                {seller.address || seller.city || 'Address not available'}
+                            </p>
+                        </div>
+                        {directionsUrl && (
+                            <a
+                                href={directionsUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="shrink-0 self-center inline-flex items-center gap-1 text-xs font-bold text-sky-700 bg-sky-50 border border-sky-100 hover:bg-sky-100 px-2.5 py-1.5 rounded-lg transition-colors"
+                            >
+                                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M3 11l19-9-9 19-2-8-8-2z" /></svg>
+                                Directions
+                            </a>
+                        )}
+                    </div>
+
+                    {/* Opening hours + working days */}
+                    <div className="flex items-start gap-3">
+                        <div className="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-pink-50 border border-pink-100 flex items-center justify-center text-[#ff3269] flex-shrink-0">
+                            <svg className="w-4 h-4 md:w-5 md:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                                <circle cx="12" cy="12" r="10" />
+                                <path d="M12 6v6l4 2" />
+                            </svg>
+                        </div>
+                        <div className="flex-1 min-w-0">
+                            <p className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider">Opening hours</p>
+                            <p className="text-sm font-semibold text-neutral-800">
+                                {formatTime(seller.workingHours?.open) || '9:00 AM'} – {formatTime(seller.workingHours?.close) || '9:00 PM'}
+                            </p>
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                                {WEEK_DAYS.map(day => {
+                                    const works = workingDays.length === 0 || workingDays.includes(day);
+                                    const isToday = day === todayName;
+                                    return (
+                                        <span
+                                            key={day}
+                                            title={works ? `${day}: open` : `${day}: closed`}
+                                            className={`text-[10px] font-bold px-2 py-1 rounded-md uppercase tracking-wide border ${
+                                                works
+                                                    ? isToday
+                                                        ? 'bg-[#ff3269] text-white border-[#ff3269]'
+                                                        : 'bg-pink-50 text-pink-700 border-pink-100'
+                                                    : 'bg-neutral-50 text-neutral-400 border-neutral-100 line-through'
+                                            }`}
+                                        >
+                                            {day.slice(0, 3)}
+                                        </span>
+                                    );
+                                })}
                             </div>
                         </div>
                     </div>
@@ -328,42 +439,54 @@ export default function SellerStore() {
 
             </div>
 
-            {/* Filters and Sort Bar - Responsive */}
-            <div className="sticky top-[52px] md:top-[76px] z-40 bg-white/80 backdrop-blur-lg shadow-sm border-b border-gray-100 transition-all">
-                <div className="max-w-[1760px] mx-auto px-4 md:px-8 py-4 md:py-3 flex gap-3 overflow-x-auto hide-scrollbar scroll-smooth">
+            {/* Sticky bar: Filter, Sort and category shortcuts */}
+            <div className="sticky top-[52px] md:top-[76px] z-40 bg-white/90 backdrop-blur-lg shadow-sm border-b border-gray-100 transition-all">
+                <div className="max-w-[1760px] mx-auto px-4 md:px-8 py-2.5 md:py-3 flex items-center gap-2 overflow-x-auto hide-scrollbar scroll-smooth">
                     <button 
                         onClick={() => setIsFilterOpen(true)}
-                        className={`flex items-center gap-2 px-6 py-3 rounded-2xl border shadow-sm text-sm md:text-base font-bold active:scale-95 transition-all whitespace-nowrap ${
+                        className={`shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-sm font-bold active:scale-95 transition-all whitespace-nowrap ${
                             appliedFilters.categories.length > 0 || appliedFilters.brands.length > 0
                             ? 'bg-pink-50 border-[#ff3269] text-[#ff3269]'
                             : 'bg-white border-gray-200 text-gray-700 hover:border-pink-200'
                         }`}
                     >
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                            <path d="M4 6h16M4 12h16M4 18h7" strokeLinecap="round" />
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                            <path d="M4 6h16M7 12h10M10 18h4" strokeLinecap="round" />
                         </svg>
                         Filter {(appliedFilters.categories.length + appliedFilters.brands.length) > 0 && `(${(appliedFilters.categories.length + appliedFilters.brands.length)})`}
-                        <svg className="text-gray-400 ml-1" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                            <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
                     </button>
                     <button 
                         onClick={() => setIsSortOpen(true)}
-                        className={`flex items-center gap-2 px-6 py-3 rounded-2xl border shadow-sm text-sm md:text-base font-bold active:scale-95 transition-all whitespace-nowrap ${
+                        className={`shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-sm font-bold active:scale-95 transition-all whitespace-nowrap ${
                             appliedSort !== 'relevance'
                             ? 'bg-pink-50 border-[#ff3269] text-[#ff3269]'
                             : 'bg-white border-gray-200 text-gray-700 hover:border-pink-200'
                         }`}
                     >
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                            <circle cx="12" cy="12" r="3" />
-                            <path d="M3 12h18M12 3v18" strokeLinecap="round" />
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                            <path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" strokeLinecap="round" strokeLinejoin="round" />
                         </svg>
                         Sort {appliedSort !== 'relevance' && `• ${appliedSort.charAt(0).toUpperCase() + appliedSort.slice(1)}`}
-                        <svg className="text-gray-400 ml-1" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                            <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
                     </button>
+
+                    {filteredCategories.length > 1 && (
+                        <>
+                            <div className="shrink-0 w-px h-6 bg-gray-200 mx-1" />
+                            {filteredCategories.map((cat: any) => (
+                                <button
+                                    key={cat.id}
+                                    onClick={() => scrollToCategory(cat.id)}
+                                    className={`shrink-0 px-3.5 py-2 rounded-xl text-sm font-semibold whitespace-nowrap transition-all active:scale-95 ${
+                                        activeCategory === cat.id
+                                            ? 'bg-neutral-900 text-white'
+                                            : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+                                    }`}
+                                >
+                                    {cat.name}
+                                </button>
+                            ))}
+                        </>
+                    )}
                 </div>
             </div>
 

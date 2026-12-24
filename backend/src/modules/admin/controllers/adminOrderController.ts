@@ -11,7 +11,10 @@ import { debitWallet, creditWallet } from "../../../services/walletManagementSer
 import { processCustomerWalletTransaction } from "../../../services/walletService";
 import { notifySellersOfOrderUpdate } from "../../../services/sellerNotificationService";
 import { notifyDeliveryBoysOfReturnPickup } from "../../../services/returnNotificationService";
-import { sendOrderStatusNotification } from "../../../services/notificationService";
+import { sendNotification, sendOrderStatusNotification } from "../../../services/notificationService";
+import { getRiderJourney, resetPendingPickups } from "../../../services/riderTrackingService";
+import { ensureRoadDistance } from "../../../services/mapService";
+import { withdrawRiderOffer } from "../../../services/orderNotificationService";
 import AppSettings from "../../../models/AppSettings";
 import { Server as SocketIOServer } from "socket.io";
 
@@ -145,7 +148,8 @@ export const getOrderById = asyncHandler(
       message: "Order fetched successfully",
       data: {
         ...orderObj,
-        commissions
+        commissions,
+        riderJourney: await getRiderJourney(order),
       },
     });
   }
@@ -157,7 +161,7 @@ export const getOrderById = asyncHandler(
 export const updateOrderStatus = asyncHandler(
   async (req: Request, res: Response) => {
     const { id } = req.params;
-    const { status, adminNotes } = req.body;
+    const { status, adminNotes, cancellationReason } = req.body;
 
     const validStatuses = [
       "Received",
@@ -196,6 +200,7 @@ export const updateOrderStatus = asyncHandler(
 
     if (status === "Cancelled") {
       existingOrder.cancelledAt = new Date();
+      if (cancellationReason) existingOrder.cancellationReason = String(cancellationReason).trim();
       if (req.user?.userId) {
         existingOrder.cancelledBy = new mongoose.Types.ObjectId(req.user.userId);
       }
@@ -234,10 +239,12 @@ export const updateOrderStatus = asyncHandler(
       }
     }
 
-    // Trigger notification if status is "Processed" (Confirmed) or if paymentStatus changed to "Paid"
-    if (status === "Processed" || order.paymentStatus === "Paid") {
+    // Tell sellers when the order is confirmed or cancelled, or is already paid
+    const isCancelled = status === "Cancelled" || status === "Rejected";
+    if (status === "Processed" || isCancelled || order.paymentStatus === "Paid") {
       const io: SocketIOServer = req.app.get("io");
       if (io) {
+        if (isCancelled) withdrawRiderOffer(io, order._id.toString());
         notifySellersOfOrderUpdate(io, order, "STATUS_UPDATE");
       }
     }
@@ -306,11 +313,22 @@ export const assignDeliveryBoy = asyncHandler(
       });
     }
 
+    if (["Delivered", "Cancelled", "Rejected", "Returned"].includes(order.status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot assign a rider: the order is ${order.status}`,
+      });
+    }
+
     // Update order
+    if (String(order.deliveryBoy || "") !== String(deliveryBoyId)) resetPendingPickups(order);
     order.deliveryBoy = deliveryBoyId as any;
     order.deliveryBoyStatus = "Assigned";
     order.assignedAt = new Date();
+    // Same as when a rider accepts: the rider app only lists "Processed" onwards
+    if (order.status === "Accepted") order.status = "Processed";
     await order.save();
+    await ensureRoadDistance(order);
 
     // Create or update delivery assignment
     await DeliveryAssignment.findOneAndUpdate(
@@ -329,6 +347,25 @@ export const assignDeliveryBoy = asyncHandler(
       .populate("customer", "name email phone")
       .populate("deliveryBoy", "name mobile email")
       .populate("items");
+
+    // Close the offer for other riders and tell the rider, customer and sellers
+    const io: SocketIOServer = req.app.get("io");
+    if (io) {
+      withdrawRiderOffer(io, id, String(deliveryBoyId));
+      io.to(`order-${id}`).emit("delivery-boy-accepted", {
+        orderId: id,
+        deliveryBoyId: String(deliveryBoyId),
+        message: "A delivery partner has been assigned to your order.",
+      });
+      if (updatedOrder) notifySellersOfOrderUpdate(io, updatedOrder, "STATUS_UPDATE");
+    }
+    sendNotification(
+      "Delivery",
+      String(deliveryBoyId),
+      "Order assigned to you",
+      `Order #${order.orderNumber} has been assigned to you by the admin.`,
+      { type: "Order", link: `/delivery/orders/${id}`, priority: "High" }
+    ).catch((err) => console.error("Error notifying rider of assignment:", err));
 
     return res.status(200).json({
       success: true,

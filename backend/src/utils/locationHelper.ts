@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import Seller from "../models/Seller";
+import { getMaxSellerRadiusKm, getSellerRadiusKm } from "../services/radiusSettingsService";
 
 /**
  * Helper function to calculate distance between two coordinates (Haversine formula)
@@ -53,6 +54,8 @@ export async function findSellersWithinRange(
       status: "Approved",
     }).select("_id location serviceRadiusKm latitude longitude");
 
+    const maxRadiusKm = await getMaxSellerRadiusKm();
+
     // Filter sellers where user is within their service radius
     const nearbySellerIds: mongoose.Types.ObjectId[] = [];
 
@@ -78,9 +81,7 @@ export async function findSellersWithinRange(
           sellerLat,
           sellerLng
         );
-        const serviceRadius = seller.serviceRadiusKm || 10; // Default to 10km if not set
-
-        if (distance <= serviceRadius) {
+        if (distance <= getSellerRadiusKm(seller, maxRadiusKm)) {
           nearbySellerIds.push(seller._id as mongoose.Types.ObjectId);
         }
       }

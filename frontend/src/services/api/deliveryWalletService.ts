@@ -133,6 +133,14 @@ export const generatePayoutQR = async (amount: number) => {
 };
 
 /**
+ * Check with Razorpay whether a payout QR was paid (settles it if so)
+ */
+export const getPayoutQRStatus = async (id: string) => {
+    const response = await api.get(`/delivery/wallet/payout/qr/${id}/status`);
+    return response.data;
+};
+
+/**
  * Get admin payout settings (UPI ID, QR, Limit)
  */
 export const getAdminPayoutSettings = async () => {

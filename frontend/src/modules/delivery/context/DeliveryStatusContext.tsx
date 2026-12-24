@@ -31,6 +31,10 @@ export function DeliveryStatusProvider({ children }: { children: ReactNode }) {
   const [locationError, setLocationError] = useState<string | null>(null);
   const watchIdRef = useRef<number | null>(null);
   const lastUpdateTimeRef = useRef<number>(0);
+  const lastCoordsRef = useRef<{ latitude: number; longitude: number } | null>(null);
+  const refreshIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const LOCATION_SYNC_MS = 30000;
 
   // Fetch initial status
   useEffect(() => {
@@ -63,6 +67,19 @@ export function DeliveryStatusProvider({ children }: { children: ReactNode }) {
     }
 
     setLocationError(null);
+    stopTracking();
+    lastUpdateTimeRef.current = 0;
+
+    // Show the count right away from the last saved location, without
+    // waiting for the first GPS fix.
+    refreshSellers();
+
+    // watchPosition only fires when the phone moves, so a rider standing at a
+    // shop would never refresh. Sync on a timer as well.
+    refreshIntervalRef.current = setInterval(() => {
+      syncLocation();
+    }, LOCATION_SYNC_MS);
+
     watchIdRef.current = navigator.geolocation.watchPosition(
       handleLocationUpdate,
       handleLocationError,
@@ -79,30 +96,52 @@ export function DeliveryStatusProvider({ children }: { children: ReactNode }) {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
+    if (refreshIntervalRef.current !== null) {
+      clearInterval(refreshIntervalRef.current);
+      refreshIntervalRef.current = null;
+    }
   };
 
-  const handleLocationUpdate = async (position: GeolocationPosition) => {
+  // Fetch sellers whose service radius covers the rider. Without coordinates
+  // the server uses the rider's last saved location.
+  const refreshSellers = async (coords?: { latitude: number; longitude: number }) => {
+    try {
+      setIsLoadingSellers(true);
+      const data = await getSellersInRadius(coords?.latitude, coords?.longitude);
+      setSellersInRangeCount(data?.count || 0);
+      setSellersInRange(data?.sellers || []);
+    } catch (error) {
+      console.error("Failed to fetch sellers in radius", error);
+    } finally {
+      setIsLoadingSellers(false);
+    }
+  };
+
+  // Save the latest GPS position to the server and refresh the seller count.
+  const syncLocation = async () => {
+    const coords = lastCoordsRef.current;
+    lastUpdateTimeRef.current = Date.now();
+
+    if (coords) {
+      try {
+        await updateGeneralLocation(coords.latitude, coords.longitude);
+      } catch (error) {
+        // Keep going: the seller count can still be worked out from coords
+        console.error("Failed to update location", error);
+      }
+    }
+    await refreshSellers(coords || undefined);
+  };
+
+  const handleLocationUpdate = (position: GeolocationPosition) => {
     const { latitude, longitude } = position.coords;
     setCurrentLocation({ latitude, longitude });
+    lastCoordsRef.current = { latitude, longitude };
 
-    // Battery optimization: only update backend every 30 seconds
-    const now = Date.now();
-    if (now - lastUpdateTimeRef.current > 30000) {
-      lastUpdateTimeRef.current = now;
-      try {
-        // Update general location in backend
-        await updateGeneralLocation(latitude, longitude);
-
-        // Get sellers in radius
-        setIsLoadingSellers(true);
-        const data = await getSellersInRadius(latitude, longitude);
-        setSellersInRangeCount(data.count || 0);
-        setSellersInRange(data.sellers || []);
-      } catch (error) {
-        console.error("Failed to update location or fetch sellers in radius", error);
-      } finally {
-        setIsLoadingSellers(false);
-      }
+    // Battery optimization: the timer syncs every 30 seconds; only sync from
+    // here on the first fix, or if the timer has fallen behind.
+    if (Date.now() - lastUpdateTimeRef.current > LOCATION_SYNC_MS) {
+      syncLocation();
     }
   };
 

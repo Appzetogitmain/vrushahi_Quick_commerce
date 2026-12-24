@@ -76,47 +76,66 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   const abortControllerRef = useRef<AbortController | null>(null);
   const isRequestingRef = useRef(false);
 
-  // Initialize location state and check session permission
+  // Set when the browser already has geolocation permission but we have no
+  // saved location yet: fetch it silently instead of showing the permission card.
+  const [autoLocate, setAutoLocate] = useState(false);
+
+  // Initialize location state.
+  // A location the user has already allowed/picked is remembered across
+  // refreshes, tab closes and app relaunches (localStorage). It was previously
+  // tied to sessionStorage, so every new browser session asked again.
   useEffect(() => {
     const checkInitialPermission = async () => {
       console.log('[LocationContext] Checking initial permission status...');
+      let willAutoLocate = false;
 
       try {
-        // 1. Check sessionStorage for session-level permission
-        const sessionGranted = sessionStorage.getItem(SESSION_PERMISSION_KEY);
-
-        if (sessionGranted === 'true') {
-          console.log('[LocationContext] Permission already granted in this session.');
-
-          // 2. Check for cached location in localStorage
-          const cachedLocation = localStorage.getItem(LOCATION_STORAGE_KEY);
-          if (cachedLocation) {
-            try {
-              const parsedLocation = JSON.parse(cachedLocation);
-              console.log('[LocationContext] Using cached location from this session:', parsedLocation.address);
-              setLocation(parsedLocation);
+        // 1. Saved location from an earlier visit → use it, no prompt
+        const cachedLocation = localStorage.getItem(LOCATION_STORAGE_KEY);
+        if (cachedLocation) {
+          try {
+            const parsed = JSON.parse(cachedLocation);
+            const lat = Number(parsed?.latitude);
+            const lng = Number(parsed?.longitude);
+            if (lat && lng && !isNaN(lat) && !isNaN(lng)) {
+              console.log('[LocationContext] Using saved location:', parsed.address);
+              setLocation(parsed);
               setIsLocationEnabled(true);
-              setLocationPermissionStatus('session_granted');
-            } catch (e) {
-              console.error('[LocationContext] Failed to parse cached location:', e);
+              setLocationPermissionStatus('granted');
+              return;
             }
-          } else {
-            // Permission granted but no location? Prompt to refresh it
-            console.log('[LocationContext] Session permission exists but no cached location.');
-            setLocationPermissionStatus('session_granted');
+          } catch (e) {
+            console.error('[LocationContext] Failed to parse saved location:', e);
           }
+          localStorage.removeItem(LOCATION_STORAGE_KEY); // corrupt entry
+        }
+
+        // 2. No saved location: ask the browser what it already knows.
+        //    If permission was granted before, getting the position shows no
+        //    browser prompt, so fetch it silently.
+        if (navigator.permissions?.query) {
+          const status = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
+          if (status.state === 'granted') {
+            console.log('[LocationContext] Browser permission already granted, locating silently.');
+            setLocationPermissionStatus('granted');
+            willAutoLocate = true;
+            setAutoLocate(true);
+            return;
+          }
+          setLocationPermissionStatus(status.state === 'denied' ? 'denied' : 'prompt');
         } else {
-          console.log('[LocationContext] No session-level permission found. User will be prompted.');
-          setLocation(null);
-          setIsLocationEnabled(false);
           setLocationPermissionStatus('prompt');
         }
+
+        console.log('[LocationContext] No saved location. User will be prompted.');
+        setLocation(null);
+        setIsLocationEnabled(false);
       } catch (error) {
-        console.error('[LocationContext] Error checking session storage:', error);
-        // Fallback to prompt if storage is unavailable
+        console.error('[LocationContext] Error checking initial location state:', error);
         setLocationPermissionStatus('prompt');
       } finally {
-        setIsLocationLoading(false);
+        // While auto-locating, keep loading=true so the permission card does not flash
+        if (!willAutoLocate) setIsLocationLoading(false);
       }
     };
 
@@ -365,6 +384,25 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       );
     });
   }, [isAuthenticated, user, SESSION_PERMISSION_KEY, LOCATION_STORAGE_KEY]);
+
+  // Silent locate when the browser already granted permission (see init above).
+  // If it fails (GPS off, timeout), fall back to the normal permission card
+  // without an error message the user never asked for.
+  useEffect(() => {
+    if (!autoLocate) return;
+    requestLocation()
+      .catch((err) => {
+        console.warn('[LocationContext] Silent locate failed, showing permission card:', err);
+        setLocationError(null);
+      })
+      .finally(() => {
+        setIsLocationLoading(false);
+        setAutoLocate(false);
+      });
+    // Only on the autoLocate flag: requestLocation changes identity when auth
+    // loads, and re-running would end the loading state before the fix arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoLocate]);
 
   // Helper function to save location to backend (non-blocking)
   const saveLocationToBackend = async (locationData: Location): Promise<void> => {

@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { limitRadius, useMaxSellerRadius } from '../../../hooks/useMaxSellerRadius';
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   register,
@@ -14,8 +15,13 @@ import {
 } from "../../../services/api/headerCategoryService";
 import LocationPickerMap from "../../../components/LocationPickerMap";
 import FileUpload from "../../../components/FileUpload";
+import { isValidAadhaarNumber } from "../../../utils/aadhaar";
+
+/** Indian PAN: 5 letters, 4 digits, 1 letter (e.g. ABCDE1234F). */
+const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 import { useToast } from "../../../context/ToastContext";
 import { validateEmail } from "../../../utils/validation";
+import { reverseGeocode, getCurrentCoords, movedEnough, isValidPincode } from "../../../utils/shopLocation";
 const sellerLogo = "/assets/WhatsApp_Image_2026-07-29_at_16.30.58-removebg-preview.png";
 
 import { getActiveSubscriptionPlans } from "../../../services/api/subscription/sellerSubscriptionService";
@@ -31,15 +37,22 @@ const EMPTY_FORM = {
   address: "",
   city: "",
   searchLocation: "",
+  pincode: "",
   latitude: "",
   longitude: "",
   serviceRadiusKm: "10",
-  idProof: "",
+  aadharNumber: "",
+  aadharDocument: "",
+  aadharDocumentBack: "",
+  panCard: "",
+  panDocument: "",
   profile: "",
   storeImage: "",
   businessLicense: "",
   fssaiLicNo: "",
+  fssaiLicense: "",
   gstNumber: "",
+  gstDocument: "",
   workingHours: {
     open: "09:00",
     close: "21:00",
@@ -87,6 +100,11 @@ export default function SellerSignUp() {
   const navigate = useNavigate();
   const { login } = useAuth();
   const { showToast } = useToast();
+  const maxSellerRadius = useMaxSellerRadius();
+  const [locating, setLocating] = useState(false);
+  // Coordinates the current address/pincode were last resolved for, so moving the
+  // pin only triggers a reverse-geocode when it actually lands somewhere new.
+  const lastGeocodedRef = useRef<{ lat: number; lng: number } | null>(null);
   
   const [savedDraft] = useState(loadDraft);
   const [currentStep, setCurrentStep] = useState<Step>(savedDraft.currentStep);
@@ -94,6 +112,8 @@ export default function SellerSignUp() {
   const [showOTPFields, setShowOTPFields] = useState(savedDraft.showOTPFields);
   const [fssaiError, setFssaiError] = useState<string | null>(null);
   const [gstError, setGstError] = useState<string | null>(null);
+  const [aadharError, setAadharError] = useState<string | null>(null);
+  const [panError, setPanError] = useState<string | null>(null);
   
   const [formData, setFormData] = useState(savedDraft.formData);
 
@@ -143,6 +163,38 @@ export default function SellerSignUp() {
     fetchCatsAndPlans();
   }, []);
 
+  const applyReverseGeocode = async (lat: number, lng: number) => {
+    lastGeocodedRef.current = { lat, lng };
+    const res = await reverseGeocode(lat, lng);
+    if (!res) return;
+    setFormData(prev => ({
+      ...prev,
+      searchLocation: res.address,
+      address: res.address,
+      city: res.city || prev.city,
+      pincode: res.pincode || prev.pincode,
+    }));
+  };
+
+  const handleUseCurrentLocation = async () => {
+    setLocating(true);
+    try {
+      const { lat, lng } = await getCurrentCoords();
+      setFormData(prev => ({ ...prev, latitude: lat.toString(), longitude: lng.toString() }));
+      await applyReverseGeocode(lat, lng);
+    } catch (err) {
+      showToast((err as Error).message, "error");
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  // Pin moved on the map: refresh address/pincode if it actually moved.
+  const handleMapLocationSelect = (lat: number, lng: number) => {
+    setFormData(prev => ({ ...prev, latitude: lat.toString(), longitude: lng.toString() }));
+    if (movedEnough(lastGeocodedRef.current, lat, lng)) applyReverseGeocode(lat, lng);
+  };
+
   const handleInputChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
   ) => {
@@ -165,6 +217,14 @@ export default function SellerSignUp() {
         ...prev,
         [name]: value.replace(/\D/g, "").slice(0, 10),
       }));
+    } else if (name === "aadharNumber") {
+      const digits = value.replace(/\D/g, "").slice(0, 12);
+      setFormData((prev) => ({ ...prev, aadharNumber: digits }));
+      if (digits.length === 12 && isValidAadhaarNumber(digits)) setAadharError(null);
+    } else if (name === "panCard") {
+      const pan = value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10);
+      setFormData((prev) => ({ ...prev, panCard: pan }));
+      if (PAN_REGEX.test(pan)) setPanError(null);
     } else if (name === "fssaiLicNo") {
       const numericValue = value.replace(/\D/g, "").slice(0, 14);
       setFormData((prev) => ({ ...prev, [name]: numericValue }));
@@ -263,6 +323,22 @@ export default function SellerSignUp() {
     }
   };
 
+  const handleAadharBlur = () => {
+    if (formData.aadharNumber.length > 0 && !isValidAadhaarNumber(formData.aadharNumber)) {
+      setAadharError("Please enter a valid 12-digit Aadhaar number");
+    } else {
+      setAadharError(null);
+    }
+  };
+
+  const handlePanBlur = () => {
+    if (formData.panCard.length > 0 && !PAN_REGEX.test(formData.panCard)) {
+      setPanError("Invalid PAN number (e.g. ABCDE1234F)");
+    } else {
+      setPanError(null);
+    }
+  };
+
   const handleGstBlur = () => {
     if (formData.gstNumber.length > 0 && formData.gstNumber.length !== 15) {
       setGstError("GST Number must be exactly 15 characters");
@@ -303,12 +379,31 @@ export default function SellerSignUp() {
       if (formData.categories.length === 0) return showToast("Please select at least one category", "error");
     } else if (currentStep === 3) {
       if (!formData.latitude || !formData.longitude) return showToast("Please select your shop location on the map", "error");
+      if (!isValidPincode(formData.pincode)) return showToast("Please enter a valid 6-digit PIN code", "error");
       if (!formData.city) return showToast("City name is required", "error");
       if (!/^[a-zA-Z\s]+$/.test(formData.city)) {
         return showToast("City should only contain alphabetic characters and spaces", "error");
       }
     } else if (currentStep === 4) {
-      if (!formData.idProof) return showToast("Please upload ID proof (Aadhar/PAN)", "error");
+      if (!formData.aadharNumber) {
+        setAadharError("Aadhaar number is required");
+        return showToast("Aadhaar number is required", "error");
+      }
+      if (!isValidAadhaarNumber(formData.aadharNumber)) {
+        setAadharError("Please enter a valid 12-digit Aadhaar number");
+        return showToast("Please enter a valid 12-digit Aadhaar number", "error");
+      }
+      if (!formData.aadharDocument) return showToast("Please upload the front side of your Aadhaar card", "error");
+      if (!formData.aadharDocumentBack) return showToast("Please upload the back side of your Aadhaar card", "error");
+      if (!formData.panCard) {
+        setPanError("PAN number is required");
+        return showToast("PAN number is required", "error");
+      }
+      if (!PAN_REGEX.test(formData.panCard)) {
+        setPanError("Invalid PAN number (e.g. ABCDE1234F)");
+        return showToast("Invalid PAN number (e.g. ABCDE1234F)", "error");
+      }
+      if (!formData.panDocument) return showToast("Please upload your PAN card", "error");
       if (!formData.profile) return showToast("Please upload owner photo", "error");
       if (!formData.businessLicense) return showToast("Please upload business license", "error");
       if (!formData.storeImage) return showToast("Please upload real store image", "error");
@@ -322,6 +417,9 @@ export default function SellerSignUp() {
         if (!gstRegex.test(formData.gstNumber)) {
           return showToast("Invalid GST Number format", "error");
         }
+        if (!formData.gstDocument) return showToast("Please upload your GST certificate", "error");
+      } else if (formData.gstDocument) {
+        return showToast("Please enter the GST number for the uploaded GST certificate", "error");
       }
 
       const isFood = formData.categories.some(c => 
@@ -335,6 +433,7 @@ export default function SellerSignUp() {
           setFssaiError("FSSAI License must be exactly 14 digits");
           return showToast("FSSAI License must be exactly 14 digits", "error");
         }
+        if (!formData.fssaiLicense) return showToast("Please upload your FSSAI license", "error");
       } else {
         if (formData.fssaiLicNo && formData.fssaiLicNo.length !== 14) {
           setFssaiError("FSSAI License must be exactly 14 digits");
@@ -607,17 +706,34 @@ export default function SellerSignUp() {
                   <label className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">Search Address</label>
                   <GoogleMapsAutocomplete
                     value={formData.searchLocation}
-                    onChange={(address, lat, lng, name, components) => {
+                    onChange={(address, lat, lng, _name, components) => {
+                      lastGeocodedRef.current = { lat, lng };
                       setFormData(prev => ({
                         ...prev,
                         searchLocation: address,
                         latitude: lat.toString(),
                         longitude: lng.toString(),
                         address: address,
-                        city: components?.city || prev.city
+                        city: components?.city || prev.city,
+                        pincode: components?.pincode || ""
                       }));
+                      // Search results for areas often lack a pincode: look it up from the coordinates.
+                      if (!components?.pincode) applyReverseGeocode(lat, lng);
                     }}
                   />
+                  <button
+                    type="button"
+                    onClick={handleUseCurrentLocation}
+                    disabled={locating}
+                    className="mt-3 w-full flex items-center justify-center gap-2 py-3 rounded-xl border-2 border-green-600 text-green-700 font-bold text-sm hover:bg-green-50 transition-all disabled:opacity-60"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-5 h-5">
+                      <circle cx="12" cy="12" r="3" />
+                      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                      <circle cx="12" cy="12" r="7" />
+                    </svg>
+                    {locating ? "Detecting your location..." : "Use my current location"}
+                  </button>
                 </div>
 
                 {formData.latitude && formData.longitude && (
@@ -625,27 +741,48 @@ export default function SellerSignUp() {
                     <LocationPickerMap
                       initialLat={parseFloat(formData.latitude)}
                       initialLng={parseFloat(formData.longitude)}
-                      onLocationSelect={(lat, lng) => {
-                        setFormData(prev => ({ ...prev, latitude: lat.toString(), longitude: lng.toString() }));
-                      }}
+                      onLocationSelect={handleMapLocationSelect}
                     />
+                    <div className="flex items-start gap-2 px-4 py-3 bg-green-50 text-sm">
+                      <span className="mt-0.5 text-green-600">📍</span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-neutral-700 leading-snug">{formData.address || "Move the map to place the pin on your shop"}</p>
+                        <p className="mt-1 font-bold text-green-700">PIN Code: {formData.pincode || "—"}</p>
+                      </div>
+                    </div>
                   </div>
                 )}
+
+                <div>
+                  <label className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">PIN Code</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={formData.pincode}
+                    onChange={(e) => setFormData(prev => ({ ...prev, pincode: e.target.value.replace(/\D/g, "").slice(0, 6) }))}
+                    placeholder="e.g. 400001"
+                    className="w-full px-4 py-3 bg-neutral-50 border border-neutral-100 rounded-xl focus:ring-4 focus:ring-green-500/10 focus:border-green-500 transition-all"
+                  />
+                </div>
 
                 <div>
                   <label className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">Delivery Radius (KM)</label>
                   <div className="flex items-center gap-4 bg-neutral-50 p-4 rounded-2xl">
                     <input
                       type="range"
-                      min="1"
-                      max="50"
+                      min={limitRadius(1, maxSellerRadius)}
+                      max={maxSellerRadius ?? 50}
                       name="serviceRadiusKm"
-                      value={formData.serviceRadiusKm}
+                      value={limitRadius(Number(formData.serviceRadiusKm), maxSellerRadius)}
                       onChange={handleInputChange}
                       className="flex-1 accent-green-600"
                     />
-                    <span className="text-lg font-bold text-green-600 min-w-[50px]">{formData.serviceRadiusKm} KM</span>
+                    <span className="text-lg font-bold text-green-600 min-w-[50px]">{limitRadius(Number(formData.serviceRadiusKm), maxSellerRadius)} KM</span>
                   </div>
+                  {maxSellerRadius !== null && (
+                    <p className="mt-2 ml-1 text-xs text-neutral-500">Maximum radius allowed for sellers: {maxSellerRadius} km</p>
+                  )}
                 </div>
                 
                 <div>
@@ -666,12 +803,80 @@ export default function SellerSignUp() {
             {currentStep === 4 && (
               <div className="space-y-4">
                 <h2 className="text-lg font-bold text-neutral-800 mb-2">Verify Identity</h2>
-                <div className="grid grid-cols-2 gap-4">
-                  <FileUpload 
-                    label="Aadhar/PAN Card"
+                <div>
+                  <label className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">
+                    Aadhaar Number <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    name="aadharNumber"
+                    value={formData.aadharNumber.replace(/(\d{4})(?=\d)/g, "$1 ")}
+                    onChange={handleInputChange}
+                    onBlur={handleAadharBlur}
+                    placeholder="XXXX XXXX XXXX"
+                    className={`w-full px-4 py-3 bg-neutral-50 border rounded-xl focus:ring-4 transition-all tracking-wider ${
+                      aadharError
+                        ? 'border-red-500 focus:ring-red-500/20'
+                        : 'border-neutral-100 focus:ring-green-500/10 focus:border-green-500'
+                    }`}
+                  />
+                  {aadharError && (
+                    <p className="text-xs text-red-500 mt-1.5 font-medium ml-1">{aadharError}</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">
+                    PAN Number <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    name="panCard"
+                    value={formData.panCard}
+                    onChange={handleInputChange}
+                    onBlur={handlePanBlur}
+                    placeholder="e.g. ABCDE1234F"
+                    className={`w-full px-4 py-3 bg-neutral-50 border rounded-xl focus:ring-4 transition-all tracking-wider uppercase ${
+                      panError
+                        ? 'border-red-500 focus:ring-red-500/20'
+                        : 'border-neutral-100 focus:ring-green-500/10 focus:border-green-500'
+                    }`}
+                  />
+                  {panError && (
+                    <p className="text-xs text-red-500 mt-1.5 font-medium ml-1">{panError}</p>
+                  )}
+                </div>
+
+                <div>
+                  <p className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">
+                    Aadhaar Card <span className="text-red-500">*</span>
+                    <span className="normal-case tracking-normal font-medium text-neutral-400"> (upload both sides)</span>
+                  </p>
+                  <div className="grid grid-cols-2 gap-4">
+                    <FileUpload
+                      label="Front Side"
+                      required
+                      value={formData.aadharDocument}
+                      onUploadSuccess={(url) => setFormData(prev => ({ ...prev, aadharDocument: url }))}
+                    />
+                    <FileUpload
+                      label="Back Side"
+                      required
+                      value={formData.aadharDocumentBack}
+                      onUploadSuccess={(url) => setFormData(prev => ({ ...prev, aadharDocumentBack: url }))}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 pt-2">
+                  <FileUpload
+                    label="PAN Card"
                     required
-                    value={formData.idProof}
-                    onUploadSuccess={(url) => setFormData(prev => ({ ...prev, idProof: url }))}
+                    value={formData.panDocument}
+                    onUploadSuccess={(url) => setFormData(prev => ({ ...prev, panDocument: url }))}
                   />
                   <FileUpload 
                     label="Owner Photo"
@@ -680,7 +885,7 @@ export default function SellerSignUp() {
                     onUploadSuccess={(url) => setFormData(prev => ({ ...prev, profile: url }))}
                   />
                 </div>
-                
+
                 <div className="grid grid-cols-2 gap-4 pt-2">
                   <FileUpload 
                     label="Business License"
@@ -731,6 +936,13 @@ export default function SellerSignUp() {
                     <p className="text-xs text-red-500 mt-1.5 font-medium ml-1">{gstError}</p>
                   )}
                 </div>
+
+                <FileUpload
+                  label={formData.gstNumber ? "GST Certificate" : "GST Certificate (Optional)"}
+                  required={!!formData.gstNumber}
+                  value={formData.gstDocument}
+                  onUploadSuccess={(url) => setFormData(prev => ({ ...prev, gstDocument: url }))}
+                />
                 
                 <div className="pt-2 animate-in slide-in-from-top-2 duration-300">
                   <label className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">
@@ -753,6 +965,13 @@ export default function SellerSignUp() {
                     <p className="text-xs text-red-500 mt-1.5 font-medium ml-1">{fssaiError}</p>
                   )}
                 </div>
+
+                <FileUpload
+                  label={isFoodCategory ? "FSSAI License" : "FSSAI License (Optional)"}
+                  required={isFoodCategory}
+                  value={formData.fssaiLicense}
+                  onUploadSuccess={(url) => setFormData(prev => ({ ...prev, fssaiLicense: url }))}
+                />
               </div>
             )}
 

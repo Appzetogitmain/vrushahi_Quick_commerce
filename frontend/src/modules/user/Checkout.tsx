@@ -41,6 +41,16 @@ import { calculateProductPrice } from "../../utils/priceUtils";
 
 // const STORAGE_KEY = 'saved_address'; // Removed
 
+// Keeps a "Buy now" item while the customer is away on the bank's page
+const BUY_NOW_STORAGE_KEY = "pending_buy_now_item";
+
+const PAYMENT_RETURN_ERRORS: Record<string, string> = {
+  failed: "Payment was not completed. Please try again.",
+  late: "This order was cancelled because payment took too long. Your money will be refunded automatically.",
+  unconfirmed:
+    "We couldn't confirm your payment. If money was deducted, please check My Orders before paying again.",
+};
+
 // Similar products helper removed - using API
 
 export default function Checkout() {
@@ -62,6 +72,17 @@ export default function Checkout() {
   const location = useLocation();
   const buyNowItem = location.state?.buyNowItem;
 
+  // Set when the customer returns from the bank's page (see getPaymentCallbackUrl)
+  const [paymentReturn] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    return {
+      status: params.get("payment"),
+      orderId: params.get("orderId"),
+      isMultiSeller: params.get("multi") === "1",
+    };
+  });
+  const returnedPaid = paymentReturn.status === "success";
+
   const [savedAddresses, setSavedAddresses] = useState<OrderAddress[]>([]);
   const [selectedAddress, setSelectedAddress] = useState<OrderAddress | null>(
     null
@@ -78,8 +99,10 @@ export default function Checkout() {
   const [selectedCoupon, setSelectedCoupon] = useState<ApiCoupon | null>(null);
   const [showPartyPopper, setShowPartyPopper] = useState(false);
   const [hasAppliedCouponBefore, setHasAppliedCouponBefore] = useState(false);
-  const [showOrderSuccess, setShowOrderSuccess] = useState(false);
-  const [placedOrderId, setPlacedOrderId] = useState<string | null>(null);
+  const [showOrderSuccess, setShowOrderSuccess] = useState(returnedPaid);
+  const [placedOrderId, setPlacedOrderId] = useState<string | null>(
+    returnedPaid ? paymentReturn.orderId : null
+  );
   const [availableCoupons, setAvailableCoupons] = useState<ApiCoupon[]>([]);
   const [isValidatingCoupon, setIsValidatingCoupon] = useState(false);
   const [couponError, setCouponError] = useState<string | null>(null);
@@ -89,7 +112,7 @@ export default function Checkout() {
   const [showRazorpayCheckout, setShowRazorpayCheckout] = useState(false);
   const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<"COD" | "Online">("COD");
-  const [isMultiSellerCheckout, setIsMultiSellerCheckout] = useState(false);
+  const [isMultiSellerCheckout, setIsMultiSellerCheckout] = useState(paymentReturn.isMultiSeller);
 
   // Profile completion modal state
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -111,10 +134,36 @@ export default function Checkout() {
   const [isMapSelected, setIsMapSelected] = useState(false);
 
   // Check if user has placeholder data (needs profile completion)
-  const isPlaceholderUser =
-    user?.name === "User" || user?.email?.endsWith("@vrushahi.temp");
+  // Older accounts were created with a fake "<mobile>@kosil.temp" email;
+  // treat it as no email at all.
+  const isTempEmail = (email?: string) =>
+    !!email && /@(kosil|vrushahi)\.temp$/i.test(email);
+  const realEmail = isTempEmail(user?.email) ? "" : user?.email || "";
+  const isPlaceholderUser = !user?.name || user?.name === "User";
 
   // Removed redirect if empty to prevent silent kicks when location changes cause items to be filtered out.
+
+  // Back from the bank's page: tell the customer the result and clean the URL
+  useEffect(() => {
+    if (!paymentReturn.status) return;
+
+    const savedItem = sessionStorage.getItem(BUY_NOW_STORAGE_KEY);
+    sessionStorage.removeItem(BUY_NOW_STORAGE_KEY);
+
+    if (returnedPaid) {
+      showGlobalToast("Payment successful!", "success");
+      navigate("/checkout", { replace: true });
+    } else {
+      showGlobalToast(
+        PAYMENT_RETURN_ERRORS[paymentReturn.status] || PAYMENT_RETURN_ERRORS.failed,
+        "error"
+      );
+      navigate("/checkout", {
+        replace: true,
+        state: savedItem ? { buyNowItem: JSON.parse(savedItem) } : null,
+      });
+    }
+  }, []);
 
   // Prevent background scroll when modals are open
   useEffect(() => {
@@ -449,7 +498,7 @@ export default function Checkout() {
     if (!bypassProfileCheck && isPlaceholderUser) {
       setProfileFormData({
         name: user?.name === "User" ? "" : user?.name || "",
-        email: user?.email?.endsWith("@vrushahi.temp") ? "" : user?.email || "",
+        email: realEmail,
       });
       setShowProfileModal(true);
       return;
@@ -518,6 +567,11 @@ export default function Checkout() {
       const placedId = await addOrder(order);
       if (placedId) {
         if (paymentMethod === "Online") {
+          if (buyNowItem) {
+            sessionStorage.setItem(BUY_NOW_STORAGE_KEY, JSON.stringify(buyNowItem));
+          } else {
+            sessionStorage.removeItem(BUY_NOW_STORAGE_KEY);
+          }
           setPendingOrderId(placedId);
           setShowRazorpayCheckout(true);
         } else {
@@ -602,14 +656,14 @@ export default function Checkout() {
 
   // Handle profile completion submission
   const handleProfileSubmit = async () => {
-    if (!profileFormData.name.trim() || !profileFormData.email.trim()) {
-      setProfileError("Please enter both name and email");
+    if (!profileFormData.name.trim()) {
+      setProfileError("Please enter your name");
       return;
     }
 
-    // Validate email format
+    // Email is optional, but must be valid if provided
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(profileFormData.email)) {
+    if (profileFormData.email.trim() && !emailRegex.test(profileFormData.email.trim())) {
       setProfileError("Please enter a valid email address");
       return;
     }
@@ -629,7 +683,7 @@ export default function Checkout() {
           ...user,
           id: user?.id || "",
           name: response.data.name,
-          email: response.data.email,
+          email: response.data.email || "",
         });
 
         setShowProfileModal(false);
@@ -677,7 +731,7 @@ export default function Checkout() {
                 Complete Your Profile
               </h2>
               <p className="text-sm text-neutral-600 mb-4">
-                Please provide your name and email to continue with your order.
+                Please provide your name to continue with your order.
               </p>
 
               <div className="space-y-3">
@@ -702,7 +756,8 @@ export default function Checkout() {
 
                 <div>
                   <label className="block text-xs font-medium text-neutral-700 mb-1">
-                    Email Address
+                    Email Address{" "}
+                    <span className="text-neutral-400 font-normal">(optional)</span>
                   </label>
                   <input
                     type="email"
@@ -736,12 +791,10 @@ export default function Checkout() {
                     onClick={handleProfileSubmit}
                     disabled={
                       isUpdatingProfile ||
-                      !profileFormData.name.trim() ||
-                      !profileFormData.email.trim()
+                      !profileFormData.name.trim()
                     }
                     className={`flex-1 py-2.5 text-sm font-bold rounded-xl transition-all shadow-lg ${isUpdatingProfile ||
-                      !profileFormData.name.trim() ||
-                      !profileFormData.email.trim()
+                      !profileFormData.name.trim()
                       ? "bg-neutral-300 text-neutral-500 cursor-not-allowed"
                       : "bg-[#ff3269] text-white hover:bg-[#ff1f5a] shadow-pink-100"
                       }`}>
@@ -2033,7 +2086,7 @@ export default function Checkout() {
       amount={grandTotal}
       customerDetails={{
         name: user.name || "Customer",
-        email: user.email || "",
+        email: realEmail,
         phone: user.phone || "",
       }}
       onSuccess={(paymentId) => {

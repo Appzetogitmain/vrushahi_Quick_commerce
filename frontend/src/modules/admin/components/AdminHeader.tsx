@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
 import { getNotifications, type Notification, markMultipleAsRead } from "../../../services/api/admin/adminNotificationService";
+import { getAdminNotificationPath } from "../utils/notificationLink";
 import { useSocketManager } from "../../../hooks/useSocketManager";
 import vrushahiLogo from "@assets/vrumarket-logo/WhatsApp_Image_2026-07-29_at_16.30.57-removebg-preview.png";
 
@@ -30,17 +31,30 @@ export default function AdminHeader({
     userType: "Admin" 
   });
 
+  // Open the page a notification is about; general ones open the message
+  const openNotification = (notif: Notification) => {
+    setShowNotificationsDropdown(false);
+    const path = getAdminNotificationPath(notif);
+    if (path) navigate(path);
+    else navigate("/admin/notification", { state: { openNotification: notif } });
+  };
+
   // Show a browser alert once per notification
   const showBrowserAlert = (notif: Notification) => {
     if (notifiedIdsRef.current.has(notif._id)) return;
     notifiedIdsRef.current.add(notif._id);
     if (!("Notification" in window) || window.Notification.permission !== "granted") return;
     try {
-      new window.Notification("Vrushahi Admin: " + notif.title, {
+      const popup = new window.Notification("Vrushahi Admin: " + notif.title, {
         body: notif.message,
         icon: vrushahiLogo,
         tag: notif._id, // Same tag as the push message, so it is not shown twice
       });
+      popup.onclick = () => {
+        window.focus();
+        popup.close();
+        openNotification(notif);
+      };
     } catch (err) {
       // Android Chrome does not allow this; the push message covers it there
       console.warn("Could not show browser alert:", err);
@@ -271,20 +285,20 @@ export default function AdminHeader({
                 <div className="overflow-y-auto flex-1 max-h-64 divide-y divide-neutral-100">
                   {notifications.length > 0 ? (
                     notifications.map(notif => (
-                      <div
+                      <button
+                        type="button"
                         key={notif._id}
-                        onClick={() => {
-                          if (!notif.link?.startsWith("/")) return;
-                          navigate(notif.link);
-                          setShowNotificationsDropdown(false);
-                        }}
-                        className={`p-3 text-sm ${!notif.isRead ? 'bg-teal-50/50' : 'bg-white'} ${notif.link?.startsWith("/") ? 'cursor-pointer hover:bg-neutral-50' : ''}`}>
+                        onClick={() => openNotification(notif)}
+                        className={`block w-full text-left p-3 text-sm cursor-pointer hover:bg-neutral-50 ${!notif.isRead ? 'bg-teal-50/50' : 'bg-white'}`}>
                         <div className="font-semibold text-neutral-800 mb-1">{notif.title}</div>
                         <div className="text-neutral-600 line-clamp-2">{notif.message}</div>
                         <div className="text-xs text-neutral-400 mt-1">
                           {new Date(notif.createdAt || '').toLocaleString()}
                         </div>
-                      </div>
+                        {notif.actionLabel && (
+                          <div className="text-xs font-semibold text-teal-600 mt-1">{notif.actionLabel} →</div>
+                        )}
+                      </button>
                     ))
                   ) : (
                     <div className="py-4 px-4 text-center text-sm text-neutral-500">

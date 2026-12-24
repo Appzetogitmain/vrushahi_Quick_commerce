@@ -199,7 +199,9 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
   if (existingDelivery) {
     return res.status(409).json({
       success: false,
-      message: "Delivery partner already exists with this mobile or email",
+      message: existingDelivery.mobile === mobile
+        ? "This mobile number is already registered. Please tap Login to continue."
+        : "This email is already registered. Please use another email, or tap Login if this is your account.",
     });
   }
 

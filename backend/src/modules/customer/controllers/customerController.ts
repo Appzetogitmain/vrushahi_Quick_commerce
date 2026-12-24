@@ -7,6 +7,11 @@ import { asyncHandler } from "../../../utils/asyncHandler";
 import AuditLog from "../../../models/AuditLog";
 import { sendSmsOtp, verifySmsOtp } from "../../../services/otpService";
 
+// Older signups stored a fake "<mobile>@kosil.temp" email; never show it.
+const isPlaceholderEmail = (email?: string) =>
+  !!email && /@(kosil|vrushahi)\.temp$/i.test(email);
+const publicEmail = (email?: string) => (isPlaceholderEmail(email) ? "" : email || "");
+
 
 /**
  * Get customer profile
@@ -37,7 +42,7 @@ export const getProfile = asyncHandler(async (req: Request, res: Response) => {
       id: customer._id,
       name: customer.name,
       phone: customer.phone,
-      email: customer.email,
+      email: publicEmail(customer.email),
       dateOfBirth: customer.dateOfBirth,
       registrationDate: customer.registrationDate,
       status: customer.status,
@@ -82,22 +87,31 @@ export const updateProfile = asyncHandler(
     }
 
     // Update fields if provided
-    if (name) customer.name = name;
-    if (email) {
-      // Check if email is already taken by another customer
-      const existingCustomer = await Customer.findOne({
-        email,
-        _id: { $ne: userId },
-      });
+    if (name && name.trim()) customer.name = name.trim();
+    if (email !== undefined) {
+      const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
 
-      if (existingCustomer) {
-        return res.status(409).json({
-          success: false,
-          message: "Email already in use by another customer",
+      if (!cleanEmail) {
+        // Email is optional: an empty value clears it
+        customer.email = undefined;
+      } else {
+        // Check if email is already taken by another customer
+        const existingCustomer = await Customer.findOne({
+          email: cleanEmail,
+          _id: { $ne: userId },
         });
-      }
 
-      customer.email = email;
+        if (existingCustomer) {
+          return res.status(409).json({
+            success: false,
+            message: "Email already in use by another customer",
+          });
+        }
+
+        customer.email = cleanEmail;
+      }
+    } else if (customer.email && isPlaceholderEmail(customer.email)) {
+      customer.email = undefined;
     }
     if (dateOfBirth) customer.dateOfBirth = new Date(dateOfBirth);
     if (notificationPreferences) customer.notificationPreferences = { ...customer.notificationPreferences, ...notificationPreferences };
@@ -123,7 +137,7 @@ export const updateProfile = asyncHandler(
         id: customer._id,
         name: customer.name,
         phone: customer.phone,
-        email: customer.email,
+        email: publicEmail(customer.email),
         dateOfBirth: customer.dateOfBirth,
         registrationDate: customer.registrationDate,
         status: customer.status,

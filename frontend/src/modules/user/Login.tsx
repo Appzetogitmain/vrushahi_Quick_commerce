@@ -1,6 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { sendOTP, verifyOTP } from '../../services/api/auth/customerAuthService';
+import { sendOTP, verifyOTP, VerifyOTPResponse } from '../../services/api/auth/customerAuthService';
+
+type CustomerUser = VerifyOTPResponse['data']['user'];
+type ApiError = { response?: { data?: { message?: string } } };
+import { updateProfile } from '../../services/api/customerService';
 import { useAuth } from '../../context/AuthContext';
 import { registerFCMToken } from '../../services/pushNotificationService';
 import OTPInput from '../../components/OTPInput';
@@ -19,6 +23,11 @@ export default function Login() {
   const [error, setError] = useState('');
   const [showPolicy, setShowPolicy] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
+  // New users: after OTP verification we ask for their name (email optional)
+  // before signing them in.
+  const [pendingAuth, setPendingAuth] = useState<{ token: string; user: CustomerUser } | null>(null);
+  const [profileName, setProfileName] = useState('');
+  const [profileEmail, setProfileEmail] = useState('');
   const [policyType, setPolicyType] = useState<{ type: 'customer' | 'delivery' | 'seller', title?: string }>({ type: 'customer' });
   // On phones the on-screen keyboard covers the lower half of the screen. When
   // a field takes focus we shrink the artwork and scroll the field into view so
@@ -74,26 +83,69 @@ export default function Login() {
     try {
       const response = await verifyOTP(mobileNumber, otp, sessionId);
       if (response.success && response.data) {
-        login(response.data.token, {
-          id: response.data.user.id,
-          name: response.data.user.name,
-          phone: response.data.user.phone,
-          email: response.data.user.email,
-          walletAmount: response.data.user.walletAmount,
-          refCode: response.data.user.refCode,
-          status: response.data.user.status,
-          userType: 'Customer',
-        });
-
-        // Ensure FCM token is immediately registered/synced for this customer
-        registerFCMToken(true).catch((fcmErr) => {
-          console.warn('FCM token registration error on login:', fcmErr);
-        });
-
-        navigate('/');
+        const { token, user, isNewUser, needsProfile } = response.data;
+        if (isNewUser || needsProfile) {
+          setPendingAuth({ token, user });
+          setProfileName('');
+          setProfileEmail(user.email || '');
+          return;
+        }
+        completeLogin(token, user);
       }
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Invalid OTP. Please try again.');
+    } catch (err) {
+      setError((err as ApiError).response?.data?.message || 'Invalid OTP. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const completeLogin = (token: string, user: CustomerUser) => {
+    login(token, {
+      id: user.id,
+      name: user.name,
+      phone: user.phone,
+      email: user.email || '',
+      walletAmount: user.walletAmount,
+      refCode: user.refCode,
+      status: user.status,
+      userType: 'Customer',
+    });
+
+    // Ensure FCM token is immediately registered/synced for this customer
+    registerFCMToken(true).catch((fcmErr) => {
+      console.warn('FCM token registration error on login:', fcmErr);
+    });
+
+    navigate('/');
+  };
+
+  const handleProfileSubmit = async () => {
+    if (!pendingAuth) return;
+    const name = profileName.trim();
+    const email = profileEmail.trim();
+
+    if (name.length < 2) {
+      setError('Please enter your name');
+      return;
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setError('Please enter a valid email address or leave it empty');
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+    try {
+      const response = await updateProfile({ name, email }, pendingAuth.token);
+      if (response.success) {
+        completeLogin(pendingAuth.token, {
+          ...pendingAuth.user,
+          name: response.data.name,
+          email: response.data.email || '',
+        });
+      }
+    } catch (err) {
+      setError((err as ApiError).response?.data?.message || 'Could not save your details. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -141,13 +193,15 @@ export default function Login() {
             className={`text-[26px] sm:text-3xl font-black tracking-tight text-neutral-800 text-center mb-2 sm:mt-[-16px] ${
               keyboardOpen ? 'mt-3' : 'mt-[-16px]'
             }`}>
-            {showOTP ? 'Verification' : 'Welcome Back!'}
+            {pendingAuth ? 'Almost there!' : showOTP ? 'Verification' : 'Welcome Back!'}
           </h2>
           <p
             className={`text-neutral-500 text-center text-sm px-6 leading-relaxed transition-all duration-300 ${
               keyboardOpen ? 'mb-4' : 'mb-6'
             }`}>
-            {showOTP
+            {pendingAuth
+              ? 'Tell us your name to finish setting up your account.'
+              : showOTP
               ? `Enter the code sent to +91 ${mobileNumber}`
               : 'Groceries delivered in 24 minutes. Login to continue.'}
           </p>
@@ -159,7 +213,55 @@ export default function Login() {
           className="px-8 pb-8 scroll-mt-4"
           onFocusCapture={handleFieldFocus}
           onBlurCapture={() => setKeyboardOpen(false)}>
-          {!showOTP ? (
+          {pendingAuth ? (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-neutral-600 mb-1.5 ml-1">
+                  Full Name <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value.slice(0, 50))}
+                  className="block w-full px-4 py-3.5 bg-neutral-50 border border-neutral-200 rounded-2xl text-base font-semibold text-neutral-900 placeholder:font-normal placeholder-neutral-400 focus:outline-none focus:ring-4 focus:ring-[#ba9af7]/25 focus:border-[#ba9af7] focus:bg-white transition-all"
+                  placeholder="Enter your full name"
+                  autoComplete="name"
+                  disabled={loading}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-neutral-600 mb-1.5 ml-1">
+                  Email <span className="text-neutral-400 font-normal">(optional)</span>
+                </label>
+                <input
+                  type="email"
+                  value={profileEmail}
+                  onChange={(e) => setProfileEmail(e.target.value)}
+                  className="block w-full px-4 py-3.5 bg-neutral-50 border border-neutral-200 rounded-2xl text-base font-semibold text-neutral-900 placeholder:font-normal placeholder-neutral-400 focus:outline-none focus:ring-4 focus:ring-[#ba9af7]/25 focus:border-[#ba9af7] focus:bg-white transition-all"
+                  placeholder="Enter your email"
+                  autoComplete="email"
+                  disabled={loading}
+                />
+              </div>
+
+              {error && (
+                <div className="p-3 bg-red-50 border border-red-100 rounded-xl text-sm text-red-600 animate-fadeIn">
+                  {error}
+                </div>
+              )}
+
+              <button
+                onClick={handleProfileSubmit}
+                disabled={profileName.trim().length < 2 || loading}
+                className={`w-full py-3.5 px-6 rounded-2xl font-bold text-lg transition-all duration-200 ${profileName.trim().length >= 2 && !loading
+                  ? 'bg-[#ba9af7] text-white shadow-lg shadow-[#ba9af7]/40 hover:bg-[#a985f3]'
+                  : 'bg-neutral-100 text-neutral-400 cursor-not-allowed'
+                  }`}
+              >
+                {loading ? 'Saving...' : 'Continue'}
+              </button>
+            </div>
+          ) : !showOTP ? (
             <div className="space-y-4">
               <div className="relative group">
                 <div className="absolute inset-y-0 left-0 pl-4 pr-3 flex items-center pointer-events-none">

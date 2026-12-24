@@ -13,7 +13,7 @@ import {
 // @route   GET /api/seller/subscription/plans
 // @access  Public (for registration) or Private (for renewal)
 export const getActiveSubscriptionPlans = asyncHandler(async (_req: Request, res: Response) => {
-  const plans = await SubscriptionPlan.find({ isActive: true }).sort({ duration: 1, actualPrice: 1 });
+  const plans = await SubscriptionPlan.find({ isActive: true, isDeleted: { $ne: true } }).sort({ duration: 1, actualPrice: 1 });
   res.json({ success: true, data: plans });
 });
 

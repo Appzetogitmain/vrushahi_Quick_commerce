@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import AppSettings from "../../../models/AppSettings";
+import { notifySellersOfMaxRadius } from "../../../services/radiusSettingsService";
 import PaymentMethod from "../../../models/PaymentMethod";
 
 /**
@@ -36,6 +37,16 @@ export const updateAppSettings = asyncHandler(
     updateData.updatedBy = req.user?.userId;
 
     let settings = await AppSettings.findOne();
+    const previousMaxSellerRadius = settings?.maxSellerRadiusKm;
+
+    const priorityRadius = Number(updateData.riderPriorityRadiusKm ?? settings?.riderPriorityRadiusKm ?? 7);
+    const maxRadius = Number(updateData.riderMaxRadiusKm ?? settings?.riderMaxRadiusKm ?? 25);
+    if (priorityRadius > maxRadius) {
+      return res.status(400).json({
+        success: false,
+        message: "Rider priority radius cannot be more than the maximum search radius",
+      });
+    }
 
     if (!settings) {
       settings = await AppSettings.create(updateData);
@@ -44,6 +55,13 @@ export const updateAppSettings = asyncHandler(
         new: true,
         runValidators: true,
       });
+    }
+
+    // Applies to every seller straight away; let them know in the background
+    if (settings && settings.maxSellerRadiusKm !== previousMaxSellerRadius) {
+      notifySellersOfMaxRadius(settings.maxSellerRadiusKm).catch((err) =>
+        console.error("Error notifying sellers of the new radius:", err)
+      );
     }
 
     return res.status(200).json({
@@ -154,7 +172,7 @@ export const updateSMSGatewaySettings = asyncHandler(
 export const getPublicAppSettings = asyncHandler(
   async (_req: Request, res: Response) => {
     const settings = await AppSettings.findOne().select(
-      "appName supportEmail supportPhone"
+      "appName supportEmail supportPhone maxSellerRadiusKm"
     );
 
     return res.status(200).json({

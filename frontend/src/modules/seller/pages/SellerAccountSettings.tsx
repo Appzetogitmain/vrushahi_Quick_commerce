@@ -1,26 +1,66 @@
-import React, { useState, useEffect } from 'react';
+import { limitRadius, useMaxSellerRadius } from '../../../hooks/useMaxSellerRadius';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Info } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { getSellerProfile, updateSellerProfile, sendDeleteOtp, deleteSellerAccount } from '../../../services/api/auth/sellerAuthService';
 import { useAuth } from '../../../context/AuthContext';
 import { getCategories, Category } from '../../../services/api/categoryService';
-import { uploadImage } from '../../../services/api/uploadService';
+import { uploadImage, uploadDocument, getImageUrl } from '../../../services/api/uploadService';
+import { prepareFileForUpload, DOCUMENT_ACCEPT } from '../../../utils/imageUpload';
 import GoogleMapsAutocomplete from '../../../components/GoogleMapsAutocomplete';
 import LocationPickerMap from '../../../components/LocationPickerMap';
+import FileUpload from '../../../components/FileUpload';
+import { isValidAadhaarNumber } from '../../../utils/aadhaar';
+
+/** Uploadable legal documents shown under Account Settings → Legal Documents. */
+const LEGAL_DOCUMENTS = [
+  { key: 'aadharDocument', label: 'Aadhaar Card (Front)' },
+  { key: 'aadharDocumentBack', label: 'Aadhaar Card (Back)' },
+  { key: 'panDocument', label: 'PAN Card' },
+  { key: 'gstDocument', label: 'GST Certificate' },
+  { key: 'businessLicense', label: 'Business License' },
+  { key: 'idProof', label: 'ID Proof (Aadhar/PAN)' },
+] as const;
+type LegalDocumentKey = typeof LEGAL_DOCUMENTS[number]['key'];
+
+/**
+ * Documents and numbers an admin verifies. Changing any of them while approved
+ * sends the store back for review (the backend enforces this too).
+ */
+const VERIFICATION_FIELDS = [
+  'aadharNumber', 'aadharDocument', 'aadharDocumentBack', 'panCard', 'panDocument', 'gstNumber', 'taxNumber',
+  'gstDocument', 'businessLicense', 'fssaiLicNo', 'fssaiLicense', 'idProof',
+] as const;
+const REVERIFY_FROM_STATUSES = ['Approved', 'Payment Pending'];
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const snapshotVerificationFields = (data: any): Record<string, string> =>
+  Object.fromEntries(
+    VERIFICATION_FIELDS.map(key => [key, String(data?.[key] ?? '').replace(/\s/g, '').toUpperCase()])
+  );
 import { calculateProfileCompletion } from '../utils/profileCompletion';
 import { useToast } from '../../../context/ToastContext';
 import { validateEmail } from '../../../utils/validation';
+import { reverseGeocode, getCurrentCoords, movedEnough, isValidPincode } from '../../../utils/shopLocation';
+
+/** Keep in sync with STORE_DESCRIPTION_MAX_LENGTH in backend sellerAuthController.ts */
+const STORE_DESCRIPTION_MAX_LENGTH = 200;
 
 const SellerAccountSettings = () => {
   const navigate = useNavigate();
   const { user, updateUser, logout } = useAuth();
   const { showToast } = useToast();
+  const maxSellerRadius = useMaxSellerRadius();
   const [activeTab, setActiveTab] = useState('profile');
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [categories, setCategories] = useState<Category[]>([]);
   const [saveLoading, setSaveLoading] = useState(false);
+  const [locating, setLocating] = useState(false);
+  // Point the shown address/pincode belong to; the map's first idle event must not overwrite the saved address.
+  const lastGeocodedRef = useRef<{ lat: number; lng: number } | null>(null);
+  const savedVerificationRef = useRef<Record<string, string>>({});
 
   // Delete Account States & Flow
   const [deleteStep, setDeleteStep] = useState(0); // 0 = Closed, 1 = Warning, 2 = OTP Re-Auth, 3 = Confirmation Text
@@ -114,15 +154,23 @@ const SellerAccountSettings = () => {
     address: '',
     city: '',
     searchLocation: '',
+    pincode: '',
     latitude: '',
     longitude: '',
     serviceRadiusKm: '10',
     panCard: '',
     idProof: '',
+    aadharNumber: '',
+    aadharDocument: '',
+    aadharDocumentBack: '',
+    panDocument: '',
+    gstDocument: '',
     businessLicense: '',
     fssaiLicNo: '',
+    fssaiLicense: '',
     taxName: '',
     taxNumber: '',
+    gstNumber: '',
     tanNumber: '',
     accountName: '',
     bankName: '',
@@ -158,6 +206,44 @@ const SellerAccountSettings = () => {
     }
   };
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rememberSavedCoords = (data: any) => {
+    const lat = parseFloat(data.latitude ?? data.location?.coordinates?.[1]);
+    const lng = parseFloat(data.longitude ?? data.location?.coordinates?.[0]);
+    lastGeocodedRef.current = !isNaN(lat) && !isNaN(lng) ? { lat, lng } : null;
+  };
+
+  const applyReverseGeocode = async (lat: number, lng: number) => {
+    lastGeocodedRef.current = { lat, lng };
+    const res = await reverseGeocode(lat, lng);
+    if (!res) return;
+    setSellerData(prev => ({
+      ...prev,
+      searchLocation: res.address,
+      address: res.address,
+      city: res.city || prev.city,
+      pincode: res.pincode || prev.pincode,
+    }));
+  };
+
+  const handleUseCurrentLocation = async () => {
+    setLocating(true);
+    try {
+      const { lat, lng } = await getCurrentCoords();
+      setSellerData(prev => ({ ...prev, latitude: lat.toString(), longitude: lng.toString() }));
+      await applyReverseGeocode(lat, lng);
+    } catch (err) {
+      showToast((err as Error).message, 'error');
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  const handleMapLocationSelect = (lat: number, lng: number) => {
+    setSellerData(prev => ({ ...prev, latitude: lat.toString(), longitude: lng.toString() }));
+    if (movedEnough(lastGeocodedRef.current, lat, lng)) applyReverseGeocode(lat, lng);
+  };
+
   const fetchProfile = async () => {
     try {
       setLoading(true);
@@ -170,10 +256,13 @@ const SellerAccountSettings = () => {
           ...data,
           latitude: data.latitude || (locationCoords[1]?.toString() || ''),
           longitude: data.longitude || (locationCoords[0]?.toString() || ''),
+          pincode: data.pincode || '',
           searchLocation: data.searchLocation || data.address || '',
           serviceRadiusKm: (data.serviceRadiusKm || 10).toString(),
           workingHours: data.workingHours || { open: '09:00', close: '21:00', workingDays: [] }
         });
+        rememberSavedCoords(data);
+        savedVerificationRef.current = snapshotVerificationFields(data);
       } else {
         showToast(response.message || 'Failed to fetch profile', 'error');
       }
@@ -189,6 +278,16 @@ const SellerAccountSettings = () => {
     
     if (name === 'sellerName' && value !== '' && /[^a-zA-Z\s]/.test(value)) {
       showToast('Only alphabetic characters and spaces are allowed in seller name', 'error');
+      return;
+    }
+
+    if (name === 'panCard') {
+      setSellerData(prev => ({ ...prev, panCard: value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) }));
+      return;
+    }
+
+    if (name === 'aadharNumber') {
+      setSellerData(prev => ({ ...prev, aadharNumber: value.replace(/\D/g, '').slice(0, 12) }));
       return;
     }
 
@@ -234,21 +333,28 @@ const SellerAccountSettings = () => {
     });
   };
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'logo' | 'storeBanner' | 'profile' | 'storeImage' | 'idProof' | 'businessLicense') => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>, type: 'logo' | 'storeBanner' | 'profile' | 'storeImage' | LegalDocumentKey) => {
+    const picked = e.target.files?.[0];
+    e.target.value = ''; // allow re-selecting the same file after an error
+    if (!picked) return;
 
-    // Check file size (1MB = 1048576 bytes)
-    if (file.size > 1048576) {
-      showToast('Image size must be less than 1MB', 'error');
+    // Legal documents (Aadhaar, PAN, GST, license…) accept images or PDF
+    const isDocument = LEGAL_DOCUMENTS.some(doc => doc.key === type);
+
+    // Validates type + 5 MB limit and compresses the photo before upload
+    const prepared = await prepareFileForUpload(picked, { allowPdf: isDocument });
+    if (!prepared.file) {
+      showToast(prepared.error || 'Invalid file', 'error');
       return;
     }
 
     try {
       setSaveLoading(true);
-      
-      const result = await uploadImage(file, 'vrushahi/sellers');
-      
+
+      const result = isDocument
+        ? await uploadDocument(prepared.file)
+        : await uploadImage(prepared.file, 'vrushahi/sellers');
+
       setSellerData(prev => ({
         ...prev,
         [type]: result.secureUrl
@@ -256,7 +362,7 @@ const SellerAccountSettings = () => {
       
     } catch (err: any) {
       console.error('Upload error:', err);
-      const message = err.response?.data?.message || err.message || 'Failed to upload image';
+      const message = err.response?.data?.message || err.message || 'Failed to upload file';
       showToast(message, 'error');
     } finally {
       setSaveLoading(false);
@@ -353,6 +459,24 @@ const SellerAccountSettings = () => {
         return;
       }
 
+      if (!sellerData.panDocument) {
+        showToast('Please upload your PAN card (Bank & Tax → Legal Documents)', 'error');
+        setSaveLoading(false);
+        return;
+      }
+
+      if ((sellerData.taxNumber || sellerData.gstNumber) && !sellerData.gstDocument) {
+        showToast('Please upload your GST certificate for the GST number provided (Bank & Tax → Legal Documents)', 'error');
+        setSaveLoading(false);
+        return;
+      }
+
+      if (sellerData.aadharNumber && !isValidAadhaarNumber(sellerData.aadharNumber)) {
+        showToast('Please enter a valid 12-digit Aadhaar number', 'error');
+        setSaveLoading(false);
+        return;
+      }
+
       if (sellerData.taxNumber && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[A-Z0-9]{3}$/.test(sellerData.taxNumber)) {
         showToast('GSTIN is invalid. Must be exactly 15 characters (e.g., 22AAAAA0000A1Z5)', 'error');
         setSaveLoading(false);
@@ -372,12 +496,37 @@ const SellerAccountSettings = () => {
         return;
       }
 
-      // Validate service radius
-      const radius = parseFloat(sellerData.serviceRadiusKm);
-      if (isNaN(radius) || radius < 0.1 || radius > 100) {
-        showToast('Service radius must be between 0.1 and 100 kilometers', 'error');
+      if (sellerData.pincode && !isValidPincode(sellerData.pincode)) {
+        showToast('Please enter a valid 6-digit PIN code', 'error');
         setSaveLoading(false);
         return;
+      }
+
+      // Validate service radius
+      const radius = limitRadius(parseFloat(sellerData.serviceRadiusKm), maxSellerRadius);
+      if (isNaN(radius) || radius < 0.1) {
+        showToast('Please select a service radius', 'error');
+        setSaveLoading(false);
+        return;
+      }
+
+      // Warn an approved seller that changing documents sends the store for review
+      const current = snapshotVerificationFields(sellerData);
+      const documentsChanged = VERIFICATION_FIELDS.some(
+        key => current[key] !== savedVerificationRef.current[key]
+      );
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const currentStatus = (sellerData as any).status;
+      if (documentsChanged && REVERIFY_FROM_STATUSES.includes(currentStatus)) {
+        const confirmed = window.confirm(
+          'You changed your verification documents.\n\n' +
+          'Your store will be sent back to the admin for verification and will be hidden from customers until it is approved again.\n\n' +
+          'Do you want to continue?'
+        );
+        if (!confirmed) {
+          setSaveLoading(false);
+          return;
+        }
       }
 
       const updateData = {
@@ -388,16 +537,18 @@ const SellerAccountSettings = () => {
       const response = await updateSellerProfile(updateData);
       if (response.success) {
         setIsEditing(false);
-        showToast('Profile updated successfully!', 'success');
         const data = response.data;
         const locationCoords = data.location?.coordinates || [];
         setSellerData({
           ...data,
           latitude: data.latitude || (locationCoords[1]?.toString() || ''),
           longitude: data.longitude || (locationCoords[0]?.toString() || ''),
+          pincode: data.pincode || '',
           searchLocation: data.searchLocation || data.address || '',
           serviceRadiusKm: (data.serviceRadiusKm || 10).toString(),
         });
+        rememberSavedCoords(data);
+        savedVerificationRef.current = snapshotVerificationFields(data);
         if (updateUser) {
           updateUser({
             ...user,
@@ -405,7 +556,11 @@ const SellerAccountSettings = () => {
             id: data._id || user?.id
           });
         }
-        showToast('Profile updated successfully!', 'success');
+        if (response.reverificationRequired) {
+          showToast(response.message || 'Documents sent to admin for verification', 'info', 7000);
+        } else {
+          showToast('Profile updated successfully!', 'success');
+        }
       } else {
         showToast(response.message || 'Failed to update profile', 'error');
       }
@@ -471,6 +626,12 @@ const SellerAccountSettings = () => {
       )
     },
   ];
+
+  // The admin's maximum applies even if the seller picked more earlier
+  const currentRadius = limitRadius(parseFloat(sellerData.serviceRadiusKm) || 10, maxSellerRadius);
+  const radiusOptions = [...new Set([1, 2, 5, 10, 20, 50, currentRadius, maxSellerRadius ?? currentRadius])]
+    .filter(km => limitRadius(km, maxSellerRadius) === km)
+    .sort((a, b) => a - b);
 
   const { percentage } = calculateProfileCompletion(sellerData);
 
@@ -586,7 +747,7 @@ const SellerAccountSettings = () => {
                           <div className="relative group">
                             <div className="absolute inset-0 bg-gradient-to-tr from-teal-500 to-emerald-500 rounded-full blur opacity-25 group-hover:opacity-40 transition-opacity"></div>
                             <img
-                              src={sellerData.profile || 'https://placehold.co/150'}
+                              src={getImageUrl(sellerData.profile) || 'https://placehold.co/150'}
                               alt="Profile"
                               className="relative w-32 h-32 rounded-full object-cover border-4 border-white shadow-md bg-white"
                             />
@@ -654,7 +815,7 @@ const SellerAccountSettings = () => {
                           <div className="relative group flex-shrink-0">
                             <div className="w-24 h-24 rounded-xl bg-gray-50 border border-gray-200 flex items-center justify-center overflow-hidden">
                               <img
-                                src={sellerData.logo || 'https://placehold.co/100'}
+                                src={getImageUrl(sellerData.logo) || 'https://placehold.co/100'}
                                 alt="Store Logo"
                                 className="w-full h-full object-contain"
                               />
@@ -671,13 +832,13 @@ const SellerAccountSettings = () => {
                               </label>
                             )}
                           </div>
-                          <div>
-                            <h3 className="text-xl font-bold text-gray-900">{sellerData.storeName || 'Store Name'}</h3>
-                            <div className="flex flex-col gap-1 mt-1">
+                          <div className="w-full min-w-0 sm:w-auto sm:flex-1">
+                            <h3 className="text-xl font-bold text-gray-900 text-center sm:text-left break-words">{sellerData.storeName || 'Store Name'}</h3>
+                            <div className="flex flex-col items-center sm:items-start gap-1 mt-1">
                               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-teal-100 text-teal-700 w-fit uppercase tracking-wide">
                                 {sellerData.category || 'Category'}
                               </span>
-                              <div className="bg-purple-100 text-purple-700 px-3 py-2 rounded-lg text-xs font-semibold mt-1 inline-flex items-center w-max border border-purple-200">
+                              <div className="bg-purple-100 text-purple-700 px-3 py-2 rounded-lg text-xs font-semibold mt-1 inline-flex items-center max-w-full border border-purple-200">
                                 <Info size={14} className="mr-1.5 flex-shrink-0" />
                                 Recommended logo: 500x500px (1:1 ratio). Max 1MB.
                               </div>
@@ -698,7 +859,8 @@ const SellerAccountSettings = () => {
                               <>
                                 <GoogleMapsAutocomplete
                                   value={sellerData.searchLocation || sellerData.address || ''}
-                                  onChange={(address: string, lat: number, lng: number, placeName: string, components?: { city?: string; state?: string }) => {
+                                  onChange={(address: string, lat: number, lng: number, _placeName: string, components?: { city?: string; state?: string; pincode?: string }) => {
+                                    lastGeocodedRef.current = { lat, lng };
                                     setSellerData(prev => ({
                                       ...prev,
                                       searchLocation: address,
@@ -706,12 +868,27 @@ const SellerAccountSettings = () => {
                                       longitude: lng.toString(),
                                       address: address,
                                       city: components?.city || prev.city,
+                                      pincode: components?.pincode || '',
                                     }));
+                                    if (!components?.pincode) applyReverseGeocode(lat, lng);
                                   }}
                                   placeholder="Search and select your store location..."
                                   disabled={!isEditing}
                                   required
                                 />
+                                <button
+                                  type="button"
+                                  onClick={handleUseCurrentLocation}
+                                  disabled={locating}
+                                  className="mt-3 w-full flex items-center justify-center gap-2 py-2.5 rounded-lg border-2 border-teal-600 text-teal-700 font-semibold text-sm hover:bg-teal-50 transition-all disabled:opacity-60"
+                                >
+                                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-5 h-5">
+                                    <circle cx="12" cy="12" r="3" />
+                                    <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                                    <circle cx="12" cy="12" r="7" />
+                                  </svg>
+                                  {locating ? 'Detecting your location...' : 'Use my current location'}
+                                </button>
                                   <div className="mt-4 animate-fadeIn">
                                     <p className="text-sm font-medium text-neutral-700 mb-2">
                                       Exact Location <span className="text-teal-600 text-xs font-normal">(Move the map to place the pin on your store's entrance)</span>
@@ -719,17 +896,15 @@ const SellerAccountSettings = () => {
                                     <LocationPickerMap
                                       initialLat={parseFloat(sellerData.latitude) || 26.9124}
                                       initialLng={parseFloat(sellerData.longitude) || 75.7873}
-                                      onLocationSelect={(lat, lng) => {
-                                        setSellerData(prev => ({
-                                          ...prev,
-                                          latitude: lat.toString(),
-                                          longitude: lng.toString()
-                                        }));
-                                      }}
+                                      onLocationSelect={handleMapLocationSelect}
                                     />
-                                    <p className="mt-1 text-xs text-neutral-500 text-center">
-                                      Selected Coordinates: {sellerData.latitude || 'Not selected'}, {sellerData.longitude || 'Not selected'}
-                                    </p>
+                                    <div className="mt-2 flex items-start gap-2 px-4 py-3 rounded-lg bg-teal-50 text-sm">
+                                      <span className="mt-0.5">📍</span>
+                                      <div className="flex-1 min-w-0">
+                                        <p className="text-neutral-700 leading-snug">{sellerData.address || 'Move the map to place the pin on your store'}</p>
+                                        <p className="mt-1 font-semibold text-teal-700">PIN Code: {sellerData.pincode || '—'}</p>
+                                      </div>
+                                    </div>
                                   </div>
                               </>
                             ) : (
@@ -746,23 +921,39 @@ const SellerAccountSettings = () => {
                           <InputGroup label="City" name="city" value={sellerData.city} onChange={handleInputChange} disabled={!isEditing} />
 
                           <div className="space-y-1.5">
+                            <label className="text-sm font-semibold text-gray-700 ml-1">PIN Code</label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={6}
+                              value={sellerData.pincode || ''}
+                              onChange={(e) => setSellerData(prev => ({ ...prev, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
+                              disabled={!isEditing}
+                              placeholder="e.g. 400001"
+                              className="w-full px-4 py-2.5 rounded-lg border border-gray-300 disabled:bg-gray-50/50 disabled:text-gray-500 focus:outline-none focus:border-teal-500"
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
                             <label className="text-sm font-semibold text-gray-700 ml-1">
                               Service Radius (KM) <span className="text-red-500">*</span>
                             </label>
                             <select
                               name="serviceRadiusKm"
-                              value={sellerData.serviceRadiusKm}
+                              value={currentRadius}
                               onChange={handleInputChange}
                               disabled={!isEditing}
                               className="w-full px-4 py-2.5 rounded-lg border border-gray-300 focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 outline-none disabled:bg-gray-50/50 disabled:text-gray-500 transition-all appearance-none bg-white"
                             >
-                              <option value="1">1 km</option>
-                              <option value="2">2 km</option>
-                              <option value="5">5 km</option>
-                              <option value="10">10 km</option>
-                              <option value="20">20 km</option>
-                              <option value="50">50 km</option>
+                              {radiusOptions.map(km => (
+                                <option key={km} value={km}>{km} km</option>
+                              ))}
                             </select>
+                            {maxSellerRadius !== null && (
+                              <p className="mt-1 text-xs font-medium text-teal-700">
+                                Maximum radius set by admin for all sellers: {maxSellerRadius} km
+                              </p>
+                            )}
                             {isEditing && (
                               <p className="mt-1 text-xs text-gray-500">
                                 Products will be shown to users within this radius from your store location
@@ -780,7 +971,7 @@ const SellerAccountSettings = () => {
                           <label className="text-sm font-semibold text-gray-700 ml-1">Store Banner <span className="text-xs font-normal text-teal-700">(Recommended: 3:1 wide, e.g. 1200x400px)</span></label>
                           <div className="relative group rounded-xl overflow-hidden bg-gray-100 border-2 border-dashed border-gray-300 aspect-[21/9] transition-all hover:border-teal-300">
                             <img
-                              src={sellerData.storeBanner || 'https://placehold.co/1200x400?text=Store+Banner'}
+                              src={getImageUrl(sellerData.storeBanner) || 'https://placehold.co/1200x400?text=Store+Banner'}
                               alt="Store Banner"
                               className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                             />
@@ -798,7 +989,7 @@ const SellerAccountSettings = () => {
                               </label>
                             )}
                           </div>
-                          <div className="bg-purple-100 text-purple-700 px-3 py-2 rounded-lg text-xs font-semibold mt-2 inline-flex items-center w-max border border-purple-200">
+                          <div className="bg-purple-100 text-purple-700 px-3 py-2 rounded-lg text-xs font-semibold mt-2 inline-flex items-center max-w-full border border-purple-200">
                             <Info size={14} className="mr-1.5 flex-shrink-0" />
                             Recommended size: 1200x400px (3:1 ratio). Max 1MB. Supports JPG, PNG.
                           </div>
@@ -808,7 +999,7 @@ const SellerAccountSettings = () => {
                           <label className="text-sm font-semibold text-gray-700 ml-1">Real Store Image <span className="text-xs font-normal text-teal-700">(Recommended: 4:3, e.g. 800x600px)</span></label>
                           <div className="relative group rounded-xl overflow-hidden bg-gray-100 border-2 border-dashed border-gray-300 aspect-video transition-all hover:border-teal-300">
                             <img
-                              src={sellerData.storeImage || 'https://placehold.co/800x450?text=Store+Image'}
+                              src={getImageUrl(sellerData.storeImage) || 'https://placehold.co/800x450?text=Store+Image'}
                               alt="Real Store Image"
                               className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                             />
@@ -851,10 +1042,14 @@ const SellerAccountSettings = () => {
                             value={sellerData.storeDescription || ''}
                             onChange={handleInputChange}
                             disabled={!isEditing}
+                            maxLength={STORE_DESCRIPTION_MAX_LENGTH}
                             rows={6}
                             placeholder="Tell customers about your store, specialty, and heritage..."
                             className="w-full px-4 py-3 rounded-lg border border-gray-300 focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 outline-none disabled:bg-gray-50/50 disabled:text-gray-500 transition-all resize-none leading-relaxed"
                           />
+                          <p className={`text-xs text-right ${(sellerData.storeDescription || '').length > STORE_DESCRIPTION_MAX_LENGTH ? 'text-red-500 font-semibold' : 'text-gray-400'}`}>
+                            {(sellerData.storeDescription || '').length}/{STORE_DESCRIPTION_MAX_LENGTH} characters
+                          </p>
                         </div>
                       </div>
                     )}
@@ -888,6 +1083,7 @@ const SellerAccountSettings = () => {
                           </div>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-8 bg-gray-50/50 p-6 rounded-xl border border-gray-100">
                             <InputGroup label="PAN Card Number" name="panCard" value={sellerData.panCard} onChange={handleInputChange} disabled={!isEditing} />
+                            <InputGroup label="Aadhaar Number" name="aadharNumber" value={(sellerData.aadharNumber || '').replace(/(\d{4})(?=\d)/g, '$1 ')} onChange={handleInputChange} disabled={!isEditing} placeholder="XXXX XXXX XXXX" autoComplete="off" />
                             <InputGroup label="Tax Number (GST)" name="taxNumber" value={sellerData.taxNumber} onChange={handleInputChange} disabled={!isEditing} />
                             <InputGroup label="TAN Number" name="tanNumber" value={sellerData.tanNumber} onChange={handleInputChange} disabled={!isEditing} />
                             <InputGroup label="FSSAI License No." name="fssaiLicNo" value={sellerData.fssaiLicNo} onChange={handleInputChange} disabled={!isEditing} placeholder="For food categories" />
@@ -902,52 +1098,59 @@ const SellerAccountSettings = () => {
                             <h4 className="text-lg font-bold text-gray-900">Legal Documents</h4>
                           </div>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                            <div className="space-y-3">
-                              <label className="text-sm font-semibold text-gray-700 ml-1">ID Proof (Aadhar/PAN)</label>
-                              <div className="relative group rounded-xl overflow-hidden bg-gray-100 border-2 border-dashed border-gray-300 aspect-[4/3] transition-all hover:border-teal-300">
-                                <img
-                                  src={sellerData.idProof || 'https://placehold.co/400x300?text=ID+Proof'}
-                                  alt="ID Proof"
-                                  className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-                                />
-                                {isEditing && (
-                                  <label className="absolute inset-0 flex items-center justify-center bg-black/40 cursor-pointer opacity-0 group-hover:opacity-100 transition-all duration-300 backdrop-blur-sm">
-                                    <input
-                                      type="file"
-                                      className="hidden"
-                                      accept="image/*"
-                                      onChange={(e) => handleImageUpload(e, 'idProof')}
-                                    />
-                                    <div className="bg-white/20 p-4 rounded-full border border-white/30 backdrop-blur-md">
-                                      <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
-                                    </div>
-                                  </label>
-                                )}
+                            {LEGAL_DOCUMENTS
+                              // The old combined "ID Proof" upload only shows for sellers who have one
+                              .filter(doc => doc.key !== 'idProof' || !!sellerData.idProof)
+                              .map(doc => (
+                              <div key={doc.key} className="space-y-3">
+                                <label className="text-sm font-semibold text-gray-700 ml-1">{doc.label}</label>
+                                <div className="relative group rounded-xl overflow-hidden bg-gray-100 border-2 border-dashed border-gray-300 aspect-[4/3] transition-all hover:border-teal-300">
+                                  <DocumentPreview path={sellerData[doc.key]} alt={doc.label} placeholder={`https://placehold.co/400x300?text=${encodeURIComponent(doc.label)}`} />
+                                  {isEditing && (
+                                    <label className="absolute inset-0 flex items-center justify-center bg-black/40 cursor-pointer opacity-0 group-hover:opacity-100 transition-all duration-300 backdrop-blur-sm">
+                                      <input
+                                        type="file"
+                                        className="hidden"
+                                        accept={DOCUMENT_ACCEPT}
+                                        onChange={(e) => handleImageUpload(e, doc.key)}
+                                      />
+                                      <div className="bg-white/20 p-4 rounded-full border border-white/30 backdrop-blur-md">
+                                        <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
+                                      </div>
+                                    </label>
+                                  )}
+                                </div>
                               </div>
-                            </div>
+                            ))}
 
                             <div className="space-y-3">
-                              <label className="text-sm font-semibold text-gray-700 ml-1">Business License</label>
-                              <div className="relative group rounded-xl overflow-hidden bg-gray-100 border-2 border-dashed border-gray-300 aspect-[4/3] transition-all hover:border-teal-300">
-                                <img
-                                  src={sellerData.businessLicense || 'https://placehold.co/400x300?text=Business+License'}
-                                  alt="Business License"
-                                  className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                              {isEditing ? (
+                                <FileUpload
+                                  label="FSSAI License"
+                                  value={sellerData.fssaiLicense}
+                                  onUploadSuccess={(url) => setSellerData(prev => ({ ...prev, fssaiLicense: url }))}
                                 />
-                                {isEditing && (
-                                  <label className="absolute inset-0 flex items-center justify-center bg-black/40 cursor-pointer opacity-0 group-hover:opacity-100 transition-all duration-300 backdrop-blur-sm">
-                                    <input
-                                      type="file"
-                                      className="hidden"
-                                      accept="image/*"
-                                      onChange={(e) => handleImageUpload(e, 'businessLicense')}
-                                    />
-                                    <div className="bg-white/20 p-4 rounded-full border border-white/30 backdrop-blur-md">
-                                      <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
-                                    </div>
-                                  </label>
-                                )}
-                              </div>
+                              ) : (
+                                <>
+                                  <label className="text-sm font-semibold text-gray-700 ml-1">FSSAI License</label>
+                                  {sellerData.fssaiLicense ? (
+                                    <a
+                                      href={getImageUrl(sellerData.fssaiLicense)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="flex items-center justify-center rounded-xl overflow-hidden bg-gray-100 border-2 border-dashed border-gray-300 aspect-[4/3] hover:border-teal-300 transition-all"
+                                    >
+                                      {sellerData.fssaiLicense.toLowerCase().endsWith('.pdf') ? (
+                                        <span className="text-sm font-bold text-teal-600 uppercase">View PDF</span>
+                                      ) : (
+                                        <img src={getImageUrl(sellerData.fssaiLicense)} alt="FSSAI License" className="w-full h-full object-cover" />
+                                      )}
+                                    </a>
+                                  ) : (
+                                    <p className="text-sm text-gray-400 italic ml-1">Not uploaded. Click edit to add it.</p>
+                                  )}
+                                </>
+                              )}
                             </div>
                           </div>
                         </section>
@@ -1206,6 +1409,33 @@ const SellerAccountSettings = () => {
         </>
       )}
     </div>
+  );
+};
+
+/** Shows an uploaded document: a thumbnail for images, a "View PDF" link for PDFs. */
+const DocumentPreview = ({ path, alt, placeholder }: { path?: string; alt: string; placeholder: string }) => {
+  if (path && path.split('?')[0].toLowerCase().endsWith('.pdf')) {
+    return (
+      <a
+        href={getImageUrl(path)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="w-full h-full flex flex-col items-center justify-center gap-2 bg-white text-teal-600 hover:text-teal-700"
+      >
+        <svg className="w-12 h-12 text-red-500" fill="none" stroke="currentColor" strokeWidth="1.5" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+        </svg>
+        <span className="text-sm font-bold uppercase">View PDF</span>
+      </a>
+    );
+  }
+  return (
+    <img
+      src={getImageUrl(path) || placeholder}
+      alt={alt}
+      className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+    />
   );
 };
 

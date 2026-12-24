@@ -1,3 +1,4 @@
+import { limitRadius, useMaxSellerRadius } from '../../../hooks/useMaxSellerRadius';
 import { useState, useEffect } from "react";
 import {
   getAllSellers,
@@ -23,6 +24,7 @@ interface Seller {
 export default function AdminSellerLocation() {
   const [sellers, setSellers] = useState<Seller[]>([]);
   const [selectedSeller, setSelectedSeller] = useState<Seller | null>(null);
+  const maxSellerRadius = useMaxSellerRadius();
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<
     "All" | "Approved" | "Pending" | "Rejected"
@@ -171,7 +173,7 @@ export default function AdminSellerLocation() {
               <SellerServiceMap
                 latitude={parseFloat(selectedSeller.latitude)}
                 longitude={parseFloat(selectedSeller.longitude)}
-                radiusKm={selectedSeller.serviceRadiusKm || 10}
+                radiusKm={limitRadius(selectedSeller.serviceRadiusKm || 10, maxSellerRadius)}
                 storeName={selectedSeller.storeName}
               />
             ) : (

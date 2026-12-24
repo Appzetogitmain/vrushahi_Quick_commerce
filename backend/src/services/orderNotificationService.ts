@@ -1,13 +1,31 @@
 import { Server as SocketIOServer } from "socket.io";
 import Delivery from "../models/Delivery";
 import Order from "../models/Order";
-import Seller from "../models/Seller";
 import DeliveryTracking from "../models/DeliveryTracking";
 import mongoose from "mongoose";
 import { notifySellersOfOrderUpdate } from "./sellerNotificationService";
 import { sendPushNotification } from "./firebaseAdmin";
 import { calculateDeliveryBoyEarning } from "./commissionService";
 import AppSettings from "../models/AppSettings";
+import { getOrderPickupPoints, isValidCoords } from "./pickupLocationService";
+import { alertAdminsNoRider, NoRiderReason, NO_RIDER } from "./noRiderAlertService";
+import { getRiderSearchSettings } from "./radiusSettingsService";
+import { ensureRoadDistance } from "./mapService";
+
+// A rider may drift slightly outside the priority radius before accepting. The
+// maximum search radius has no leeway.
+const ACCEPT_DISTANCE_SLACK_KM = 2;
+
+// Ignore offers older than this (e.g. after the server was down)
+const MAX_OFFER_AGE_MS = 2 * 60 * 60 * 1000;
+
+/** Orders whose current rider offer started in this period */
+const offerStartedBetween = (from: Date, to: Date) => ({
+  $or: [
+    { riderOfferStartedAt: { $gte: from, $lte: to } },
+    { riderOfferStartedAt: { $exists: false }, sellerAcceptedAt: { $gte: from, $lte: to } },
+  ],
+});
 
 // Track order notification state
 export interface OrderNotificationState {
@@ -43,29 +61,40 @@ function calculateDistance(
 }
 
 /**
- * Find all available delivery boys (online and active)
+ * Last known coordinates of each rider: their live location, or for riders who
+ * never reported one, their latest order tracking. Riders with no known
+ * location are left out.
  */
-export async function findAvailableDeliveryBoys(): Promise<
-  mongoose.Types.ObjectId[]
-> {
-  try {
-    const now = new Date();
-    const deliveryBoys = await Delivery.find({
-      isOnline: true,
-      status: "Active",
-      paymentStatus: { $ne: "Blocked" },
-      $or: [
-        { policeVerificationForm: { $exists: true, $ne: "" } },
-        { policeVerificationDeadline: { $gt: now } },
-        { policeVerificationDeadline: { $exists: false } }, // For legacy riders who don't have a deadline yet
-      ],
-    }).select("_id");
-
-    return deliveryBoys.map((db) => db._id);
-  } catch (error) {
-    console.error("Error finding available delivery boys:", error);
-    return [];
+async function getRiderCoords(
+  riders: any[],
+): Promise<Map<string, { lat: number; lng: number }>> {
+  const result = new Map<string, { lat: number; lng: number }>();
+  const withoutLive: any[] = [];
+  for (const rider of riders) {
+    const [lng, lat] = rider.location?.coordinates || [];
+    if (isValidCoords(lat, lng)) result.set(String(rider._id), { lat, lng });
+    else withoutLive.push(rider._id);
   }
+  if (withoutLive.length === 0) return result;
+
+  const records = await DeliveryTracking.aggregate([
+    { $match: { deliveryBoy: { $in: withoutLive } } },
+    { $sort: { "currentLocation.timestamp": -1, updatedAt: -1 } },
+    {
+      $group: {
+        _id: "$deliveryBoy",
+        current: { $first: "$currentLocation" },
+        legacyLat: { $first: "$latitude" },
+        legacyLng: { $first: "$longitude" },
+      },
+    },
+  ]);
+  for (const record of records) {
+    const lat = record.current?.latitude ?? record.legacyLat;
+    const lng = record.current?.longitude ?? record.legacyLng;
+    if (isValidCoords(lat, lng)) result.set(String(record._id), { lat, lng });
+  }
+  return result;
 }
 
 /**
@@ -139,83 +168,27 @@ export async function findDeliveryBoysNearLocation(
       `⚠️ No delivery boys found within ${radiusKm}km using live location. Checking fallback...`,
     );
 
-    // 2. Fallback to the old method using DeliveryTracking if no delivery boys found with the new field
-    // Get all active and online delivery boys, strictly ensuring they meet the PV requirements
-    const allDeliveryBoys = await Delivery.find({
+    // 2. Fallback: work the distance out here. Also covers riders who have no
+    // live location but do have order tracking. Riders whose location is
+    // unknown are never treated as nearby.
+    const onlineRiders = await Delivery.find({
       isOnline: true,
       status: "Active",
       paymentStatus: { $ne: "Blocked" },
       $or: [
         { policeVerificationForm: { $exists: true, $ne: "" } },
-        { policeVerificationDeadline: { $gt: new Date() } }
+        { policeVerificationDeadline: { $gt: now } },
+        { policeVerificationDeadline: { $exists: false } },
       ],
-    }).select("_id");
+    }).select("_id location");
 
-    if (allDeliveryBoys.length === 0) {
-      return [];
-    }
-
-    // Get latest locations for these delivery boys from DeliveryTracking
-    const deliveryBoyIds = allDeliveryBoys.map((db) => db._id);
-
-    // Get the most recent tracking record for each delivery boy
-    const trackingRecords = await DeliveryTracking.aggregate([
-      {
-        $match: {
-          deliveryBoy: { $in: deliveryBoyIds },
-          // Check both legacy fields and new currentLocation structure
-          $or: [
-            {
-              "currentLocation.latitude": { $exists: true },
-              "currentLocation.longitude": { $exists: true },
-            },
-            { latitude: { $exists: true }, longitude: { $exists: true } },
-          ],
-        },
-      },
-      {
-        $sort: { "currentLocation.timestamp": -1, updatedAt: -1 },
-      },
-      {
-        $group: {
-          _id: "$deliveryBoy",
-          latestLocation: { $first: "$currentLocation" },
-          legacyLat: { $first: "$latitude" },
-          legacyLng: { $first: "$longitude" },
-        },
-      },
-    ]);
-
-    for (const record of trackingRecords) {
-      const deliveryLat = record.latestLocation?.latitude || record.legacyLat;
-      const deliveryLng = record.latestLocation?.longitude || record.legacyLng;
-
-      if (deliveryLat && deliveryLng) {
-        const distance = calculateDistance(
-          latitude,
-          longitude,
-          deliveryLat,
-          deliveryLng,
-        );
-
-        if (distance <= radiusKm) {
-          nearbyDeliveryBoys.push({
-            deliveryBoyId: record._id,
-            distance,
-          });
-        }
-      }
-    }
-
-    // Also include delivery boys who don't have tracking data yet (they might be new)
-    // but give them a default distance
-    const trackedIds = new Set(trackingRecords.map((r) => r._id.toString()));
-    for (const db of allDeliveryBoys) {
-      if (!trackedIds.has(db._id.toString())) {
-        // Include untracked delivery boys with a default distance
+    const coordsByRider = await getRiderCoords(onlineRiders);
+    for (const [riderId, coords] of Array.from(coordsByRider.entries())) {
+      const distance = calculateDistance(latitude, longitude, coords.lat, coords.lng);
+      if (distance <= radiusKm) {
         nearbyDeliveryBoys.push({
-          deliveryBoyId: db._id as mongoose.Types.ObjectId,
-          distance: radiusKm / 2, // Default to half the radius
+          deliveryBoyId: new mongoose.Types.ObjectId(riderId),
+          distance,
         });
       }
     }
@@ -234,397 +207,438 @@ export async function findDeliveryBoysNearLocation(
 }
 
 /**
- * Find delivery boys near seller locations for an order
- * Aggregates all unique sellers from order items and finds delivery boys within their service radius
+ * Find riders within a distance of an order's pickup points, nearest
+ * first. Returns an empty list when nobody is near: far-away riders are never
+ * offered the order.
  */
 export async function findDeliveryBoysNearSellerLocations(
   order: any,
+  radiusKm: number,
 ): Promise<mongoose.Types.ObjectId[]> {
   try {
-    console.log(
-      `🔍 Finding delivery boys for order: ${order.orderNumber || order._id}`,
-    );
-
-    // 1. Ensure order is populated with items and sellers
-    let populatedOrder = order;
-    if (
-      !order.items ||
-      order.items.length === 0 ||
-      typeof order.items[0] === "string" ||
-      order.items[0] instanceof mongoose.Types.ObjectId ||
-      !order.items[0].seller
-    ) {
-      try {
-        const fullOrder = await (Order as mongoose.Model<any>)
-          .findById(order._id)
-          .populate({
-            path: "items",
-            populate: { path: "seller" },
-          })
-          .lean();
-        if (fullOrder) {
-          populatedOrder = fullOrder;
-          console.log(
-            "✅ Order populated successfully for location calculation",
-          );
-        }
-      } catch (popError) {
-        console.error(
-          "❌ Failed to populate order for delivery notification:",
-          popError,
-        );
-      }
+    const points = await getOrderPickupPoints(order);
+    if (points.length === 0) {
+      console.warn(`⚠️ Order ${order.orderNumber || order._id} has no pickup location`);
+      return [];
     }
 
-    // 2. Get unique seller IDs from order items
-    const sellerIds = Array.from(
-      new Set(
-        populatedOrder.items
-          ?.map((item: any) => {
-            const seller = item.seller;
-            if (!seller) return null;
-            return (seller._id || seller).toString();
-          })
-          .filter((id: string) => id) || [],
-      ),
-    );
-
-    if (sellerIds.length === 0) {
-      console.log(
-        "⚠️ No sellers found in order items, falling back to all available delivery boys",
+    const nearest = new Map<string, number>();
+    for (const point of points) {
+      const riders = await findDeliveryBoysNearLocation(
+        point.latitude,
+        point.longitude,
+        radiusKm,
       );
-      return findAvailableDeliveryBoys();
-    }
-
-    // 3. Get seller documents for locations
-    const sellers = await Seller.find({
-      _id: { $in: sellerIds },
-    }).select("latitude longitude location serviceRadiusKm storeName");
-
-    if (sellers.length === 0) {
-      console.log(
-        "⚠️ No seller records found in DB, falling back to all available delivery boys",
-      );
-      return findAvailableDeliveryBoys();
-    }
-
-    const firstItem = populatedOrder.items?.[0];
-    const sellerRef = firstItem?.seller;
-
-    // Helper to extract coordinates safely
-    const getCoords = (seller: any) => {
-      if (seller?.location?.coordinates)
-        return {
-          lat: seller.location.coordinates[1],
-          lng: seller.location.coordinates[0],
-        };
-      if (seller?.latitude && seller?.longitude)
-        return {
-          lat: parseFloat(seller.latitude),
-          lng: parseFloat(seller.longitude),
-        };
-      return { lat: 0, lng: 0 };
-    };
-
-    const sellerLocation = getCoords(sellerRef);
-
-    console.log(
-      `🛵 Notifying delivery boys near Seller (${sellerRef?.storeName || "Unknown"}): ${sellerLocation.lat}, ${sellerLocation.lng}`,
-    );
-
-    // Find delivery boys near each seller location
-    const nearbyDeliveryBoyMap = new Map<string, { distance: number }>();
-
-    for (const seller of sellers) {
-      let lat: number | null = null;
-      let lng: number | null = null;
-
-      // Prioritize GeoJSON location field
-      if (seller.location && seller.location.coordinates) {
-        lng = seller.location.coordinates[0];
-        lat = seller.location.coordinates[1];
-      } else {
-        // Fallback to legacy fields
-        lat = seller.latitude ? parseFloat(seller.latitude) : null;
-        lng = seller.longitude ? parseFloat(seller.longitude) : null;
-      }
-
-      if (!lat || !lng || isNaN(lat) || isNaN(lng)) {
-        console.log(
-          `Seller ${seller.storeName} has no valid location, skipping`,
-        );
-        continue;
-      }
-
-      const radius = seller.serviceRadiusKm || 10; // Default 10km
-      const nearbyBoys = await findDeliveryBoysNearLocation(lat, lng, radius);
-
-      for (const boy of nearbyBoys) {
-        const boyId = boy.deliveryBoyId.toString();
-        // Keep the smallest distance if same delivery boy is near multiple sellers
-        if (
-          !nearbyDeliveryBoyMap.has(boyId) ||
-          nearbyDeliveryBoyMap.get(boyId)!.distance > boy.distance
-        ) {
-          nearbyDeliveryBoyMap.set(boyId, { distance: boy.distance });
-        }
+      for (const rider of riders) {
+        const id = rider.deliveryBoyId.toString();
+        nearest.set(id, Math.min(nearest.get(id) ?? Infinity, rider.distance));
       }
     }
 
-    if (nearbyDeliveryBoyMap.size === 0) {
-      console.log(
-        "No delivery boys found near seller locations, falling back to all available",
-      );
-      return findAvailableDeliveryBoys();
-    }
-
-    // Sort by distance and return IDs
-    const sortedBoys = Array.from(nearbyDeliveryBoyMap.entries())
-      .sort((a, b) => a[1].distance - b[1].distance)
+    return Array.from(nearest.entries())
+      .sort((a, b) => a[1] - b[1])
       .map(([id]) => new mongoose.Types.ObjectId(id));
-
-    console.log(
-      `📍 Found ${sortedBoys.length} delivery boys near seller locations. IDs:`,
-      sortedBoys,
-    );
-    return sortedBoys;
   } catch (error) {
     console.error("Error finding delivery boys near seller locations:", error);
-    return findAvailableDeliveryBoys();
+    return [];
+  }
+}
+
+/** Whether a rider is close enough to one of the order's pickup points */
+async function isRiderNearPickup(order: any, riderId: string, radiusKm: number): Promise<boolean> {
+  const rider = await Delivery.findById(riderId).select("_id location");
+  if (!rider) return false;
+  const coords = (await getRiderCoords([rider])).get(String(rider._id));
+  if (!coords) return false;
+  const points = await getOrderPickupPoints(order);
+  return points.some(
+    (p) =>
+      calculateDistance(p.latitude, p.longitude, coords.lat, coords.lng) <= radiusKm,
+  );
+}
+
+/** Close the Accept/Reject popup for an order in every rider's app */
+export function withdrawRiderOffer(io: SocketIOServer, orderId: string, acceptedBy = ""): void {
+  const rooms = new Set<string>();
+  for (const id of Array.from(notificationStates.get(orderId)?.notifiedDeliveryBoys || [])) {
+    rooms.add(`delivery-${String(id).trim()}`);
+  }
+  for (const room of Array.from(io.sockets.adapter.rooms.keys())) {
+    if (/^delivery-[a-f0-9]{24}$/i.test(room)) rooms.add(room);
+  }
+  if (acceptedBy) rooms.add(`delivery-${acceptedBy}`);
+  for (const room of Array.from(rooms)) {
+    io.to(room).emit("order-accepted", { orderId, acceptedBy });
+  }
+  notificationStates.delete(orderId);
+}
+
+/**
+ * Remove push tokens Firebase says no longer exist (app uninstalled,
+ * reinstalled or logged out), so they don't pile up.
+ */
+async function removeDeadRiderTokens(riderId: string, tokens: string[], response: any) {
+  if (!response?.responses || !response.failureCount) return;
+  const dead = tokens.filter((_, i) => {
+    const code = response.responses[i]?.error?.code;
+    return (
+      code === "messaging/registration-token-not-registered" ||
+      code === "messaging/invalid-registration-token"
+    );
+  });
+  if (dead.length === 0) return;
+  try {
+    await Delivery.updateOne(
+      { _id: riderId },
+      { $pull: { fcmTokens: { $in: dead }, fcmTokenMobile: { $in: dead } } },
+    );
+    console.log(`🧹 Removed ${dead.length} dead push token(s) for rider ${riderId}`);
+  } catch (err) {
+    console.error(`Failed to remove dead push tokens for rider ${riderId}:`, err);
   }
 }
 
 /**
- * Emit new order notification to delivery boys near seller locations
- * Prioritizes delivery boys within the seller's service radius
+ * When the rider offer for an order expires
+ */
+function riderOfferExpiresAt(order: any, acceptWindowMs: number): Date {
+  const start = order.riderOfferStartedAt || order.sellerAcceptedAt || order.updatedAt || order.createdAt || new Date();
+  return new Date(new Date(start).getTime() + acceptWindowMs);
+}
+
+/**
+ * Build the payload the rider app's Accept/Reject popup shows
+ */
+function buildRiderOrderData(order: any, acceptWindowMs: number) {
+  return {
+    orderId: order._id.toString(),
+    orderNumber: order.orderNumber,
+    customerName: order.customerName,
+    customerPhone: order.customerPhone,
+    deliveryAddress: {
+      address: order.deliveryAddress?.address,
+      city: order.deliveryAddress?.city,
+      state: order.deliveryAddress?.state,
+      pincode: order.deliveryAddress?.pincode,
+    },
+    items: (order.items || []).map((item: any) => ({
+      productName: item.productName,
+      quantity: item.quantity,
+      variation: item.variation,
+    })),
+    total: order.total,
+    subtotal: order.subtotal,
+    shipping: order.shipping,
+    createdAt: order.createdAt,
+    expiresAt: riderOfferExpiresAt(order, acceptWindowMs),
+  };
+}
+
+/**
+ * Orders this rider can still accept: the seller accepted them inside the
+ * offer window, no rider has taken them, and this rider has not declined.
+ * Lets the app show the popup to a rider who opens it after the order was
+ * sent out (or who missed the live notification).
+ */
+export async function getAvailableOrdersForRider(riderId: string) {
+  const now = new Date();
+  const riderObjectId = new mongoose.Types.ObjectId(riderId);
+
+  // Same eligibility rules as the live notification
+  const rider = await Delivery.findOne({
+    _id: riderObjectId,
+    isOnline: true,
+    status: "Active",
+    paymentStatus: { $ne: "Blocked" },
+    $or: [
+      { policeVerificationForm: { $exists: true, $ne: "" } },
+      { policeVerificationDeadline: { $gt: now } },
+      { policeVerificationDeadline: { $exists: false } },
+    ],
+  }).select("_id");
+  if (!rider) return [];
+
+  // Skip riders already at their limit of active orders
+  const appSettings = await AppSettings.findOne();
+  const maxConcurrentOrders = appSettings?.riderMaxConcurrentOrders || 1;
+  const activeCount = await Order.countDocuments({
+    deliveryBoy: riderObjectId,
+    deliveryBoyStatus: { $in: ["Assigned", "Picked Up", "In Transit"] },
+    status: { $nin: ["Delivered", "Cancelled", "Rejected", "Returned"] },
+  });
+  if (activeCount >= maxConcurrentOrders) return [];
+
+  const { priorityKm, maxKm, acceptWindowMs } = await getRiderSearchSettings();
+  const cutoff = new Date(now.getTime() - acceptWindowMs);
+  const candidates = await (Order as mongoose.Model<any>)
+    .find({
+      status: "Accepted",
+      isParent: { $ne: true },
+      $and: [NO_RIDER, offerStartedBetween(cutoff, now)],
+      rejectedByDeliveryBoys: { $ne: riderObjectId },
+    })
+    .populate({ path: "items", populate: { path: "seller" } })
+    .sort({ createdAt: 1 })
+    .limit(20)
+    .lean();
+
+  const available: any[] = [];
+  for (const order of candidates) {
+    // Same distance rule as the live offer for the order's current wave
+    const radiusKm = order.riderOfferWave === 2 ? maxKm : priorityKm;
+    if (!(await isRiderNearPickup(order, riderId, radiusKm))) continue;
+
+    // Let this rider accept/reject even though they joined after the broadcast
+    const state = notificationStates.get(order._id.toString());
+    if (state) state.notifiedDeliveryBoys.add(riderId);
+
+    const earningInfo = await calculateDeliveryBoyEarning(order);
+    available.push({
+      ...buildRiderOrderData(order, acceptWindowMs),
+      expectedEarning: earningInfo.amount,
+    });
+  }
+  return available;
+}
+
+/**
+ * Offer a newly accepted order to riders. Those within the priority radius get
+ * it first; the search extends to the maximum radius when none of them is
+ * available, all decline, or time runs out.
  */
 export async function notifyDeliveryBoysOfNewOrder(
   io: SocketIOServer,
   order: any,
 ): Promise<void> {
+  const orderId = order._id.toString();
   try {
-    console.log(
-      `🔔 PREPARING NOTIFICATION for order: ${order.orderNumber || order._id}`,
+    const populatedOrder = await (Order as mongoose.Model<any>)
+      .findByIdAndUpdate(
+        orderId,
+        { $set: { riderOfferWave: 1, riderOfferStartedAt: new Date() } },
+        { new: true },
+      )
+      .populate({ path: "items", populate: { path: "seller" } })
+      .lean();
+    if (!populatedOrder) return;
+
+    const { priorityKm } = await getRiderSearchSettings();
+    const result = await offerOrderToRiders(io, populatedOrder, priorityKm);
+    if (result !== "offered") await expandRiderSearch(io, orderId, result);
+  } catch (error) {
+    console.error(`Error offering order ${orderId} to riders:`, error);
+  }
+}
+
+/**
+ * Extend an order's search to the maximum radius. Admins are alerted when that
+ * finds no further rider. Returns false when it was already extended, or the
+ * order no longer needs a rider.
+ */
+async function expandRiderSearch(
+  io: SocketIOServer,
+  orderId: string,
+  reason: NoRiderReason,
+): Promise<boolean> {
+  // Claimed atomically, so a wave is never sent twice
+  const order: any = await (Order as mongoose.Model<any>)
+    .findOneAndUpdate(
+      { _id: orderId, status: "Accepted", riderOfferWave: 1, ...NO_RIDER },
+      { $set: { riderOfferWave: 2, riderOfferStartedAt: new Date() } },
+      { new: true },
+    )
+    .populate({ path: "items", populate: { path: "seller" } })
+    .lean();
+  if (!order) return false;
+
+  const { maxKm } = await getRiderSearchSettings();
+  const result = await offerOrderToRiders(io, order, maxKm);
+  if (result !== "offered") {
+    // Say what happened to the first riders, if there were any
+    await alertAdminsNoRider(orderId, reason === "none_nearby" ? result : reason);
+  }
+  return true;
+}
+
+/**
+ * Move on orders nobody accepted in time: extend the search after the first
+ * wave, alert admins after the second. Run on a timer.
+ */
+export async function processExpiredRiderOffers(io: SocketIOServer): Promise<void> {
+  const now = Date.now();
+  const { acceptWindowMs } = await getRiderSearchSettings();
+  const orders = await (Order as mongoose.Model<any>)
+    .find({
+      status: "Accepted",
+      isParent: { $ne: true },
+      noRiderAlertAt: { $exists: false },
+      $and: [
+        NO_RIDER,
+        offerStartedBetween(new Date(now - MAX_OFFER_AGE_MS), new Date(now - acceptWindowMs)),
+      ],
+    })
+    .select("_id riderOfferWave")
+    .lean();
+  for (const order of orders as any[]) {
+    const orderId = String(order._id);
+    if (order.riderOfferWave === 1) await expandRiderSearch(io, orderId, "not_accepted");
+    else await alertAdminsNoRider(orderId, "not_accepted");
+  }
+}
+
+/**
+ * Send an order to every available rider within a distance of the store who
+ * hasn't been offered it yet
+ */
+async function offerOrderToRiders(
+  io: SocketIOServer,
+  order: any,
+  radiusKm: number,
+): Promise<"offered" | "none_nearby" | "all_busy"> {
+  const alreadyAsked = new Set<string>([
+    ...Array.from(notificationStates.get(order._id.toString())?.notifiedDeliveryBoys || []),
+    ...(order.rejectedByDeliveryBoys || []).map(String),
+  ]);
+  let nearbyDeliveryBoyIds = (await findDeliveryBoysNearSellerLocations(order, radiusKm)).filter(
+    (id) => !alreadyAsked.has(id.toString()),
+  );
+  if (nearbyDeliveryBoyIds.length === 0) return "none_nearby";
+
+  // --- FILTER BUSY DELIVERY BOYS ---
+  // Get max concurrent orders limit from AppSettings
+  const appSettings = await AppSettings.findOne();
+  const maxConcurrentOrders = appSettings?.riderMaxConcurrentOrders || 1;
+
+  // Find which delivery boys have reached or exceeded maxConcurrentOrders
+  const busyAgg = await Order.aggregate([
+    {
+      $match: {
+        deliveryBoy: { $in: nearbyDeliveryBoyIds },
+        deliveryBoyStatus: { $in: ["Assigned", "Picked Up", "In Transit"] },
+        status: { $nin: ["Delivered", "Cancelled", "Rejected", "Returned"] },
+      },
+    },
+    {
+      $group: {
+        _id: "$deliveryBoy",
+        activeCount: { $sum: 1 },
+      },
+    },
+    {
+      $match: {
+        activeCount: { $gte: maxConcurrentOrders },
+      },
+    },
+  ]);
+
+  if (busyAgg.length > 0) {
+    const busyIdsSet = new Set(busyAgg.map((b) => b._id.toString()));
+
+    const originalCount = nearbyDeliveryBoyIds.length;
+    nearbyDeliveryBoyIds = nearbyDeliveryBoyIds.filter(
+      (id) => !busyIdsSet.has(id.toString()),
     );
 
-    // 1. Ensure order is populated for detailed notification data
-    let populatedOrder = order;
-    if (
-      !order.items ||
-      order.items.length === 0 ||
-      typeof order.items[0] === "string" ||
-      order.items[0] instanceof mongoose.Types.ObjectId ||
-      !order.items[0].seller
-    ) {
-      try {
-        const fullOrder = await (Order as mongoose.Model<any>)
-          .findById(order._id)
-          .populate({
-            path: "items",
-            populate: { path: "seller" },
-          })
-          .lean();
-        if (fullOrder) {
-          populatedOrder = fullOrder;
-        }
-      } catch (popError) {
-        console.error(
-          "❌ Failed to populate order for notification data:",
-          popError,
-        );
-      }
-    }
-
-    // Find delivery boys near seller locations (within service radius)
-    let nearbyDeliveryBoyIds =
-      await findDeliveryBoysNearSellerLocations(populatedOrder);
-
     console.log(
-      `🔍 [DEBUG] nearbyDeliveryBoyIds before filtering:`,
-      nearbyDeliveryBoyIds,
+      `ℹ️ Filtered out ${originalCount - nearbyDeliveryBoyIds.length} busy delivery boys (>= ${maxConcurrentOrders} orders). Active: ${nearbyDeliveryBoyIds.length}`,
     );
 
     if (nearbyDeliveryBoyIds.length === 0) {
-      console.log("No available delivery boys to notify (including fallback)");
-      return;
+      return "all_busy";
     }
+  }
+  // ---------------------------------
 
-    // --- FILTER BUSY DELIVERY BOYS ---
-    // Get max concurrent orders limit from AppSettings
-    const appSettings = await AppSettings.findOne();
-    const maxConcurrentOrders = appSettings?.riderMaxConcurrentOrders || 1;
+  // Prepare order data for notification
+  await ensureRoadDistance(order);
+  const { acceptWindowMs } = await getRiderSearchSettings();
+  const orderData = buildRiderOrderData(order, acceptWindowMs);
 
-    // Find which delivery boys have reached or exceeded maxConcurrentOrders
-    const busyAgg = await Order.aggregate([
-      {
-        $match: {
-          deliveryBoy: { $in: nearbyDeliveryBoyIds },
-          deliveryBoyStatus: { $in: ["Assigned", "Picked Up", "In Transit"] },
-          status: { $nin: ["Delivered", "Cancelled", "Rejected", "Returned"] },
-        },
-      },
-      {
-        $group: {
-          _id: "$deliveryBoy",
-          activeCount: { $sum: 1 },
-        },
-      },
-      {
-        $match: {
-          activeCount: { $gte: maxConcurrentOrders },
-        },
-      },
-    ]);
+  // Fetch delivery boy documents to get FCM tokens
+  const deliveryBoys = await Delivery.find({
+    _id: { $in: nearbyDeliveryBoyIds },
+  }).select("_id fcmTokens fcmTokenMobile name");
 
-    if (busyAgg.length > 0) {
-      const busyIdsSet = new Set(busyAgg.map((b) => b._id.toString()));
+  const deliveryBoyMap = new Map(
+    deliveryBoys.map((db) => [db._id.toString(), db]),
+  );
 
-      const originalCount = nearbyDeliveryBoyIds.length;
-      nearbyDeliveryBoyIds = nearbyDeliveryBoyIds.filter(
-        (id) => !busyIdsSet.has(id.toString()),
-      );
+  const orderId = order._id.toString();
+  const riderIds = nearbyDeliveryBoyIds.map((id) => id.toString().trim());
 
-      console.log(
-        `ℹ️ Filtered out ${originalCount - nearbyDeliveryBoyIds.length} busy delivery boys (>= ${maxConcurrentOrders} orders). Active: ${nearbyDeliveryBoyIds.length}`,
-      );
-
-      if (nearbyDeliveryBoyIds.length === 0) {
-        console.log(
-          "⚠️ All nearby delivery boys are currently busy at max capacity.",
-        );
-        // Optionally: could emit to admin or retry later
-        return;
-      }
-    }
-    // ---------------------------------
-
-    // Prepare order data for notification
-    const orderData = {
-      orderId: populatedOrder._id.toString(),
-      orderNumber: populatedOrder.orderNumber,
-      customerName: populatedOrder.customerName,
-      customerPhone: populatedOrder.customerPhone,
-      deliveryAddress: {
-        address: populatedOrder.deliveryAddress.address,
-        city: populatedOrder.deliveryAddress.city,
-        state: populatedOrder.deliveryAddress.state,
-        pincode: populatedOrder.deliveryAddress.pincode,
-      },
-      items: populatedOrder.items.map((item: any) => ({
-        productName: item.productName,
-        quantity: item.quantity,
-        variation: item.variation,
-      })),
-      total: populatedOrder.total,
-      subtotal: populatedOrder.subtotal,
-      shipping: populatedOrder.shipping,
-      createdAt: populatedOrder.createdAt,
-    };
-
-    // Fetch delivery boy documents to get FCM tokens
-    const deliveryBoys = await Delivery.find({
-      _id: { $in: nearbyDeliveryBoyIds },
-    }).select("_id fcmTokens fcmTokenMobile name");
-
-    const deliveryBoyMap = new Map(
-      deliveryBoys.map((db) => [db._id.toString(), db]),
-    );
-
-    // Initialize notification state
-    const orderId = order._id.toString();
-    const notifiedIds = new Set<string>();
-
-    // Notify delivery boys
-    for (const id of nearbyDeliveryBoyIds) {
-      const idString = id.toString().trim();
-      const roomName = `delivery-${idString}`;
-      const room = io.sockets.adapter.rooms.get(roomName);
-      const deliveryBoy = deliveryBoyMap.get(idString);
-
-      // Calculate earning for this specific delivery boy
-      const earningInfo = await calculateDeliveryBoyEarning(populatedOrder);
-      const personalizedOrderData = {
-        ...orderData,
-        expectedEarning: earningInfo.amount,
-      };
-
-      if (room && room.size > 0) {
-        // Connected: Send socket notification
-        notifiedIds.add(idString);
-        io.to(roomName).emit("new-order", personalizedOrderData);
-        console.log(
-          `✅ SUCCESS: Emitted new-order to room: ${roomName} (Active users: ${room.size})`,
-        );
-      } else {
-        console.log(
-          `ℹ️ Room ${roomName} is empty or does not exist. (Checked: ${!!room})`,
-        );
-        const allDeliveryRooms = Array.from(
-          io.sockets.adapter.rooms.keys(),
-        ).filter((r) => r.startsWith("delivery-"));
-        console.log(
-          `🔍 [DEBUG] Active delivery rooms right now:`,
-          allDeliveryRooms,
-        );
-
-        if (deliveryBoy) {
-          // Disconnected: Fallback to FCM Push Notification
-          const tokens = [
-            ...(deliveryBoy.fcmTokenMobile || []),
-            ...(deliveryBoy.fcmTokens || []),
-          ];
-
-          if (tokens.length > 0) {
-            notifiedIds.add(idString);
-            // Send FCM in background
-            sendPushNotification(tokens, {
-              title: "New Order Available! 📦",
-              body: `Order #${order.orderNumber} is available. You will earn ₹${earningInfo.amount}.`,
-              data: {
-                type: "new_order",
-                orderId: orderId,
-                orderNumber: order.orderNumber,
-                expectedEarning: earningInfo.amount.toString(),
-                link: `/delivery/orders/${orderId}`,
-                click_action: "FLUTTER_NOTIFICATION_CLICK",
-              },
-            }).catch((err) =>
-              console.error(
-                `Failed to send FCM to delivery boy ${idString}:`,
-                err,
-              ),
-            );
-
-            console.log(
-              `📱 Sent FCM fallback to disconnected delivery boy: ${deliveryBoy.name} (${idString}) (Earning: ${earningInfo.amount})`,
-            );
-          }
-        }
-      }
-    }
-
-    if (notifiedIds.size === 0) {
-      console.log("⚠️ No connected delivery boys found to notify");
-      // Don't emit to general room as it includes offline delivery boys
-      return;
-    }
-
+  // Record who is being offered the order BEFORE sending anything, so a
+  // rider who taps Accept immediately is already allowed to.
+  const existingState = notificationStates.get(orderId);
+  if (existingState) {
+    riderIds.forEach((id) => existingState.notifiedDeliveryBoys.add(id));
+  } else {
     notificationStates.set(orderId, {
       orderId,
-      notifiedDeliveryBoys: notifiedIds,
+      notifiedDeliveryBoys: new Set(riderIds),
       rejectedDeliveryBoys: new Set(),
       acceptedBy: null,
     });
-
-    // Only notify individual active delivery boys, not the general room
-    // This prevents offline delivery boys from receiving notifications
-
-    console.log(
-      `📢 Notified ${notifiedIds.size} connected delivery boys near seller locations about order ${order.orderNumber}`,
-    );
-  } catch (error) {
-    console.error("Error notifying delivery boys:", error);
   }
+
+  // Earning depends on the order, not the rider: work it out once
+  const earningInfo = await calculateDeliveryBoyEarning(order);
+  const personalizedOrderData = {
+    ...orderData,
+    expectedEarning: earningInfo.amount,
+  };
+
+  let socketCount = 0;
+  let pushCount = 0;
+
+  // Notify EVERY eligible nearby rider on both channels:
+  // - socket: instant popup if the app is open
+  // - push: sound + system notification even if the app is in the
+  //   background or closed (a "connected" socket doesn't mean the rider
+  //   is looking at the app, so push is always sent too)
+  for (const idString of riderIds) {
+    const roomName = `delivery-${idString}`;
+    const room = io.sockets.adapter.rooms.get(roomName);
+    if (room && room.size > 0) {
+      io.to(roomName).emit("new-order", personalizedOrderData);
+      socketCount++;
+    }
+
+    const deliveryBoy = deliveryBoyMap.get(idString);
+    const tokens = deliveryBoy
+      ? [...(deliveryBoy.fcmTokenMobile || []), ...(deliveryBoy.fcmTokens || [])]
+      : [];
+    if (tokens.length > 0) {
+      pushCount++;
+      sendPushNotification(tokens, {
+        title: "New Order Available! 📦",
+        body: `Order #${order.orderNumber} is available. You will earn ₹${earningInfo.amount}. Accept fast!`,
+        data: {
+          type: "new_order",
+          orderId: orderId,
+          orderNumber: String(order.orderNumber),
+          expectedEarning: String(earningInfo.amount),
+          // Opens the rider app, which loads the Accept/Reject popup
+          link: "/delivery",
+          click_action: "FLUTTER_NOTIFICATION_CLICK",
+        },
+      })
+        .then((response: any) =>
+          removeDeadRiderTokens(idString, tokens, response),
+        )
+        .catch((err) =>
+          console.error(`Failed to send FCM to delivery boy ${idString}:`, err),
+        );
+    } else {
+      console.log(
+        `ℹ️ Rider ${deliveryBoy?.name || idString} has no push token; they will see the order when the app is open.`,
+      );
+    }
+  }
+
+  console.log(
+    `📢 Offered order ${order.orderNumber} to ${riderIds.length} riders within ${radiusKm}km (socket: ${socketCount}, push: ${pushCount})`,
+  );
+  return "offered";
 }
 
 /**
@@ -638,6 +652,20 @@ export async function handleOrderAcceptance(
   try {
     const state = notificationStates.get(orderId);
     const normalizedDeliveryBoyId = String(deliveryBoyId).trim();
+
+    const offered: any = await (Order as mongoose.Model<any>)
+      .findById(orderId)
+      .select("pickupLocations riderOfferWave")
+      .lean();
+    const { priorityKm, maxKm } = await getRiderSearchSettings();
+    const allowedKm =
+      offered?.riderOfferWave === 1 ? Math.min(priorityKm + ACCEPT_DISTANCE_SLACK_KM, maxKm) : maxKm;
+    if (offered && !(await isRiderNearPickup(offered, normalizedDeliveryBoyId, allowedKm))) {
+      return {
+        success: false,
+        message: "You are too far from the store to take this order",
+      };
+    }
 
     // 1. In-Memory Check (Preferred)
     if (state) {
@@ -680,47 +708,60 @@ export async function handleOrderAcceptance(
       // We assume if they have the ID, they were notified effectively.
     }
 
-    // Update order in database
-    const order = await (Order as mongoose.Model<any>).findById(orderId);
-    if (!order) {
-      return { success: false, message: "Order not found" };
-    }
+    const riderObjectId = new mongoose.Types.ObjectId(normalizedDeliveryBoyId);
 
-    // Check if order already has a delivery boy assigned
-    if (order.deliveryBoy) {
+    // Assign atomically: only succeeds if no other rider got there first, the
+    // order is still waiting for a rider, and this rider has not declined it.
+    const order = await (Order as mongoose.Model<any>).findOneAndUpdate(
+      {
+        _id: orderId,
+        status: "Accepted",
+        $or: [{ deliveryBoy: { $exists: false } }, { deliveryBoy: null }],
+        rejectedByDeliveryBoys: { $ne: riderObjectId },
+      },
+      {
+        $set: {
+          deliveryBoy: riderObjectId,
+          deliveryBoyStatus: "Assigned",
+          assignedAt: new Date(),
+          status: "Processed", // Mark as processed when assigned
+        },
+      },
+      { new: true },
+    );
+
+    if (!order) {
+      if (state && state.acceptedBy === normalizedDeliveryBoyId) {
+        state.acceptedBy = null; // let others still try
+      }
+      const existing: any = await (Order as mongoose.Model<any>)
+        .findById(orderId)
+        .select("deliveryBoy status rejectedByDeliveryBoys")
+        .lean();
+      if (!existing) {
+        return { success: false, message: "Order not found" };
+      }
+      if (existing.deliveryBoy) {
+        return {
+          success: false,
+          message: "Order already assigned to another delivery boy",
+        };
+      }
+      if (
+        (existing.rejectedByDeliveryBoys || []).some(
+          (id: any) => String(id) === normalizedDeliveryBoyId,
+        )
+      ) {
+        return { success: false, message: "You have already rejected this order" };
+      }
       return {
         success: false,
-        message: "Order already assigned to another delivery boy",
+        message: `Order is no longer available (status: ${existing.status})`,
       };
     }
 
-    // Assign order to delivery boy
-    order.deliveryBoy = new mongoose.Types.ObjectId(normalizedDeliveryBoyId);
-    order.deliveryBoyStatus = "Assigned";
-    order.assignedAt = new Date();
-    order.status = "Processed"; // Mark as processed when assigned
-
-    await order.save();
-
-    // Emit order-accepted event to all delivery boys who were notified
-    // (Only to individual rooms, not general room)
-    if (state) {
-      for (const notifiedId of Array.from(state.notifiedDeliveryBoys)) {
-        const notifiedIdString = String(notifiedId).trim();
-        io.to(`delivery-${notifiedIdString}`).emit("order-accepted", {
-          orderId,
-          acceptedBy: normalizedDeliveryBoyId,
-        });
-      }
-      // Clean up notification state
-      notificationStates.delete(orderId);
-    } else {
-      // If no state, emit to the accepting delivery boy
-      io.to(`delivery-${normalizedDeliveryBoyId}`).emit("order-accepted", {
-        orderId,
-        acceptedBy: normalizedDeliveryBoyId,
-      });
-    }
+    // Remove the popup from every other rider's app right away
+    withdrawRiderOffer(io, orderId, normalizedDeliveryBoyId);
 
     // Emit delivery-boy-accepted event to customer for tracking
     io.to(`order-${orderId}`).emit("delivery-boy-accepted", {
@@ -776,6 +817,23 @@ export async function handleOrderRejection(
   try {
     const state = notificationStates.get(orderId);
 
+    // Remember the decline on the order itself, so the order is not offered
+    // to this rider again (survives app restarts and server restarts).
+    try {
+      await (Order as mongoose.Model<any>).updateOne(
+        { _id: orderId },
+        {
+          $addToSet: {
+            rejectedByDeliveryBoys: new mongoose.Types.ObjectId(
+              String(deliveryBoyId).trim(),
+            ),
+          },
+        },
+      );
+    } catch (persistErr) {
+      console.error(`Failed to save rider rejection for order ${orderId}:`, persistErr);
+    }
+
     if (!state) {
       // In-memory state was lost (PM2 restart / server redeploy).
       // Allow the delivery boy to dismiss the stale popup gracefully.
@@ -829,46 +887,12 @@ export async function handleOrderRejection(
       state.rejectedDeliveryBoys.size === state.notifiedDeliveryBoys.size;
 
     if (allRejected) {
-      // Update order in database to "Rejected"
-      try {
-        // Update order in database to "Rejected"
-        const order = await (Order as mongoose.Model<any>).findById(orderId);
-        if (order) {
-          order.status = "Rejected";
-          order.deliveryBoyStatus = "Failed";
-          order.adminNotes =
-            (order.adminNotes ? order.adminNotes + "\n" : "") +
-            `[${new Date().toISOString()}] Rejected: All notified delivery boys (${state.notifiedDeliveryBoys.size}) rejected the order.`;
-          await order.save();
-
-          // Notify customer via socket
-          io.to(`order-${orderId}`).emit("order-rejected", {
-            orderId,
-            message:
-              "Unfortunately, no delivery partner is available at the moment. Your order has been rejected.",
-          });
-
-          // Notify sellers/restaurants
-          notifySellersOfOrderUpdate(io, order, "STATUS_UPDATE");
-
-          console.log(
-            `✅ All delivery boys rejected order ${orderId}. Order status updated to Rejected.`,
-          );
-        } else {
-          console.error(
-            `❌ Order ${orderId} not found when trying to update rejection status`,
-          );
-        }
-      } catch (dbError) {
-        console.error(
-          `❌ Error updating order ${orderId} to Rejected status:`,
-          dbError,
-        );
-        // We still proceed with cleanup to avoid memory leaks/stuck state
+      // Ask riders further away, or let an admin assign one or cancel. The
+      // order stays open either way.
+      if (!(await expandRiderSearch(io, orderId, "all_declined"))) {
+        await alertAdminsNoRider(orderId, "all_declined");
+        notificationStates.delete(orderId);
       }
-
-      // Clean up notification state
-      notificationStates.delete(orderId);
     } else {
       // Emit rejection acknowledgment to the specific delivery boy
       io.to(`delivery-${deliveryBoyId}`).emit("order-rejection-acknowledged", {

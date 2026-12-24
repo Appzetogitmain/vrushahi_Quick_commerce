@@ -13,6 +13,8 @@ export interface Seller {
   mobile: string;
   email: string;
   logo?: string;
+  storeBanner?: string;
+  storeDescription?: string;
   balance: number;
   commission: number;
   categories: string[];
@@ -39,7 +41,14 @@ export interface Seller {
   profile?: string;
   idProof?: string;
   addressProof?: string;
+  aadharNumber?: string;
+  documentReview?: { changedFields?: string[]; requestedAt?: string };
+  aadharDocument?: string;
+  aadharDocumentBack?: string;
+  panDocument?: string;
+  gstDocument?: string;
   fssaiLicNo?: string;
+  fssaiLicense?: string;
   gstNumber?: string;
   businessLicense?: string;
   workingHours?: {

@@ -15,6 +15,15 @@ if (document.documentElement) {
   document.documentElement.style.backgroundColor = '#ffffff';
 }
 
+// The Android app's WebView can draw under the status bar while reporting a
+// zero safe-area inset, so give headers a fallback height (see index.css)
+const isAndroidWebView =
+  /Android/i.test(navigator.userAgent) &&
+  (/; wv\)/.test(navigator.userAgent) || 'flutter_inappwebview' in window);
+if (isAndroidWebView) {
+  document.documentElement.style.setProperty('--status-bar-fallback', '40px');
+}
+
 const rootElement = document.getElementById('root');
 if (rootElement) {
   rootElement.style.backgroundColor = '#ffffff';

@@ -4,7 +4,7 @@ import { IOrderItem } from "../models/OrderItem";
 import Inventory from "../models/Inventory";
 import Product from "../models/Product";
 import { distributeCommissions } from "./commissionService";
-import { clearOrderCache } from "../socket/socketService";
+import { clearOrderTracking } from "./riderTrackingService";
 
 /**
  * Process order status transition
@@ -22,7 +22,7 @@ export const processOrderStatusTransition = async (
 
   // Clear tracking cache if order is completed, cancelled, or rejected
   if (["Delivered", "Cancelled", "Returned", "Failed", "Rejected"].includes(newStatus)) {
-    clearOrderCache(orderId);
+    clearOrderTracking(orderId);
   }
 
   // Handle status-specific logic

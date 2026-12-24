@@ -17,6 +17,19 @@ import { asyncHandler } from "../utils/asyncHandler";
 
 const router = Router();
 
+/**
+ * The document filter only lets images and PDFs through, so anything that is
+ * not a PDF is treated as an image and must pass Sharp's decode check. Deciding
+ * by MIME type alone let files with an empty/generic type skip that check.
+ */
+function isPdfUpload(file: Express.Multer.File): boolean {
+  return (
+    file.mimetype === "application/pdf" ||
+    file.mimetype === "application/x-pdf" ||
+    /\.pdf$/i.test(file.originalname || "")
+  );
+}
+
 // ─── Public routes (no auth — Registration / Onboarding) ─────────────────────
 
 /**
@@ -69,7 +82,7 @@ router.post(
     }
 
     const folder = req.body.folder || UPLOAD_DIRS.SELLER_DOCUMENTS;
-    const isImage = file.mimetype.startsWith("image/");
+    const isImage = !isPdfUpload(file);
     const resourceType: "image" | "raw" = isImage ? "image" : "raw";
     console.log("[Upload] Resource Type:", resourceType, "→ folder:", folder);
 
@@ -83,9 +96,11 @@ router.post(
       return res.status(200).json({ success: true, data: result });
     } catch (uploadError: any) {
       console.error("[Upload] Error:", uploadError);
-      return res.status(500).json({
+      const status = uploadError.statusCode || 500;
+      return res.status(status).json({
         success: false,
-        message: "Upload failed",
+        // 4xx messages are written for the user; hide internals on 5xx
+        message: status < 500 ? uploadError.message : "Upload failed",
         error: uploadError.message,
       });
     }
@@ -183,7 +198,7 @@ router.post(
     else if (userType === "Seller") folder = UPLOAD_DIRS.SELLER_DOCUMENTS;
     else if (userType === "Customer") folder = UPLOAD_DIRS.PRODUCTS;
 
-    const isImage = file.mimetype.startsWith("image/");
+    const isImage = !isPdfUpload(file);
     const resourceType: "image" | "raw" = isImage ? "image" : "raw";
 
     const result = await uploadDocumentFromBuffer(
@@ -223,7 +238,7 @@ router.post(
 
     const results = await Promise.all(
       files.map((file) => {
-        const isImage = file.mimetype.startsWith("image/");
+        const isImage = !isPdfUpload(file);
         const resourceType: "image" | "raw" = isImage ? "image" : "raw";
         return uploadDocumentFromBuffer(
           file.buffer,

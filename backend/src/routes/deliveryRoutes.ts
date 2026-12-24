@@ -32,6 +32,7 @@ router.get("/help", deliveryDashboardController.getHelpSupport);
 router.get("/orders/history", deliveryOrderController.getAllOrdersHistory);
 router.get("/orders/today", deliveryOrderController.getTodayOrders);
 router.get("/orders/pending", deliveryOrderController.getPendingOrders);
+router.get("/orders/available", deliveryOrderController.getAvailableOrders); // Offers still open for accept/reject
 router.get("/orders/returns", deliveryOrderController.getReturnOrders);
 router.get("/orders/:id", deliveryOrderController.getOrderDetails); // Specific order details
 router.get("/orders/:id/seller-locations", deliveryOrderController.getSellerLocationsForOrder);

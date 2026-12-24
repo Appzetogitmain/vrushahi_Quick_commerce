@@ -223,9 +223,9 @@ export const createQrPayment = async (orderId: string) => {
     }
 };
 
-export const markCashPaid = async (orderId: string) => {
+export const markCashPaid = async (orderId: string, otp: string) => {
     try {
-        const response = await api.post(`${BASE_URL}/orders/${orderId}/mark-cash-paid`);
+        const response = await api.post(`${BASE_URL}/orders/${orderId}/mark-cash-paid`, { otp });
         return response.data;
     } catch (error) {
         throw handleApiError(error);
@@ -242,10 +242,11 @@ export const updateGeneralLocation = async (latitude: number, longitude: number)
     }
 };
 
-export const getSellersInRadius = async (latitude: number, longitude: number) => {
+// Without coordinates the server uses the rider's last saved location.
+export const getSellersInRadius = async (latitude?: number, longitude?: number) => {
     try {
         const response = await api.get(`${BASE_URL}/location/sellers-in-radius`, {
-            params: { latitude, longitude }
+            params: latitude != null && longitude != null ? { latitude, longitude } : {}
         });
         return response.data.data;
     } catch (error) {

@@ -19,8 +19,10 @@ import { initializeSocket } from "./socket/socketService";
 import { startEarningsReleaseWorker } from "./services/earningsReleaseService";
 import { ensureUploadDirs } from "./config/uploadPaths";
 import cron from "node-cron";
+import { processExpiredRiderOffers } from "./services/orderNotificationService";
 import { checkAndExpireSubscriptions } from "./services/subscriptionService";
 import { cancelUnpaidOnlineOrders } from "./services/unpaidOrderCleanupService";
+import { checkOpenPayoutQrs } from "./services/riderPayoutQrService";
 
 const app: Application = express();
 const httpServer = createServer(app);
@@ -171,6 +173,16 @@ async function startServer() {
   // Every 10 minutes: cancel online orders left unpaid for 30+ min and release their stock
   cron.schedule("*/10 * * * *", () => {
     cancelUnpaidOnlineOrders().catch((err) => console.error("[UnpaidCleanup] Job error:", err));
+  });
+
+  // Every 15 seconds: extend the rider search, or alert admins, for orders no rider took in time
+  cron.schedule("*/15 * * * * *", () => {
+    processExpiredRiderOffers(io).catch((err) => console.error("[RiderOffers] Job error:", err));
+  });
+
+  // Every 30 seconds: settle rider payout QRs that were paid, even if no webhook arrived
+  cron.schedule("*/30 * * * * *", () => {
+    checkOpenPayoutQrs(io).catch((err) => console.error("[PayoutQR] Job error:", err));
   });
 
   httpServer.listen(PORT, () => {

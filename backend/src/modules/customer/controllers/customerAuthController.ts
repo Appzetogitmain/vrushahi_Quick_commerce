@@ -76,18 +76,25 @@ export const verifySmsOtp = asyncHandler(async (req: Request, res: Response) => 
   let isNewUser = false;
 
   if (!customer) {
-    // Auto-create new customer with placeholder data
+    // Auto-create new customer. Name is a placeholder until the user fills it
+    // in on the "complete your profile" step; email is optional and left unset.
     customer = await Customer.create({
       phone: mobile,
       name: "User",
-      email: `${mobile}@kosil.temp`,
       status: "Active",
       walletAmount: 0,
       totalOrders: 0,
       totalSpent: 0,
     });
     isNewUser = true;
+  } else if (customer.email && /@(kosil|vrushahi)\.temp$/i.test(customer.email)) {
+    // Clean up placeholder emails created by older versions of signup.
+    customer.email = undefined;
+    await customer.save();
   }
+
+  // A customer who never set their name still needs the profile step.
+  const needsProfile = isNewUser || !customer.name || customer.name === "User";
 
   // Save FCM token if provided in request
   try {
@@ -135,12 +142,13 @@ export const verifySmsOtp = asyncHandler(async (req: Request, res: Response) => 
         id: customer._id,
         name: customer.name,
         phone: customer.phone,
-        email: customer.email,
+        email: customer.email || "",
         walletAmount: customer.walletAmount,
         refCode: customer.refCode,
         status: customer.status,
       },
       isNewUser,
+      needsProfile,
     },
   });
 });

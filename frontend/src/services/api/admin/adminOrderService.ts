@@ -1,3 +1,4 @@
+import type { RiderJourney } from "../../../components/RiderJourneyPanel";
 import api from "../config";
 
 
@@ -28,6 +29,15 @@ export interface DeliveryAddress {
   longitude?: number;
 }
 
+export interface PickupLocation {
+  seller: string;
+  storeName?: string;
+  address?: string;
+  city?: string;
+  latitude: number;
+  longitude: number;
+}
+
 export interface Order {
   _id: string;
   orderNumber: string;
@@ -50,6 +60,7 @@ export interface Order {
   paymentId?: string;
   status:
   | "Received"
+  | "Accepted"
   | "Pending"
   | "Processed"
   | "Shipped"
@@ -81,6 +92,15 @@ export interface Order {
   adminRefundReference?: string;
   adminRefundedAt?: string;
   adminRefundNotes?: string;
+  // Store to customer; rider pay is based on it
+  deliveryDistanceKm?: number;
+  deliveryDistanceSource?: "road" | "straight_line";
+  // Seller locations saved when the order was placed
+  pickupLocations?: PickupLocation[];
+  // Set when no rider took the order and admins were alerted
+  noRiderAlertAt?: string;
+  noRiderReason?: string;
+  riderJourney?: RiderJourney | null;
 }
 
 export interface GetOrdersParams {
@@ -100,6 +120,7 @@ export interface GetOrdersParams {
 export interface UpdateOrderStatusData {
   status: string;
   adminNotes?: string;
+  cancellationReason?: string;
 }
 
 export interface AssignDeliveryBoyData {

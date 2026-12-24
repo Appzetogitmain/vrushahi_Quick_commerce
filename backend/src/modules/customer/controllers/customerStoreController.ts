@@ -19,10 +19,11 @@ export const getSellerStoreDetails = async (req: Request, res: Response) => {
 
     // Fetch seller info
     const seller = await Seller.findById(sellerId).select(
-      "storeName logo storeBanner storeDescription city isShopOpen rating reviewsCount location serviceRadiusKm address workingHours"
+      "storeName logo storeBanner storeDescription city isShopOpen rating reviewsCount location serviceRadiusKm address workingHours status"
     ).lean();
 
-    if (!seller) {
+    // Only approved stores are public (e.g. not while documents are re-verified)
+    if (!seller || seller.status !== "Approved") {
       return res.status(404).json({
         success: false,
         message: "Store not found",
@@ -92,6 +93,7 @@ export const getSellerStoreDetails = async (req: Request, res: Response) => {
       data: {
         seller: {
           ...seller,
+          status: undefined,
           id: seller._id.toString(),
           deliveryTime: "24 mins",
         },

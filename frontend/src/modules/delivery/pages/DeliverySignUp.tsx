@@ -8,7 +8,7 @@ import {
 } from "../../../services/api/auth/deliveryAuthService";
 import { getPolicies } from "../../../services/api/delivery/deliveryService";
 import { uploadDocumentPublic } from "../../../services/api/uploadService";
-import { validateDocumentFile, compressImage } from "../../../utils/imageUpload";
+import { prepareFileForUpload } from "../../../utils/imageUpload";
 import OTPInput from "../../../components/OTPInput";
 import { useAuth } from "../../../context/AuthContext";
 import { useToast } from "../../../context/ToastContext";
@@ -287,22 +287,16 @@ export default function DeliverySignUp() {
     const { name, files } = e.target;
     if (!files || !files[0]) return;
 
-    let file = files[0];
+    const picked = files[0];
 
-    // Compress image if it's an image file
-    if (file.type.startsWith('image/')) {
-      try {
-        file = await compressImage(file);
-      } catch (err) {
-        console.error("Failed to compress image:", err);
-      }
-    }
-
-    const validation = validateDocumentFile(file);
-    if (!validation.valid) {
-      showToast(validation.error || "Invalid document file", "error");
+    // Validates type + 5 MB limit and compresses photos (HEIC → JPEG where possible)
+    const prepared = await prepareFileForUpload(picked, { allowPdf: true });
+    if (!prepared.file) {
+      e.target.value = ""; // don't leave the rejected file shown in the input
+      showToast(prepared.error || "Invalid document file", "error");
       return;
     }
+    const file = prepared.file;
 
     if (name === "drivingLicense") {
       setDrivingLicenseFile(file);
@@ -450,9 +444,9 @@ export default function DeliverySignUp() {
           if (otpRes.sessionId) setSessionId(otpRes.sessionId);
           setShowOTP(true);
           setResendTimer(30);
-        } catch (otpErr: any) {
-
-          showToast(otpErr.message || "Registration successful but failed to send OTP.", "error");
+        } catch {
+          // The account exists now, so signing up again would be refused
+          showToast("Your account is created, but we couldn't send the OTP. Please tap Login to continue.", "error");
         }
       }
     } catch (err: any) {

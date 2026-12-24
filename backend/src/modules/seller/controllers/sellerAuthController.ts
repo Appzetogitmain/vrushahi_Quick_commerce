@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { getMaxSellerRadiusKm, parseSellerRadius } from "../../../services/radiusSettingsService";
 import { Request, Response } from "express";
 import Seller from "../../../models/Seller";
 import AuditLog from "../../../models/AuditLog";
@@ -9,7 +10,8 @@ import {
 } from "../../../services/otpService";
 import { generateToken } from "../../../services/jwtService";
 import { asyncHandler } from "../../../utils/asyncHandler";
-import { notifyAdminsOfApprovalRequest } from "../../../services/notificationService";
+import { notifyAdminsOfApprovalRequest, sendBroadcastNotification } from "../../../services/notificationService";
+import { isValidAadhaarNumber, normalizeAadhaarNumber } from "../../../utils/aadhaar";
 
 /**
  * Send OTP to seller mobile number
@@ -135,6 +137,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     address,
     city,
     searchLocation,
+    pincode,
     serviceRadiusKm,
     latitude,
     longitude,
@@ -143,7 +146,14 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     storeImage,
     businessLicense,
     fssaiLicNo,
+    fssaiLicense,
     gstNumber,
+    aadharNumber,
+    aadharDocument,
+    aadharDocumentBack,
+    panCard,
+    panDocument,
+    gstDocument,
     workingHours,
     businessModel,
     selectedPlanId
@@ -169,6 +179,53 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     return res.status(400).json({
       success: false,
       message: "Valid 10-digit mobile number is required",
+    });
+  }
+
+  // Aadhaar number + Aadhaar card document are mandatory for onboarding
+  if (!aadharNumber || !isValidAadhaarNumber(aadharNumber)) {
+    return res.status(400).json({
+      success: false,
+      message: "Please enter a valid 12-digit Aadhaar number",
+    });
+  }
+  if (!aadharDocument) {
+    return res.status(400).json({
+      success: false,
+      message: "Please upload the front side of your Aadhaar card",
+    });
+  }
+  if (!aadharDocumentBack) {
+    return res.status(400).json({
+      success: false,
+      message: "Please upload the back side of your Aadhaar card",
+    });
+  }
+  const panNumber = String(panCard || "").trim().toUpperCase();
+  if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panNumber)) {
+    return res.status(400).json({
+      success: false,
+      message: "Please enter a valid PAN number (e.g. ABCDE1234F)",
+    });
+  }
+  if (!panDocument) {
+    return res.status(400).json({
+      success: false,
+      message: "Please upload your PAN card",
+    });
+  }
+
+  // GST number and GST certificate go together
+  if (gstNumber && !gstDocument) {
+    return res.status(400).json({
+      success: false,
+      message: "Please upload your GST certificate",
+    });
+  }
+  if (gstDocument && !gstNumber) {
+    return res.status(400).json({
+      success: false,
+      message: "Please enter the GST number for the uploaded GST certificate",
     });
   }
 
@@ -202,6 +259,12 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
       return res.status(400).json({
         success: false,
         message: "FSSAI License Number must be exactly 14 digits",
+      });
+    }
+    if (!fssaiLicense) {
+      return res.status(400).json({
+        success: false,
+        message: "FSSAI License document is required for food categories",
       });
     }
   } else if (fssaiLicNo) {
@@ -246,16 +309,24 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     address,
     city,
     searchLocation,
+    pincode,
     latitude,
     longitude,
     location,
-    serviceRadiusKm: parseFloat(serviceRadiusKm) || 10,
+    serviceRadiusKm: Math.min(parseFloat(serviceRadiusKm) || 10, await getMaxSellerRadiusKm()),
     idProof,
     profile,
     storeImage,
     businessLicense,
     fssaiLicNo,
+    fssaiLicense,
     gstNumber: gstNumber ? gstNumber.trim().toUpperCase() : undefined,
+    aadharNumber: normalizeAadhaarNumber(aadharNumber),
+    aadharDocument,
+    aadharDocumentBack,
+    panCard: panNumber,
+    panDocument,
+    gstDocument: gstDocument || undefined,
     workingHours,
     status: "Pending",
     businessModel: businessModel === 'Subscription' ? 'Subscription' : 'Commission',
@@ -298,7 +369,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
 export const getProfile = asyncHandler(async (req: Request, res: Response) => {
   const sellerId = (req as any).user.userId;
 
-  const seller = await Seller.findById(sellerId).select("-password");
+  const seller = await Seller.findById(sellerId).select("-password +aadharNumber");
   if (!seller) {
     return res.status(404).json({
       success: false,
@@ -313,15 +384,69 @@ export const getProfile = asyncHandler(async (req: Request, res: Response) => {
 });
 
 /**
+ * Verification documents and numbers. Changing any of them sends an approved
+ * seller back for admin review. Values are the labels shown to admins.
+ */
+const VERIFICATION_FIELDS: Record<string, string> = {
+  aadharNumber: "Aadhaar Number",
+  aadharDocument: "Aadhaar Card (Front)",
+  aadharDocumentBack: "Aadhaar Card (Back)",
+  panCard: "PAN Number",
+  panDocument: "PAN Card",
+  gstNumber: "GST Number",
+  taxNumber: "GST Number",
+  gstDocument: "GST Certificate",
+  businessLicense: "Business License",
+  fssaiLicNo: "FSSAI License Number",
+  fssaiLicense: "FSSAI License",
+  idProof: "ID Proof",
+};
+
+/**
+ * Fields a seller may change through PUT /auth/seller/profile (Account
+ * Settings). Mobile and email are changed through their own verified flows.
+ */
+const SELLER_EDITABLE_FIELDS = [
+  // Profile & store
+  "sellerName", "storeName", "storeDescription", "logo", "storeBanner",
+  "storeImage", "profile", "workingHours", "socialLinks",
+  // Location
+  "address", "city", "searchLocation", "serviceableArea", "pincode",
+  "latitude", "longitude", "serviceRadiusKm",
+  // Bank
+  "accountName", "bankName", "branch", "accountNumber", "ifsc", "upiId",
+  // Tax & verification (changes here trigger admin re-verification)
+  "taxName", "tanNumber", "addressProof",
+  ...Object.keys(VERIFICATION_FIELDS),
+];
+
+/** Maximum length of the store description shown on the customer store page. */
+const STORE_DESCRIPTION_MAX_LENGTH = 200;
+
+/** Statuses in which a document change triggers re-verification. */
+const REVERIFY_FROM_STATUSES = ["Approved", "Payment Pending"];
+
+function normalizeVerificationValue(key: string, value: unknown): string {
+  const v = String(value ?? "").trim();
+  if (key === "aadharNumber") return normalizeAadhaarNumber(v);
+  if (key === "panCard" || key === "gstNumber" || key === "taxNumber") return v.toUpperCase();
+  return v;
+}
+
+/**
  * Update seller's profile
  */
 export const updateProfile = asyncHandler(async (req: Request, res: Response) => {
   const sellerId = (req as any).user.userId;
-  const updates = req.body;
 
-  // Prevent updating sensitive fields directly
-  const restrictedFields = ["password", "mobile", "email", "status", "balance"];
-  restrictedFields.forEach((field) => delete updates[field]);
+  // Only fields the seller may edit themselves are taken from the request.
+  // Everything else (status, commission, business model, subscription,
+  // balance, approval settings…) is controlled by the admin or the system.
+  const body = req.body || {};
+  const updates: Record<string, any> = {};
+  for (const key of SELLER_EDITABLE_FIELDS) {
+    if (body[key] !== undefined) updates[key] = body[key];
+  }
 
   // Handle location update (convert lat/lng to GeoJSON)
   if (updates.latitude && updates.longitude) {
@@ -342,27 +467,90 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response) =>
 
   // Handle serviceRadiusKm update
   if (updates.serviceRadiusKm !== undefined && updates.serviceRadiusKm !== null && updates.serviceRadiusKm !== '') {
-    const radius = typeof updates.serviceRadiusKm === 'string'
-      ? parseFloat(updates.serviceRadiusKm)
-      : Number(updates.serviceRadiusKm);
-
-    if (!isNaN(radius) && radius >= 0.1 && radius <= 100) {
-      updates.serviceRadiusKm = radius; // Ensure it's saved as a number
-    } else {
-      return res.status(400).json({
-        success: false,
-        message: "Service radius must be between 0.1 and 100 kilometers",
-      });
+    const { radius, error } = await parseSellerRadius(updates.serviceRadiusKm);
+    if (error) {
+      return res.status(400).json({ success: false, message: error });
     }
+    updates.serviceRadiusKm = radius; // Ensure it's saved as a number
   } else if (updates.serviceRadiusKm === '' || updates.serviceRadiusKm === null) {
     // If empty string or null is sent, remove it from updates to keep existing value
     delete updates.serviceRadiusKm;
   }
 
+  // Check the document rules against the seller as it will be after this update
+  const current = await Seller.findById(sellerId).select(
+    `status storeName storeDescription ${Object.keys(VERIFICATION_FIELDS).join(" ")} +aadharNumber`
+  );
+  if (!current) {
+    return res.status(404).json({ success: false, message: "Seller not found" });
+  }
+
+  // Only checked when the text changes, so sellers whose existing description
+  // is longer can still save their other settings.
+  if (updates.storeDescription !== undefined) {
+    const description = String(updates.storeDescription ?? "").trim();
+    if (
+      description.length > STORE_DESCRIPTION_MAX_LENGTH &&
+      description !== String(current.storeDescription ?? "").trim()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: `Store description cannot be more than ${STORE_DESCRIPTION_MAX_LENGTH} characters`,
+      });
+    }
+  }
+
+  const pick = (key: "gstNumber" | "taxNumber" | "gstDocument" | "panDocument") =>
+    updates[key] !== undefined ? String(updates[key] || "").trim() : String(current[key] || "").trim();
+
+  if ((pick("gstNumber") || pick("taxNumber")) && !pick("gstDocument")) {
+    return res.status(400).json({
+      success: false,
+      message: "Please upload your GST certificate for the GST number provided",
+    });
+  }
+  if (updates.panDocument !== undefined && !pick("panDocument") && current.panDocument) {
+    return res.status(400).json({
+      success: false,
+      message: "PAN card is required and cannot be removed",
+    });
+  }
+
+  if (updates.aadharNumber !== undefined) {
+    if (!updates.aadharNumber) {
+      delete updates.aadharNumber; // never wipe the Aadhaar number with an empty value
+    } else if (!isValidAadhaarNumber(updates.aadharNumber)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please enter a valid 12-digit Aadhaar number",
+      });
+    } else {
+      updates.aadharNumber = normalizeAadhaarNumber(updates.aadharNumber);
+    }
+  }
+
+  // An approved seller who changes a verification document or number goes
+  // back to "Pending" so an admin re-checks it before the store is live again.
+  const changedFields = Object.keys(VERIFICATION_FIELDS).filter((key) => {
+    if (updates[key] === undefined) return false;
+    return normalizeVerificationValue(key, updates[key]) !==
+      normalizeVerificationValue(key, (current as any)[key]);
+  });
+  const needsReverification =
+    changedFields.length > 0 && REVERIFY_FROM_STATUSES.includes(current.status);
+
+  if (needsReverification) {
+    updates.status = "Pending";
+    updates.documentReview = {
+      changedFields: changedFields.map((key) => VERIFICATION_FIELDS[key]),
+      requestedAt: new Date(),
+    };
+  }
+
   const seller = await Seller.findByIdAndUpdate(sellerId, updates, {
     new: true,
     runValidators: true,
-  }).select("-password");
+  }).select("-password +aadharNumber");
 
   if (!seller) {
     return res.status(404).json({
@@ -371,9 +559,30 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response) =>
     });
   }
 
+  if (needsReverification) {
+    const changedList = changedFields.map((key) => VERIFICATION_FIELDS[key]).join(", ");
+    try {
+      await sendBroadcastNotification(
+        "Admin",
+        "Seller Documents Updated",
+        `Seller "${seller.storeName}" updated ${changedList} and is pending re-verification.`,
+        {
+          type: "System",
+          link: "/admin/manage-seller/list",
+          priority: "High",
+        }
+      );
+    } catch (err) {
+      console.error("Error notifying admins about seller document update:", err);
+    }
+  }
+
   return res.status(200).json({
     success: true,
-    message: "Profile updated successfully",
+    message: needsReverification
+      ? "Profile updated. Your documents were sent to the admin for verification; your store is hidden from customers until it is approved again."
+      : "Profile updated successfully",
+    reverificationRequired: needsReverification,
     data: seller,
   });
 });

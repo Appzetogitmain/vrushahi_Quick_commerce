@@ -22,7 +22,14 @@ function DeliveryLayoutContent({ children }: DeliveryLayoutContentProps) {
     currentNotification,
     acceptOrder,
     rejectOrder,
+    expireNotification,
+    refreshAvailableOrders,
   } = useDeliveryOrderNotifications();
+
+  // Going online: show any orders still waiting for a rider right away
+  useEffect(() => {
+    if (isOnline) refreshAvailableOrders();
+  }, [isOnline, refreshAvailableOrders]);
 
   useEffect(() => {
     const fetchProfile = async () => {
@@ -68,6 +75,7 @@ function DeliveryLayoutContent({ children }: DeliveryLayoutContentProps) {
             notification={currentNotification}
             onAccept={(orderId) => acceptOrder(orderId, navigate)}
             onReject={rejectOrder}
+            onExpire={expireNotification}
           />
         )}
       </AnimatePresence>

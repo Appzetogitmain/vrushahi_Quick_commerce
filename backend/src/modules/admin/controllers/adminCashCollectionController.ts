@@ -4,9 +4,8 @@ import { asyncHandler } from "../../../utils/asyncHandler";
 import CashCollection from "../../../models/CashCollection";
 import Delivery from "../../../models/Delivery";
 import Order from "../../../models/Order";
-import PlatformWallet from "../../../models/PlatformWallet";
-import { processPendingCODPayouts } from "../../../services/commissionService";
-import AppSettings from "../../../models/AppSettings";
+import { settleRiderPayout } from "../../../services/riderPayoutService";
+import { fetchRazorpayPayment, findPayoutRiderId } from "../../../services/paymentService";
 import mongoose from "mongoose";
 
 /**
@@ -348,82 +347,57 @@ export const getAgentsCashSummary = asyncHandler(async (req: Request, res: Respo
  * Process Agent-level Cash Collection (Reconcile)
  */
 export const processAgentCollection = asyncHandler(async (req: Request, res: Response) => {
-  const { deliveryBoyId, amount, paymentMode, referenceId, remark } = req.body;
+  const { deliveryBoyId, paymentMode, remark } = req.body;
+  const amount = Number(req.body.amount);
+  const referenceId = String(req.body.referenceId || "").trim();
 
-  if (!deliveryBoyId || !amount || amount < 1) {
+  if (!deliveryBoyId || !(amount >= 1)) {
     return res.status(400).json({
       success: false,
       message: "Delivery boy ID and amount (min ₹1) are required"
     });
   }
 
-  const agent = await Delivery.findById(deliveryBoyId);
-  if (!agent) {
+  if (!(await Delivery.exists({ _id: deliveryBoyId }))) {
     return res.status(404).json({
       success: false,
       message: "Delivery agent not found"
     });
   }
 
-  if (amount > agent.cashCollected) {
-    return res.status(400).json({
-      success: false,
-      message: `Amount exceeds agent's pending cash (₹${agent.cashCollected})`
-    });
-  }
-
-  const session = await mongoose.startSession();
-  session.startTransaction();
-
   try {
-    // Create general cash collection record
-    const collection = await CashCollection.create([{
-      deliveryBoy: deliveryBoyId,
+    // The amount pays what the rider owes ("Pending"), rupee for rupee, like QR and online payouts
+    const result = await settleRiderPayout({
+      deliveryBoyId: String(deliveryBoyId),
       amount,
-      paymentMode,
-      referenceId,
+      // A Razorpay payment entered by hand must not be counted again by the webhook
+      paymentId: /^pay_\w+$/.test(referenceId) ? referenceId : `COLLECT-${new mongoose.Types.ObjectId()}`,
       remark,
+      rejectOverpayment: true,
       collectedBy: req.user?.userId,
-      collectedAt: new Date(),
-    }], { session });
-
-    // Calculate the 'Owed' portion (Net) to update Platform Wallet
-    const ratio = agent.pendingAdminPayout / (agent.cashCollected || 1);
-    const netAmount = Math.round(amount * ratio * 100) / 100;
-
-    // Decrease rider's balances
-    agent.cashCollected = Math.max(0, agent.cashCollected - amount);
-    agent.pendingAdminPayout = Math.max(0, agent.pendingAdminPayout - netAmount);
-    await agent.save({ session });
-
-    // Update Platform Wallet Stats (Live Sync)
-    const wallet = await PlatformWallet.getWallet();
-    wallet.pendingFromDeliveryBoy = Math.max(0, wallet.pendingFromDeliveryBoy - netAmount);
-    wallet.currentPlatformBalance += amount; // Admin now has this cash available
-    await wallet.save({ session });
-
-    // CRITICAL: Trigger commission distribution to Sellers and recognization of Admin Earning
-    // This credits the sellers' wallets for the portion of this cash that belongs to them.
-    await processPendingCODPayouts(deliveryBoyId, amount, session);
-
-    await session.commitTransaction();
+      record: { type: "Direct", paymentMode, referenceId },
+    });
+    if (result.alreadySettled) {
+      return res.status(400).json({
+        success: false,
+        message: "This payment was already counted. Nothing was changed."
+      });
+    }
 
     return res.status(201).json({
       success: true,
-      message: "Cash collected successfully and balances reconciled",
-      data: collection[0]
+      message: `Cash collected successfully. Pending now: ₹${result.pendingAdminPayout}`,
+      data: result
     });
   } catch (error: any) {
-    await session.abortTransaction();
     console.error("Error in processAgentCollection:", error);
-    return res.status(500).json({
+    return res.status(400).json({
       success: false,
-      message: error.message || "Internal server error during reconciliation"
+      message: error.message || "Could not record this collection"
     });
-  } finally {
-    session.endSession();
   }
 });
+
 /**
  * Get Pending Offline Payouts
  */
@@ -474,64 +448,99 @@ export const verifyOfflinePayout = asyncHandler(async (req: Request, res: Respon
         return res.status(400).json({ success: false, message: "This payout has already been processed" });
     }
 
-    const session = await mongoose.startSession();
-    session.startTransaction();
-
     try {
         if (status === "Completed") {
-            const agent = await Delivery.findById(payout.deliveryBoy._id).session(session);
-            if (!agent) throw new Error("Delivery agent not found");
-
-            const amount = payout.amount;
-
-            // Update balances
-            const ratio = agent.pendingAdminPayout / (agent.cashCollected || 1);
-            const netAmount = Math.round(amount * ratio * 100) / 100;
-
-            agent.cashCollected = Math.max(0, agent.cashCollected - amount);
-            agent.pendingAdminPayout = Math.max(0, agent.pendingAdminPayout - netAmount);
-
-            // Check for unblocking
-            const settings = await AppSettings.getSettings();
-            const limit = agent.cashLimit || settings.riderCashLimit || 500;
-
-            if (agent.pendingAdminPayout < limit && agent.paymentStatus === 'Blocked') {
-                agent.paymentStatus = 'Clear';
-            }
-
-            await agent.save({ session });
-
-            // Update Platform Wallet
-            const wallet = await PlatformWallet.getWallet();
-            wallet.pendingFromDeliveryBoy = Math.max(0, wallet.pendingFromDeliveryBoy - netAmount);
-            wallet.currentPlatformBalance += amount;
-            await wallet.save({ session });
-
-            // Process pending commissions
-            await processPendingCODPayouts(agent._id.toString(), amount, session);
-
-            payout.status = "Completed";
+            await settleRiderPayout({
+                deliveryBoyId: String(payout.deliveryBoy._id),
+                amount: payout.amount,
+                paymentId: `OFFLINE-${payout._id}`,
+                remark: payout.remark,
+                collection: payout,
+                collectedBy: req.user?.userId,
+            });
         } else {
             payout.status = "Rejected";
             payout.rejectionReason = rejectionReason || "Verification failed";
+            payout.collectedBy = req.user?.userId as any;
+            await payout.save();
         }
-
-        payout.collectedBy = req.user?.userId as any;
-        await payout.save({ session });
-
-        await session.commitTransaction();
 
         return res.status(200).json({
             success: true,
             message: `Payout ${status.toLowerCase()} successfully`,
-            data: payout
+            data: await CashCollection.findById(payoutId)
         });
     } catch (error: any) {
-        await session.abortTransaction();
         console.error("Error in verifyOfflinePayout:", error);
         return res.status(500).json({ success: false, message: error.message });
-    } finally {
-        session.endSession();
+    }
+});
+
+/**
+ * Settle a rider's Razorpay payment that the app missed, by its payment ID.
+ * The amount and status always come from Razorpay, never from the request.
+ */
+export const settleMissedPayout = asyncHandler(async (req: Request, res: Response) => {
+    const { deliveryBoyId, confirmed } = req.body;
+    const paymentId = String(req.body.paymentId || "").trim();
+    const refuse = (message: string, code = 400, extra = {}) =>
+        res.status(code).json({ success: false, message, ...extra });
+
+    if (!mongoose.isValidObjectId(deliveryBoyId) || !/^pay_\w+$/.test(paymentId)) {
+        return refuse("Choose the rider and enter the Razorpay payment ID (it starts with pay_)");
+    }
+    const rider = await Delivery.findById(deliveryBoyId).select("name");
+    if (!rider) return refuse("Rider not found", 404);
+
+    let payment: any;
+    try {
+        payment = await fetchRazorpayPayment(paymentId);
+    } catch (error: any) {
+        return refuse(error?.error?.description || error?.message || "Payment not found in Razorpay");
+    }
+    if (payment.status !== "captured" || payment.amount_refunded > 0) {
+        return refuse(`This payment can't be settled: Razorpay shows it as ${payment.amount_refunded > 0 ? "refunded" : payment.status}`);
+    }
+
+    // Never count a customer's order payment as a rider's payout
+    const orderRef = payment.order_id
+        ? [{ paymentId }, { paymentId: payment.order_id }, { qrRazorpayOrderId: payment.order_id }]
+        : [{ paymentId }];
+    if (payment.notes?.orderId || (await Order.exists({ $or: orderRef }))) {
+        return refuse("This is a customer's order payment, not a rider payout");
+    }
+
+    const paidBy = await findPayoutRiderId(payment);
+    if (paidBy && paidBy !== String(deliveryBoyId)) {
+        return refuse("This payment was made by a different rider");
+    }
+    if (!paidBy && confirmed !== true) {
+        const from = [payment.vpa, payment.contact].filter(Boolean).join(", ") || "unknown payer";
+        return refuse(
+            `Razorpay doesn't say which rider made this payment: ₹${payment.amount / 100} from ${from} on ${new Date(payment.created_at * 1000).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}. Settle it for ${rider.name}?`,
+            409,
+            { needsConfirmation: true }
+        );
+    }
+
+    try {
+        const result = await settleRiderPayout({
+            deliveryBoyId: String(deliveryBoyId),
+            amount: payment.amount / 100,
+            paymentId,
+            remark: "Razorpay payout settled by admin",
+            rejectOverpayment: true,
+            collectedBy: req.user?.userId,
+        });
+        if (result.alreadySettled) return refuse("This payment was already counted. Nothing was changed.");
+        return res.status(200).json({
+            success: true,
+            message: `₹${result.amount} settled for ${rider.name}. Pending now: ₹${result.pendingAdminPayout}`,
+            data: result
+        });
+    } catch (error: any) {
+        console.error("Error in settleMissedPayout:", error);
+        return refuse(error.message || "Could not settle this payment");
     }
 });
 

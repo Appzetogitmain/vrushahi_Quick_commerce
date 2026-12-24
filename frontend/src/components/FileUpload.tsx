@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
-import axios from 'axios';
+import { uploadDocument, uploadDocumentPublic, getImageUrl } from '../services/api/uploadService';
+import { prepareFileForUpload, MAX_UPLOAD_MB, DOCUMENT_ACCEPT } from '../utils/imageUpload';
 
 interface FileUploadProps {
   label: string;
@@ -14,7 +15,7 @@ const FileUpload: React.FC<FileUploadProps> = ({
   label,
   onUploadSuccess,
   onUploadError,
-  accept = "image/*,.pdf",
+  accept = DOCUMENT_ACCEPT,
   required = false,
   value
 }) => {
@@ -24,48 +25,43 @@ const FileUpload: React.FC<FileUploadProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const picked = e.target.files?.[0];
+    // Reset so choosing the same file again (e.g. after an error) still fires onChange
+    e.target.value = '';
+    if (!picked) return;
 
-    // Check file size (e.g., 5MB limit)
-    const maxSize = 5 * 1024 * 1024;
-    if (file.size > maxSize) {
-      const err = "File size exceeds 5MB limit";
-      setError(err);
-      if (onUploadError) onUploadError(err);
-      return;
-    }
+    const fail = (msg: string) => {
+      setError(msg);
+      if (onUploadError) onUploadError(msg);
+    };
 
     setLoading(true);
     setError(null);
 
-    const formData = new FormData();
-    formData.append('document', file);
-
     try {
-      const token = localStorage.getItem('authToken');
-      const uploadUrl = token 
-        ? `${import.meta.env.VITE_API_URL}/upload/document`
-        : `${import.meta.env.VITE_API_URL}/upload/document-public`;
-
-      const response = await axios.post(uploadUrl, formData, {
-        headers: {
-          ...(token && { 'Authorization': `Bearer ${token}` })
-        }
-      });
-
-      if (response.data.success && response.data.data.url) {
-        const url = response.data.data.url;
-        setPreview(url);
-        onUploadSuccess(url);
-      } else {
-        throw new Error("Upload failed");
+      // Validates type + 5 MB limit, then resizes/compresses photos in the browser
+      const prepared = await prepareFileForUpload(picked, { allowPdf: accept.includes('pdf') });
+      if (!prepared.file) {
+        fail(prepared.error || 'Invalid file');
+        return;
       }
+
+      // Signup is unauthenticated; logged-in users go through the protected route.
+      // Both use the shared API client (same base URL + auth header as the rest of the app).
+      const result = localStorage.getItem('authToken')
+        ? await uploadDocument(prepared.file)
+        : await uploadDocumentPublic(prepared.file);
+
+      if (!result?.url) throw new Error('Upload failed');
+      setPreview(result.url);
+      onUploadSuccess(result.url);
     } catch (err: any) {
       console.error("File upload error:", err);
-      const msg = err.response?.data?.message || "Failed to upload file";
-      setError(msg);
-      if (onUploadError) onUploadError(msg);
+      if (err.response?.status === 413) {
+        fail(`File is too large. Maximum allowed size is ${MAX_UPLOAD_MB} MB`);
+      } else {
+        fail(err.response?.data?.message || err.message || "Failed to upload file");
+      }
     } finally {
       setLoading(false);
     }
@@ -106,7 +102,7 @@ const FileUpload: React.FC<FileUploadProps> = ({
           </div>
         ) : preview ? (
           <div className="flex flex-col items-center space-y-2 w-full">
-            {preview.endsWith('.pdf') ? (
+            {preview.split('?')[0].toLowerCase().endsWith('.pdf') ? (
               <div className="flex items-center gap-2 p-2 bg-white rounded-lg shadow-sm">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-red-500">
                   <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -115,7 +111,7 @@ const FileUpload: React.FC<FileUploadProps> = ({
                 <span className="text-xs font-medium text-neutral-600 truncate max-w-[150px]">PDF Document</span>
               </div>
             ) : (
-              <img src={preview} alt="Preview" className="h-20 w-auto object-contain rounded-lg shadow-sm" />
+              <img src={getImageUrl(preview)} alt="Preview" className="h-20 w-auto object-contain rounded-lg shadow-sm" />
             )}
             <p className="text-[10px] text-green-600 font-bold uppercase tracking-tighter">Click to change</p>
           </div>
@@ -129,7 +125,9 @@ const FileUpload: React.FC<FileUploadProps> = ({
               </svg>
             </div>
             <p className="text-sm font-medium text-neutral-500">Tap to upload</p>
-            <p className="text-[10px] text-neutral-400 mt-1 uppercase font-bold tracking-widest">{accept.replace(/\./g, '').toUpperCase()}</p>
+            <p className="text-[10px] text-neutral-400 mt-1 uppercase font-bold tracking-widest">
+              {accept.includes('pdf') ? 'Image (JPG, PNG, HEIC…) or PDF' : 'JPG, PNG or WEBP'} · max {MAX_UPLOAD_MB} MB
+            </p>
           </>
         )}
       </div>

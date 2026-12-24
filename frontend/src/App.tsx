@@ -304,11 +304,28 @@ function AppContent() {
   // account in the same browser session — where isAuthenticated stays true
   // throughout — still re-registers the token under the new account.
   useEffect(() => {
-    if (isAuthenticated) {
+    if (!isAuthenticated) return;
+
+    const register = () =>
       registerFCMToken().catch((err) => {
         console.warn("FCM token auto-registration failed:", err);
       });
-    }
+    register();
+
+    // The Android/iOS app can hand its push token to the page a little after
+    // it loads (or refresh it later). Try again shortly after opening and
+    // every time the app comes back to the foreground, so riders and sellers
+    // don't end up with no push token.
+    const retries = [5000, 15000].map((ms) => setTimeout(register, ms));
+    const onVisible = () => {
+      if (document.visibilityState === "visible") register();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      retries.forEach(clearTimeout);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [isAuthenticated, user?.id]);
 
   return (

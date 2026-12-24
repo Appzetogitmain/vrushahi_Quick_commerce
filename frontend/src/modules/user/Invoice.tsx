@@ -141,9 +141,9 @@ export default function Invoice() {
   const platformFee = order.fees?.platformFee || 0;
   const totalAmount = order.totalAmount || order.total || subtotal + deliveryFee + platformFee;
   
-  const baseSubtotal = order.items && order.items.some((item: any) => item.basePrice !== undefined)
-    ? order.items.reduce((sum: number, item: any) => sum + ((item.basePrice || 0) * (item.quantity || 1)), 0)
-    : subtotal;
+  // Item totals include tax, so the base price is what is left without it
+  const baseSubtotal =
+    subtotal - (order.items?.reduce((sum: number, item: any) => sum + (item.taxAmount || 0), 0) || 0);
   
   const totalTax = order.tax || 0;
 
@@ -315,7 +315,7 @@ export default function Invoice() {
                         {quantity}
                       </td>
                       <td className="text-right py-4 px-4 text-gray-700">
-                        {formatCurrency(item.basePrice !== undefined ? item.basePrice : unitPrice)}
+                        {formatCurrency((itemTotal - (item.taxAmount || 0)) / quantity)}
                       </td>
                       <td className="text-right py-4 px-4 text-gray-700">
                         {item.taxAmount !== undefined ? (

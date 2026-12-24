@@ -1,3 +1,4 @@
+import type { RiderJourney } from '../../components/RiderJourneyPanel';
 import api from './config';
 
 export interface ApiResponse<T> {
@@ -65,6 +66,7 @@ export interface OrderDetail {
   deliveryAddress: DeliveryAddress;
   pickupOtp?: string;
   pickupOtpVerified?: boolean;
+  riderJourney?: RiderJourney | null;
 }
 
 export interface UpdateOrderStatusData {
@@ -105,6 +107,15 @@ export const getOrders = async (params?: GetOrdersParams): Promise<ApiResponse<O
  */
 export const getOrderById = async (id: string): Promise<ApiResponse<OrderDetail>> => {
   const response = await api.get<ApiResponse<OrderDetail>>(`/orders/${id}`);
+  return response.data;
+};
+
+/**
+ * New orders still waiting for this seller to accept or reject
+ * (used to show the popup when the app is opened later)
+ */
+export const getPendingOrderAlerts = async (): Promise<ApiResponse<unknown[]>> => {
+  const response = await api.get<ApiResponse<unknown[]>>('/orders/pending-alerts');
   return response.data;
 };
 

@@ -7,7 +7,7 @@ import { findSellersWithinRange } from '../../../utils/locationHelper';
 import mongoose from 'mongoose';
 
 import Seller from '../../../models/Seller';
-import { getRoadDistances } from '../../../services/mapService';
+import { getRoadDistances, longestRoute } from '../../../services/mapService';
 import AppSettings from '../../../models/AppSettings';
 
 // Helper to calculate item price matching frontend logic
@@ -119,14 +119,10 @@ const calculateDeliveryStuff = async (total: number, items: any[], userLat: numb
                         });
 
                         if (sellerLocations.length > 0) {
-                            const distances = await getRoadDistances(
-                                sellerLocations,
-                                { lat: userLat, lng: userLng },
-                                config.googleMapsKey
-                            );
+                            const routes = await getRoadDistances(sellerLocations, { lat: userLat, lng: userLng });
 
-                            if (distances && distances.length > 0) {
-                                const maxDistance = Math.max(...distances);
+                            if (routes.length > 0) {
+                                const maxDistance = longestRoute(routes).deliveryDistanceKm;
                                 const extraKm = Math.max(0, maxDistance - config.baseDistance);
                                 estimatedDeliveryFee = Math.ceil(config.baseCharge + (extraKm * config.kmRate));
                             }

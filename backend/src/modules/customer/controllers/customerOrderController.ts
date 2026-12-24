@@ -8,12 +8,14 @@ import Seller from "../../../models/Seller";
 import Return from "../../../models/Return";
 import mongoose from "mongoose";
 import { calculateDistance } from "../../../utils/locationHelper";
+import { buildPickupSnapshot } from "../../../services/pickupLocationService";
 import { notifySellersOfOrderUpdate } from "../../../services/sellerNotificationService";
 import { sendOrderStatusNotification } from "../../../services/notificationService";
 import { generateDeliveryOtp } from "../../../services/deliveryOtpService";
 import { Server as SocketIOServer } from "socket.io";
 import AppSettings from "../../../models/AppSettings";
-import { getRoadDistances } from "../../../services/mapService";
+import { getRoadDistances, longestRoute, RouteDistance } from "../../../services/mapService";
+import { getMaxSellerRadiusKm, getSellerRadiusKm } from "../../../services/radiusSettingsService";
 import { checkCouponEligibility, getEligibleSubtotal, calculateCouponDiscount, claimCouponUse } from "../../../services/couponService";
 
 // Create a new order
@@ -142,7 +144,7 @@ export const createOrder = async (req: Request, res: Response) => {
         const newOrder = new Order({
             customer: new mongoose.Types.ObjectId(userId),
             customerName: customer.name,
-            customerEmail: customer.email,
+            customerEmail: customer.email && !/@(kosil|vrushahi)\.temp$/i.test(customer.email) ? customer.email : "",
             customerPhone: customer.phone,
             deliveryAddress: {
                 address: address.address || address.street || 'N/A',
@@ -357,8 +359,8 @@ export const createOrder = async (req: Request, res: Response) => {
         }
 
         // Validate all sellers can deliver to user's location and compute actual delivery distance
-        let maxOrderDistance = 0;
-        let sellerLocationsForDistance: { lat: number; lng: number }[] = [];
+        const sellerLocations: { sellerId: string; lat: number; lng: number }[] = [];
+        const pickupLocations: any[] = [];
         if (sellerIds.size > 0) {
             const uniqueSellerIds = Array.from(sellerIds).map(id => new mongoose.Types.ObjectId(id));
 
@@ -368,6 +370,8 @@ export const createOrder = async (req: Request, res: Response) => {
                 status: "Approved",
                 location: { $exists: true, $ne: null },
             });
+
+            const maxSellerRadius = await getMaxSellerRadiusKm();
 
             // Check each seller can deliver to user's location
             for (const seller of sellers) {
@@ -382,7 +386,7 @@ export const createOrder = async (req: Request, res: Response) => {
                 const sellerLng = seller.location.coordinates[0];
                 const sellerLat = seller.location.coordinates[1];
                 const distance = calculateDistance(deliveryLat, deliveryLng, sellerLat, sellerLng);
-                const serviceRadius = seller.serviceRadiusKm || 10;
+                const serviceRadius = getSellerRadiusKm(seller, maxSellerRadius);
 
                 if (distance > serviceRadius) {
                     if (session) await session.abortTransaction();
@@ -392,37 +396,22 @@ export const createOrder = async (req: Request, res: Response) => {
                     });
                 }
                 
-                if (distance > maxOrderDistance) {
-                    maxOrderDistance = distance;
-                }
-                sellerLocationsForDistance.push({ lat: sellerLat, lng: sellerLng });
+                sellerLocations.push({ sellerId: String(seller._id), lat: sellerLat, lng: sellerLng });
+
+                // Remember where this order is picked up, even if the seller moves later
+                const pickup = buildPickupSnapshot(seller);
+                if (pickup) pickupLocations.push(pickup);
             }
         }
 
-        // Get road distance for exact rider payout if Google Maps is configured
+        // Road distance from each store to the customer. Rider pay always uses it;
+        // the customer's fee only does when distance-based pricing is on.
         const feeSettings: any = await AppSettings.getSettings();
-        try {
-            const settings = feeSettings;
-            if (settings?.deliveryConfig?.isDistanceBased && settings.deliveryConfig.googleMapsKey && sellerLocationsForDistance.length > 0) {
-                const distances = await getRoadDistances(
-                    sellerLocationsForDistance,
-                    { lat: deliveryLat, lng: deliveryLng },
-                    settings.deliveryConfig.googleMapsKey
-                );
-                if (distances && distances.length > 0) {
-                    const maxRoadDistance = Math.max(...distances);
-                    newOrder.deliveryDistanceKm = maxRoadDistance;
-                } else {
-                    newOrder.deliveryDistanceKm = Number(maxOrderDistance.toFixed(2));
-                }
-            } else {
-                // Fallback to haversine distance if Maps is disabled or fails
-                newOrder.deliveryDistanceKm = Number(maxOrderDistance.toFixed(2));
-            }
-        } catch (distErr) {
-            console.error("Error fetching road distances, falling back to Haversine:", distErr);
-            newOrder.deliveryDistanceKm = Number(maxOrderDistance.toFixed(2));
-        }
+        const routes = await getRoadDistances(sellerLocations, { lat: deliveryLat, lng: deliveryLng });
+        const routeBySeller = new Map<string, RouteDistance>(
+            sellerLocations.map((location, i) => [location.sellerId, routes[i]])
+        );
+        Object.assign(newOrder, longestRoute(routes));
 
         // Apply fees - always computed on the server from admin Billing settings (never trust client values)
         const platformFee = Number(feeSettings?.platformFee) || 0;
@@ -468,6 +457,7 @@ export const createOrder = async (req: Request, res: Response) => {
         newOrder.tax = Number(calculatedTax.toFixed(2));
         newOrder.total = Number(finalTotal.toFixed(2));
         newOrder.items = orderItemIds;
+        newOrder.pickupLocations = pickupLocations;
 
         // --- SPLIT LOGIC FOR MULTIPLE SELLERS ---
         const uniqueSellers = Array.from(sellerIds);
@@ -512,7 +502,8 @@ export const createOrder = async (req: Request, res: Response) => {
                     paymentMethod: newOrder.paymentMethod,
                     paymentStatus: newOrder.paymentStatus,
                     status: newOrder.status,
-                    deliveryDistanceKm: newOrder.deliveryDistanceKm,
+                    // Each store's own trip, so its rider is paid for that distance
+                    ...longestRoute([routeBySeller.get(String(sellerId))].filter((r): r is RouteDistance => !!r)),
                     subtotal: Number(childSubtotal.toFixed(2)),
                     tax: Number(childTax.toFixed(2)),
                     shipping: childShipping,
@@ -522,6 +513,7 @@ export const createOrder = async (req: Request, res: Response) => {
                     total: Number(childTotal.toFixed(2)),
                     isParent: false,
                     parentOrder: newOrder._id,
+                    pickupLocations: pickupLocations.filter(p => String(p.seller) === String(sellerId)),
                     items: itemsForSeller.map(item => item._id)
                 });
 
@@ -783,14 +775,9 @@ export const getOrderById = async (req: Request, res: Response) => {
             return acc;
         }, {});
 
-        // Get customer's permanent delivery OTP - only if sent and not COD
+        // Show the customer's delivery OTP once the delivery partner asks for it
         const customer = await Customer.findById(userId).select('deliveryOtp');
-        // OTP should only show if:
-        // 1. It's not a COD order (COD uses cash collection logic)
-        // 2. The delivery partner has explicitly clicked "Get OTP" (deliveryOtpSent is true)
-        const deliveryOtp = (order.paymentMethod !== 'COD' && order.deliveryOtpSent) 
-            ? customer?.deliveryOtp 
-            : undefined;
+        const deliveryOtp = order.deliveryOtpSent ? customer?.deliveryOtp : undefined;
 
         // Transform order to match frontend Order type
         const orderObj = order.toObject();

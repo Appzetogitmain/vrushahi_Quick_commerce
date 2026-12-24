@@ -161,6 +161,18 @@ export async function sendSmsOtp(
   }
 }
 
+/**
+ * Text a store the pickup OTP of an order. Not saved as a login OTP: the rider
+ * is told this code, so it must never open the seller's account.
+ */
+export async function sendPickupOtpSms(mobile: string, otp: string): Promise<void> {
+  if (isSpecialBypass(mobile) || isMockMode()) return;
+  const result = await PRPSMSService.sendOTP(mobile, otp);
+  if (!result.success) {
+    throw new Error(result.error || 'Failed to send pickup OTP via PRPSMS');
+  }
+}
+
 export async function verifySmsOtp(
   sessionId: string,
   otpInput: string,

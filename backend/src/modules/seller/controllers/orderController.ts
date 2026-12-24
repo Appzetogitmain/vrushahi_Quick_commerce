@@ -6,6 +6,8 @@ import { asyncHandler } from "../../../utils/asyncHandler";
 import Seller from "../../../models/Seller";
 import { creditWallet } from "../../../services/walletManagementService";
 import { notifyDeliveryBoysOfNewOrder } from "../../../services/orderNotificationService";
+import { getPendingSellerOrderAlerts } from "../../../services/sellerNotificationService";
+import { getRiderJourney } from "../../../services/riderTrackingService";
 import { sendOrderStatusNotification } from "../../../services/notificationService";
 import { Server as SocketIOServer } from "socket.io";
 
@@ -231,7 +233,8 @@ export const getOrderById = asyncHandler(
         image,
         soldBy: (item.seller as any)?.storeName || 'N/A',
         unit: unit,
-        price: item.basePrice ? item.basePrice : (item.unitPrice || 0),
+        // One unit without tax; total and taxAmount cover the whole quantity
+        price: ((item.total || 0) - (item.taxAmount || 0)) / (item.quantity || 1),
         tax: item.taxAmount || 0,
         taxPercent: item.taxPercentage || 0,
         taxName: item.taxName,
@@ -264,6 +267,7 @@ export const getOrderById = asyncHandler(
       // Add pickup OTP info for the seller
       pickupOtp: order.sellerPickups?.find((p: any) => p.seller.toString() === sellerId)?.pickupOtp || null,
       pickupOtpVerified: order.sellerPickups?.find((p: any) => p.seller.toString() === sellerId)?.pickupOtpVerified || false,
+      riderJourney: await getRiderJourney(order, sellerId),
     };
 
     return res.status(200).json({
@@ -319,8 +323,20 @@ export const updateOrderStatus = asyncHandler(
       });
     }
 
+    // Once a rider has the order, pickup and delivery are confirmed with OTPs
+    if (order.deliveryBoy && (status === "Out for Delivery" || status === "Delivered")) {
+      return res.status(400).json({
+        success: false,
+        message: "The rider confirms pickup and delivery with an OTP for this order",
+      });
+    }
+
     const previousStatus = order.status;
     order.status = status;
+    if (status === "Accepted" && !order.sellerAcceptedAt) {
+      // Starts the window in which riders can still pick up the order
+      order.sellerAcceptedAt = new Date();
+    }
     await order.save();
 
     if ((status === "Cancelled" || status === "Rejected") && previousStatus !== "Cancelled" && previousStatus !== "Rejected") {
@@ -407,5 +423,17 @@ export const updateOrderStatus = asyncHandler(
         status: order.status,
       },
     });
+  }
+);
+
+/**
+ * New orders still waiting for this seller to accept or reject (within the
+ * accept window). The app shows the popup for these when it is opened.
+ */
+export const getPendingOrderAlerts = asyncHandler(
+  async (req: Request, res: Response) => {
+    const sellerId = (req as any).user.userId;
+    const alerts = await getPendingSellerOrderAlerts(sellerId);
+    return res.status(200).json({ success: true, data: alerts });
   }
 );

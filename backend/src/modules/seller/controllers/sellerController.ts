@@ -1,3 +1,4 @@
+import { parseSellerRadius } from "../../../services/radiusSettingsService";
 import { Request, Response } from "express";
 import Seller from "../../../models/Seller";
 import AppSettings from "../../../models/AppSettings";
@@ -26,7 +27,7 @@ export const getAllSellers = asyncHandler(
     }
 
     const sellers = await Seller.find(query)
-      .select("-password") // Exclude password
+      .select("-password +aadharNumber") // Exclude password
       .sort({ createdAt: -1 }); // Sort by newest first
 
     return res.status(200).json({
@@ -44,7 +45,7 @@ export const getSellerById = asyncHandler(
   async (req: Request, res: Response) => {
     const { id } = req.params;
 
-    const seller = await Seller.findById(id).select("-password");
+    const seller = await Seller.findById(id).select("-password +aadharNumber");
 
     if (!seller) {
       return res.status(404).json({
@@ -85,6 +86,10 @@ export const updateSellerStatus = asyncHandler(
     }
 
     const updateFields: any = { status };
+    // Approving or rejecting closes an open document re-verification
+    if (status === "Approved" || status === "Rejected") {
+      updateFields.$unset = { documentReview: 1 };
+    }
     if (status === "Rejected" && rejectionReason) {
       updateFields.rejectionReason = rejectionReason;
     } else if (status === "Approved") {
@@ -184,19 +189,11 @@ export const updateSeller = asyncHandler(
       updateData.serviceRadiusKm !== null &&
       updateData.serviceRadiusKm !== ""
     ) {
-      const radius =
-        typeof updateData.serviceRadiusKm === "string"
-          ? parseFloat(updateData.serviceRadiusKm)
-          : Number(updateData.serviceRadiusKm);
-
-      if (!isNaN(radius) && radius >= 0.1 && radius <= 100) {
-        updateData.serviceRadiusKm = radius; // Ensure it's saved as a number
-      } else {
-        return res.status(400).json({
-          success: false,
-          message: "Service radius must be between 0.1 and 100 kilometers",
-        });
+      const { radius, error } = await parseSellerRadius(updateData.serviceRadiusKm);
+      if (error) {
+        return res.status(400).json({ success: false, message: error });
       }
+      updateData.serviceRadiusKm = radius; // Ensure it's saved as a number
     } else if (
       updateData.serviceRadiusKm === "" ||
       updateData.serviceRadiusKm === null
@@ -212,7 +209,7 @@ export const updateSeller = asyncHandler(
     const seller = await Seller.findByIdAndUpdate(id, updateData, {
       new: true,
       runValidators: true,
-    }).select("-password");
+    }).select("-password +aadharNumber");
 
     if (!seller) {
       return res.status(404).json({
@@ -288,6 +285,10 @@ export const blockSeller = asyncHandler(
       });
     }
 
+    // Remember where the seller was, so unblocking does not skip a pending review
+    if (seller.status !== "Blocked" && seller.status !== "Deleted") {
+      seller.statusBeforeBlock = seller.status;
+    }
     seller.status = "Blocked";
     seller.blockReason = reason;
     await seller.save();
@@ -332,7 +333,19 @@ export const unblockSeller = asyncHandler(
       });
     }
 
-    seller.status = "Approved"; // Reverting to Approved status
+    if (seller.status !== "Blocked") {
+      return res.status(400).json({
+        success: false,
+        message: "Seller is not blocked",
+      });
+    }
+
+    // Return to the status the seller had before the block. Sellers blocked
+    // before this was recorded fall back to Approved, unless a document
+    // re-verification is still open.
+    seller.status = (seller.statusBeforeBlock ||
+      (seller.documentReview ? "Pending" : "Approved")) as typeof seller.status;
+    seller.statusBeforeBlock = undefined;
     seller.blockReason = undefined;
     await seller.save();
 

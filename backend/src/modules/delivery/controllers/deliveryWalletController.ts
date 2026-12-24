@@ -1,10 +1,10 @@
 import { Request, Response } from 'express';
-import { getCommissionSummary, processPendingCODPayouts } from '../../../services/commissionService';
+import { getCommissionSummary } from '../../../services/commissionService';
 import Delivery from '../../../models/Delivery';
 import { createRazorpayOrder, verifyPaymentSignature, createRazorpayQRCode, createRazorpayPaymentLink, fetchRazorpayPayment } from '../../../services/paymentService';
-import WalletTransaction from '../../../models/WalletTransaction';
-import PlatformWallet from '../../../models/PlatformWallet';
-import mongoose from 'mongoose';
+import { settleRiderPayout } from '../../../services/riderPayoutService';
+import { checkPayoutQr, reuseOrCloseOpenQrs } from '../../../services/riderPayoutQrService';
+import RiderPayoutQr from '../../../models/RiderPayoutQr';
 import CashCollection from '../../../models/CashCollection';
 import AppSettings from '../../../models/AppSettings';
 import {
@@ -192,16 +192,24 @@ export const getPayoutSettings = async (req: Request, res: Response) => {
     }
 };
 
+const RAZORPAY_QR_LIFETIME_MS = 2 * 60 * 60 * 1000; // single-use QR codes, when Razorpay doesn't say
+
 /**
  * Generate Razorpay QR Code for Payout
  */
 export const generatePayoutQR = async (req: Request, res: Response) => {
     try {
         const deliveryBoyId = req.user!.userId;
-        const { amount } = req.body;
+        const amount = Number(req.body.amount);
 
-        if (!amount || amount <= 0) {
+        if (!(amount > 0)) {
             return res.status(400).json({ success: false, message: "Invalid amount" });
+        }
+
+        // An earlier QR may already be paid; never ask the rider to pay again
+        const { settled, reusable } = await reuseOrCloseOpenQrs(deliveryBoyId, amount, req.app.get("io"));
+        if (settled) {
+            return res.status(200).json({ success: true, data: { alreadyPaid: true } });
         }
 
         const deliveryBoy = await Delivery.findById(deliveryBoyId);
@@ -220,13 +228,29 @@ export const generatePayoutQR = async (req: Request, res: Response) => {
             return res.status(400).json({ success: false, message: `Amount exceeds pending admin payout of ₹${deliveryBoy.pendingAdminPayout || 0}` });
         }
 
+        if (reusable) {
+            return res.status(200).json({
+                success: true,
+                data: { id: reusable.razorpayId, image_url: reusable.imageUrl, short_url: reusable.shortUrl, payment_amount: Math.round(reusable.amount * 100) }
+            });
+        }
+
         const result = await createRazorpayQRCode(amount, description, notes);
         if (result.success) {
+            const qr: any = result.data;
+            await RiderPayoutQr.create({
+                deliveryBoy: deliveryBoy._id,
+                razorpayId: qr.id,
+                kind: 'qr_code',
+                amount,
+                imageUrl: qr.image_url,
+                expiresAt: qr.close_by ? new Date(qr.close_by * 1000) : new Date(Date.now() + RAZORPAY_QR_LIFETIME_MS),
+            });
             return res.status(200).json(result);
         }
 
         // Fallback: QR Codes API not enabled on this Razorpay account -> use a Payment Link
-        // (rendered as a UPI-scannable QR on the frontend; settled via payment_link.paid webhook)
+        // (rendered as a scannable QR on the frontend)
         console.warn('[PayoutQR] QR Codes API failed, falling back to Payment Link:', result.message);
         const linkResult = await createRazorpayPaymentLink(
             `PAYOUT-${deliveryBoy._id}`,
@@ -240,6 +264,14 @@ export const generatePayoutQR = async (req: Request, res: Response) => {
             return res.status(400).json(linkResult);
         }
         const link: any = linkResult.data;
+        await RiderPayoutQr.create({
+            deliveryBoy: deliveryBoy._id,
+            razorpayId: link.id,
+            kind: 'payment_link',
+            amount,
+            shortUrl: link.short_url,
+            expiresAt: link.expire_by ? new Date(link.expire_by * 1000) : new Date(Date.now() + RAZORPAY_QR_LIFETIME_MS),
+        });
         return res.status(200).json({
             success: true,
             data: { id: link.id, short_url: link.short_url, payment_amount: link.amount, type: 'payment_link' }
@@ -247,6 +279,26 @@ export const generatePayoutQR = async (req: Request, res: Response) => {
     } catch (error: any) {
         console.error("Error generating payout QR:", error);
         return res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+/**
+ * Has this settlement QR been paid? Asks Razorpay directly and settles the payment if so.
+ */
+export const getPayoutQRStatus = async (req: Request, res: Response) => {
+    try {
+        const qr = await RiderPayoutQr.findOne({ razorpayId: req.params.id, deliveryBoy: req.user!.userId });
+        if (!qr) {
+            return res.status(404).json({ success: false, message: "QR not found" });
+        }
+        const status = await checkPayoutQr(qr, req.app.get("io"));
+        return res.status(200).json({
+            success: true,
+            data: { status, expired: status !== "Paid" && qr.expiresAt.getTime() <= Date.now() }
+        });
+    } catch (error: any) {
+        console.error("Error checking payout QR:", error?.error?.description || error);
+        return res.status(502).json({ success: false, message: "Could not check the payment right now" });
     }
 };
 
@@ -290,9 +342,6 @@ export const createAdminPayoutOrder = async (req: Request, res: Response) => {
  * Verify Admin Payout (Razorpay)
  */
 export const verifyAdminPayout = async (req: Request, res: Response) => {
-    const session = await mongoose.startSession();
-    session.startTransaction();
-
     try {
         const deliveryBoyId = req.user!.userId;
         const {
@@ -312,97 +361,23 @@ export const verifyAdminPayout = async (req: Request, res: Response) => {
         if (rzpPayment.order_id !== razorpayOrderId || !['captured', 'authorized'].includes(rzpPayment.status)) {
             throw new Error("Payment not successful");
         }
-        const amount = rzpPayment.amount / 100;
-
-        // Prevent replaying the same payment
-        const alreadyUsed = await WalletTransaction.exists({ reference: `PAYOUT-${razorpayPaymentId}` });
-        if (alreadyUsed) {
+        const result = await settleRiderPayout({
+            deliveryBoyId,
+            amount: rzpPayment.amount / 100,
+            paymentId: razorpayPaymentId,
+            remark: "Razorpay Online Payout",
+        });
+        if (result.alreadySettled) {
             throw new Error("This payment has already been processed");
         }
-
-        // 2. Update delivery boy pendingAdminPayout
-        const deliveryBoy = await Delivery.findById(deliveryBoyId).session(session);
-        if (!deliveryBoy) {
-            throw new Error("Delivery boy not found");
-        }
-
-        // Round pending payout for comparison
-        const currentPending = Math.round((deliveryBoy.pendingAdminPayout || 0) * 100) / 100;
-
-        // Validate amount doesn't significantly exceed pending
-        if (amount > currentPending + 0.01) {
-            throw new Error(`Payment amount (₹${amount}) exceeds pending admin payout (₹${currentPending})`);
-        }
-
-        // Record transaction first
-        const reference = `PAYOUT-${razorpayPaymentId}`;
-        const transaction = new WalletTransaction({
-            userId: deliveryBoyId,
-            userType: "DELIVERY_BOY",
-            amount: amount,
-            type: "Settlement",
-            description: "Payout to Admin (COD Settlement)",
-            status: "Completed",
-            reference,
-        });
-        await transaction.save({ session });
-
-        // Update Platform Wallet
-        const platformWallet = await PlatformWallet.findOne().session(session);
-        if (platformWallet) {
-            platformWallet.totalPlatformEarning += amount;
-            platformWallet.currentPlatformBalance += amount;
-            platformWallet.pendingFromDeliveryBoy = Math.max(0, platformWallet.pendingFromDeliveryBoy - amount);
-            await platformWallet.save({ session });
-        }
-
-        // 3. Distribute funds to sellers (process pending COD payouts)
-        await processPendingCODPayouts(deliveryBoyId, amount, session);
-
-        // Calculate proportional reduction for cashCollected
-        const currentCashCollected = deliveryBoy.cashCollected || 0;
-        const ratio = currentPending > 0 ? currentCashCollected / currentPending : 1;
-        const cashEquivalent = Math.round(amount * ratio * 100) / 100;
-
-        // Update delivery boy pending amount and cash collected
-        deliveryBoy.pendingAdminPayout = Math.max(0, currentPending - amount);
-        deliveryBoy.cashCollected = Math.max(0, currentCashCollected - cashEquivalent);
-        
-        // 4. Check for unblocking
-        const settings = await AppSettings.getSettings();
-        const limit = deliveryBoy.cashLimit || settings.riderCashLimit || 500;
-        
-        if (deliveryBoy.pendingAdminPayout < limit && deliveryBoy.paymentStatus === 'Blocked') {
-            deliveryBoy.paymentStatus = 'Clear';
-            console.log(`[Payout] 🔓 Rider ${deliveryBoyId} UNBLOCKED. Balance (₹${deliveryBoy.pendingAdminPayout}) < Limit (₹${limit})`);
-        }
-        
-        await deliveryBoy.save({ session });
-
-        // 5. Create CashCollection record for history
-        await CashCollection.create([{
-            deliveryBoy: deliveryBoyId,
-            amount: amount,
-            paymentMode: "UPI", // Razorpay usually ends up as UPI/Bank
-            type: "Online",
-            status: "Completed",
-            referenceId: razorpayPaymentId,
-            remark: "Razorpay Online Payout",
-            collectedAt: new Date(),
-        }], { session });
-
-        await session.commitTransaction();
 
         return res.status(200).json({
             success: true,
             message: "Admin payout verified and processed successfully"
         });
     } catch (error: any) {
-        await session.abortTransaction();
         console.error("Error verifying admin payout:", error);
         return res.status(500).json({ success: false, message: error.message });
-    } finally {
-        session.endSession();
     }
 };
 /**

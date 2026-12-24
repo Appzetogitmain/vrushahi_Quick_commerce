@@ -30,6 +30,7 @@ interface GoogleMapsTrackingProps {
         distanceValue: number; // raw meters
     } | null) => void
     lastUpdate?: Date | null // Last location update timestamp
+    routeRefreshMs?: number // Recalculate the route to the same destination at most this often
 }
 
 const mapContainerStyle = {
@@ -49,13 +50,14 @@ export default function GoogleMapsTracking({
     routeWaypoints = [],
     destinationName,
     onRouteInfoUpdate,
-    lastUpdate
+    lastUpdate,
+    routeRefreshMs = 0
 }: GoogleMapsTrackingProps) {
     const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY
     const mapRef = useRef<any>(null)
     const directionsServiceRef = useRef<any>(null)
     const directionsRendererRef = useRef<any>(null)
-    const lastRouteCalcRef = useRef<{ time: number, origin: Location }>({ time: 0, origin: { lat: 0, lng: 0 } })
+    const lastRouteCalcRef = useRef<{ time: number, origin: Location, destination?: Location }>({ time: 0, origin: { lat: 0, lng: 0 } })
     const hasInitialBoundsFitted = useRef<boolean>(false)
     const [userHasInteracted, setUserHasInteracted] = useState<boolean>(false)
     const [isFullScreen, setIsFullScreen] = useState<boolean>(false)
@@ -251,8 +253,11 @@ export default function GoogleMapsTracking({
         const now = Date.now()
         const lastCalc = lastRouteCalcRef.current
         const timeDiff = now - lastCalc.time
+        const sameDestination = lastCalc.destination?.lat === destination.lat && lastCalc.destination?.lng === destination.lng
 
-        if (timeDiff < 5000) {
+        if (sameDestination && directionsRendererRef.current && timeDiff < routeRefreshMs) return
+
+        if (sameDestination && timeDiff < 5000) {
             // Check if origin moved significantly
             const latDiff = Math.abs(origin.lat - lastCalc.origin.lat)
             const lngDiff = Math.abs(origin.lng - lastCalc.origin.lng)
@@ -262,7 +267,7 @@ export default function GoogleMapsTracking({
             }
         }
 
-        lastRouteCalcRef.current = { time: now, origin: { ...origin } }
+        lastRouteCalcRef.current = { time: now, origin: { ...origin }, destination: { ...destination } }
 
         // Initialize DirectionsService if not already initialized
         if (!directionsServiceRef.current) {
@@ -360,7 +365,7 @@ export default function GoogleMapsTracking({
                 }
             }
         )
-    }, [isLoaded])
+    }, [isLoaded, routeRefreshMs])
 
     // Handle route calculation when routeOrigin and routeDestination are provided
     useEffect(() => {

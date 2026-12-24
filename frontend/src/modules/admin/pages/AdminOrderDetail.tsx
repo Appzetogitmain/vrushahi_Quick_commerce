@@ -1,6 +1,8 @@
 import { useParams, useNavigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { getOrderById, updateOrderStatus, processAdminRefund, Order } from '../../../services/api/admin/adminOrderService';
+import RiderJourneyPanel from '../../../components/RiderJourneyPanel';
+import AssignDeliveryBoyModal from '../components/AssignDeliveryBoyModal';
 
 export default function AdminOrderDetail() {
   const { id } = useParams<{ id: string }>();
@@ -12,6 +14,9 @@ export default function AdminOrderDetail() {
   const [refundReference, setRefundReference] = useState('');
   const [refundNotes, setRefundNotes] = useState('');
   const [processingRefund, setProcessingRefund] = useState(false);
+  const [showAssignModal, setShowAssignModal] = useState(false);
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
 
   // Fetch order detail from API
   useEffect(() => {
@@ -45,13 +50,44 @@ export default function AdminOrderDetail() {
     try {
       const response = await updateOrderStatus(order._id, { status: newStatus });
       if (response.success && response.data) {
-        setOrder(response.data);
+        await reloadOrder();
         alert('Order status updated successfully');
       } else {
         alert('Failed to update order status');
       }
     } catch (err: any) {
       alert(err.response?.data?.message || 'Failed to update order status');
+    } finally {
+      setUpdating(false);
+    }
+  };
+
+  const reloadOrder = async () => {
+    if (!id) return;
+    try {
+      const response = await getOrderById(id);
+      if (response.success && response.data) setOrder(response.data);
+    } catch (err) {
+      console.error('Failed to refresh order:', err);
+    }
+  };
+
+  const handleCancelOrder = async () => {
+    if (!order) return;
+    setUpdating(true);
+    try {
+      const response = await updateOrderStatus(order._id, {
+        status: 'Cancelled',
+        cancellationReason: cancelReason.trim() || 'No rider available',
+      });
+      if (response.success) {
+        setShowCancelModal(false);
+        await reloadOrder();
+      } else {
+        alert(response.message || 'Failed to cancel order');
+      }
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to cancel order');
     } finally {
       setUpdating(false);
     }
@@ -140,8 +176,13 @@ export default function AdminOrderDetail() {
   const deliveryBoy = typeof order.deliveryBoy === 'object' ? order.deliveryBoy : null;
   const items = Array.isArray(order.items) ? order.items : [];
 
+  // The seller accepted, but no rider has the order yet
+  const needsRider = order.status === 'Accepted' && !order.deliveryBoy;
+
   const statusOptions = [
     'Received',
+    // Only sellers can accept, so show it just when it is the current status
+    ...(order.status === 'Accepted' ? ['Accepted'] : []),
     'Pending',
     'Processed',
     'Shipped',
@@ -167,6 +208,84 @@ export default function AdminOrderDetail() {
         <h1 className="text-2xl font-bold text-neutral-900">Order Details</h1>
         <p className="text-neutral-600 mt-1">Order #{order.orderNumber}</p>
       </div>
+
+      {needsRider && (
+        <div className="mb-6 bg-amber-50 border border-amber-300 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center gap-4">
+          <div className="flex-1">
+            <h2 className="font-semibold text-amber-900">
+              {order.noRiderAlertAt ? 'This order needs a rider' : 'Waiting for a rider to accept'}
+            </h2>
+            <p className="text-sm text-amber-800 mt-1">
+              {order.noRiderReason || 'Nearby riders have been offered this order.'} You can assign a rider or cancel the order.
+            </p>
+          </div>
+          <div className="flex gap-3">
+            <button
+              onClick={() => setShowAssignModal(true)}
+              disabled={updating}
+              className="px-4 py-2 text-sm font-medium text-white bg-teal-600 hover:bg-teal-700 rounded-lg whitespace-nowrap disabled:opacity-50"
+            >
+              Assign rider
+            </button>
+            <button
+              onClick={() => setShowCancelModal(true)}
+              disabled={updating}
+              className="px-4 py-2 text-sm font-medium text-red-600 bg-white border border-red-300 hover:bg-red-50 rounded-lg whitespace-nowrap disabled:opacity-50"
+            >
+              Cancel order
+            </button>
+          </div>
+        </div>
+      )}
+
+      <RiderJourneyPanel orderId={order._id} journey={order.riderJourney} onChange={reloadOrder} />
+
+      <AssignDeliveryBoyModal
+        isOpen={showAssignModal}
+        onClose={() => setShowAssignModal(false)}
+        orderId={order._id}
+        orderNumber={order.orderNumber}
+        currentDeliveryBoy={order.deliveryBoy}
+        pickupLocations={order.pickupLocations}
+        onAssignSuccess={reloadOrder}
+      />
+
+      {showCancelModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-6">
+            <h2 className="text-lg font-semibold text-neutral-900">Cancel order #{order.orderNumber}?</h2>
+            <p className="text-sm text-neutral-600 mt-1">
+              The customer and seller will be notified and the stock restored.
+              {order.paymentMethod === 'Online' && order.paymentStatus === 'Paid' && ' The online payment will be refunded.'}
+            </p>
+            <label className="block text-sm font-medium text-neutral-700 mt-4 mb-2">Reason (optional)</label>
+            <input
+              type="text"
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              placeholder="No rider available"
+              maxLength={200}
+              className="w-full px-3 py-2 border border-neutral-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+            <div className="flex justify-end gap-3 mt-6">
+              <button
+                onClick={() => setShowCancelModal(false)}
+                disabled={updating}
+                className="px-4 py-2 text-sm font-medium text-neutral-700 border border-neutral-300 rounded-lg hover:bg-neutral-50"
+              >
+                Keep order
+              </button>
+              <button
+                onClick={handleCancelOrder}
+                disabled={updating}
+                className="px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-lg disabled:opacity-50"
+              >
+                {updating ? 'Cancelling...' : 'Cancel order'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Content */}
@@ -396,7 +515,35 @@ export default function AdminOrderDetail() {
                     <span className="ml-2 font-medium capitalize">{order.deliveryBoyStatus}</span>
                   </div>
                 )}
+                {/* Only before pickup: after that the rider has the items */}
+                {order.status === 'Processed' && order.deliveryBoyStatus === 'Assigned' && (
+                  <button
+                    onClick={() => setShowAssignModal(true)}
+                    className="mt-2 px-3 py-1.5 text-sm font-medium text-teal-700 border border-teal-300 rounded-lg hover:bg-teal-50"
+                  >
+                    Change rider
+                  </button>
+                )}
               </div>
+            </div>
+          )}
+
+          {/* Delivery distance */}
+          {order.deliveryDistanceKm != null && (
+            <div className="bg-white rounded-lg shadow p-6 text-sm">
+              <h2 className="text-lg font-semibold mb-4">Delivery Distance</h2>
+              <p>
+                <span className="text-neutral-600">Store to customer:</span>
+                <span className="ml-2 font-medium">
+                  {order.deliveryDistanceKm.toFixed(2)} km
+                  {order.deliveryDistanceSource === 'road' && ' by road'}
+                </span>
+              </p>
+              {order.deliveryDistanceSource === 'straight_line' && (
+                <p className="mt-2 text-xs text-amber-700">
+                  Straight-line distance: Google Maps gave no road route. Check the Google Maps API key in Billing.
+                </p>
+              )}
             </div>
           )}
 

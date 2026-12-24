@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { getActiveTaxes, getAllTaxes, createTax, updateTaxStatus } from '../modules/seller/controllers/taxController';
-import { authenticate } from '../middleware/auth';
+import { authenticate, requireUserType } from '../middleware/auth';
 
 const router = Router();
 
@@ -14,10 +14,10 @@ router.get('/active', getActiveTaxes);
 // Get all taxes for management
 router.get('/', getAllTaxes);
 
-// Create tax (Admin should ideally do this, but seller management has a page for it in this app it seems)
-router.post('/', createTax);
+// Create tax (admin only)
+router.post('/', requireUserType('Admin'), createTax);
 
-// Update tax status
-router.patch('/:id/status', updateTaxStatus);
+// Update tax status (admin only)
+router.patch('/:id/status', requireUserType('Admin'), updateTaxStatus);
 
 export default router;

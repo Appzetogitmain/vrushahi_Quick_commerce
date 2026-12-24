@@ -1,4 +1,6 @@
+import { limitRadius, useMaxSellerRadius } from '../../../hooks/useMaxSellerRadius';
 import { useState, useEffect } from 'react';
+import { getImageUrl, downloadFile } from '../../../services/api/uploadService';
 import { getAllSellers, updateSellerStatus, deleteSeller, Seller as SellerType, updateSeller, blockSeller, unblockSeller } from '../../../services/api/sellerService';
 import SellerServiceMap from '../components/SellerServiceMap';
 import SellerDetailModal from '../components/SellerDetailModal';
@@ -13,6 +15,8 @@ interface Seller {
     mobile: string;
     email: string;
     logo?: string;
+    storeBanner?: string;
+    storeDescription?: string;
     balance: number;
     commission: number;
     categories: string[];
@@ -41,7 +45,14 @@ interface Seller {
     profile?: string;
     idProof?: string;
     addressProof?: string;
+    aadharNumber?: string;
+    documentReview?: { changedFields?: string[]; requestedAt?: string };
+    aadharDocument?: string;
+    aadharDocumentBack?: string;
+    panDocument?: string;
+    gstDocument?: string;
     fssaiLicNo?: string;
+    fssaiLicense?: string;
     businessLicense?: string;
     workingHours?: {
         open: string;
@@ -65,6 +76,8 @@ const mapSellerToFrontend = (seller: SellerType): Seller => {
         mobile: seller.mobile,
         email: seller.email,
         logo: seller.logo || '/api/placeholder/40/40',
+        storeBanner: seller.storeBanner,
+        storeDescription: seller.storeDescription,
         balance: seller.balance || 0,
         commission: seller.commission || 0,
         categories: seller.categories || [],
@@ -92,7 +105,14 @@ const mapSellerToFrontend = (seller: SellerType): Seller => {
         profile: seller.profile,
         idProof: seller.idProof,
         addressProof: seller.addressProof,
+        aadharNumber: seller.aadharNumber,
+        documentReview: seller.documentReview,
+        aadharDocument: seller.aadharDocument,
+        aadharDocumentBack: seller.aadharDocumentBack,
+        panDocument: seller.panDocument,
+        gstDocument: seller.gstDocument,
         fssaiLicNo: seller.fssaiLicNo,
+        fssaiLicense: seller.fssaiLicense,
         businessLicense: seller.businessLicense,
         workingHours: seller.workingHours,
         requireProductApproval: seller.requireProductApproval,
@@ -112,6 +132,7 @@ const FALLBACK_LOGO =
     );
 
 export default function AdminManageSellerList() {
+    const maxSellerRadius = useMaxSellerRadius();
     const [sellers, setSellers] = useState<Seller[]>([]);
     const [loading, setLoading] = useState(true);
     const [isExportOpen, setIsExportOpen] = useState(false);
@@ -338,7 +359,7 @@ export default function AdminManageSellerList() {
         const seller = sellers.find(s => s._id === sellerId);
         if (seller) {
             setEditingSeller(seller);
-            setNewRadius(seller.serviceRadiusKm || 10);
+            setNewRadius(limitRadius(seller.serviceRadiusKm || 10, maxSellerRadius));
             setIsEditModalOpen(true);
         }
     };
@@ -356,9 +377,9 @@ export default function AdminManageSellerList() {
                 setSuccessMessage('Service radius updated successfully');
                 setTimeout(() => setSuccessMessage(''), 3000);
             }
-        } catch (error) {
+        } catch (error: any) {
             console.error('Error updating radius:', error);
-            setError('Failed to update service radius');
+            setError(error.response?.data?.message || 'Failed to update service radius');
             setTimeout(() => setError(''), 3000);
         } finally {
             setIsUpdatingRadius(false);
@@ -487,7 +508,9 @@ export default function AdminManageSellerList() {
     };
 
     const handleImagePreview = (imageUrl: string) => {
-        setPreviewImage(imageUrl);
+        // Stored paths are relative (/uploads/...): resolve against the API host,
+        // otherwise the browser looks for them on the frontend domain.
+        setPreviewImage(getImageUrl(imageUrl));
         setIsPreviewModalOpen(true);
     };
 
@@ -694,7 +717,7 @@ export default function AdminManageSellerList() {
                                             </td>
                                             <td className="p-4 align-middle">
                                                 <img
-                                                    src={(seller.logo && seller.logo.trim() !== '') ? seller.logo : FALLBACK_LOGO}
+                                                    src={(seller.logo && seller.logo.trim() !== '') ? getImageUrl(seller.logo) : FALLBACK_LOGO}
                                                     alt={seller.storeName}
                                                     className="w-10 h-10 object-cover rounded cursor-pointer hover:opacity-80 transition-opacity"
                                                     loading="lazy"
@@ -730,7 +753,7 @@ export default function AdminManageSellerList() {
                                             <td className="p-4 align-middle">
                                                 <button
                                                     onClick={() => handleViewCategories(seller)}
-                                                    className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-medium rounded transition-colors flex items-center gap-1"
+                                                    className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white whitespace-nowrap text-xs font-medium rounded transition-colors flex items-center gap-1"
                                                 >
                                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                                         <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -740,14 +763,24 @@ export default function AdminManageSellerList() {
                                                 </button>
                                             </td>
                                             <td className="p-4 align-middle">
-                                                <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${seller.status === 'Approved'
-                                                        ? 'bg-green-100 text-green-800'
-                                                        : seller.status === 'Pending'
-                                                            ? 'bg-yellow-100 text-yellow-800'
-                                                            : 'bg-red-100 text-red-800'
-                                                    }`}>
-                                                    {seller.status}
-                                                </span>
+                                                <div className="flex flex-col items-start gap-1.5">
+                                                    <span className={`inline-flex items-center whitespace-nowrap px-2.5 py-0.5 rounded-full text-xs font-medium ${seller.status === 'Approved'
+                                                            ? 'bg-green-100 text-green-800'
+                                                            : seller.status === 'Pending'
+                                                                ? 'bg-yellow-100 text-yellow-800'
+                                                                : 'bg-red-100 text-red-800'
+                                                        }`}>
+                                                        {seller.status}
+                                                    </span>
+                                                    {seller.documentReview && (
+                                                        <span
+                                                            className="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-full text-[10px] font-semibold bg-orange-100 text-orange-800"
+                                                            title={`Changed: ${(seller.documentReview.changedFields || []).join(', ')}`}
+                                                        >
+                                                            Docs updated
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </td>
                                             <td className="p-4 align-middle">
                                                 <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${seller.needApproval
@@ -1114,6 +1147,49 @@ export default function AdminManageSellerList() {
                                     </div>
                                 </div>
 
+                                {/* Store Branding (banner, logo, description set by the seller) */}
+                                <div className="bg-neutral-50 rounded-lg p-4">
+                                    <h4 className="text-sm font-semibold text-neutral-700 mb-3">Store Branding</h4>
+                                    <div>
+                                        <label className="text-xs text-neutral-500 block mb-2">Store Banner</label>
+                                        {editingSeller.storeBanner ? (
+                                            <img
+                                                src={getImageUrl(editingSeller.storeBanner)}
+                                                alt="Store Banner"
+                                                className="w-full h-40 md:h-48 object-cover rounded-lg border border-neutral-200 cursor-pointer hover:opacity-90 transition-opacity"
+                                                onClick={() => handleImagePreview(editingSeller.storeBanner!)}
+                                            />
+                                        ) : (
+                                            <div className="flex items-center justify-center w-full h-24 bg-white border border-dashed border-neutral-300 rounded-lg text-sm text-neutral-400 italic">
+                                                Seller has not uploaded a store banner
+                                            </div>
+                                        )}
+                                    </div>
+                                    <div className="mt-4 grid grid-cols-1 md:grid-cols-[auto,1fr] gap-4 items-start">
+                                        <div>
+                                            <label className="text-xs text-neutral-500 block mb-2">Store Logo</label>
+                                            {editingSeller.logo && !editingSeller.logo.startsWith('/api/placeholder') ? (
+                                                <img
+                                                    src={getImageUrl(editingSeller.logo)}
+                                                    alt="Store Logo"
+                                                    className="w-24 h-24 object-cover rounded-lg border border-neutral-200 cursor-pointer hover:opacity-90 transition-opacity"
+                                                    onClick={() => handleImagePreview(editingSeller.logo!)}
+                                                />
+                                            ) : (
+                                                <div className="flex items-center justify-center w-24 h-24 bg-white border border-dashed border-neutral-300 rounded-lg text-xs text-neutral-400 italic text-center p-2">
+                                                    No logo
+                                                </div>
+                                            )}
+                                        </div>
+                                        <div>
+                                            <label className="text-xs text-neutral-500 block mb-2">Store Description</label>
+                                            <p className="text-sm text-neutral-900 whitespace-pre-line">
+                                                {editingSeller.storeDescription || <span className="text-neutral-400 italic">No description</span>}
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+
                                 {/* Address Information */}
                                 <div className="bg-neutral-50 rounded-lg p-4">
                                     <h4 className="text-sm font-semibold text-neutral-700 mb-3">Address Information</h4>
@@ -1154,12 +1230,12 @@ export default function AdminManageSellerList() {
                                         <div className="space-y-4">
                                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
                                                 <div>
-                                                    <label className="text-xs text-neutral-500 mb-1 block">Service Radius (km)</label>
+                                                    <label className="text-xs text-neutral-500 mb-1 block">Service Radius (km){maxSellerRadius !== null && ` - maximum ${maxSellerRadius} km`}</label>
                                                     <div className="flex gap-2">
                                                         <input
                                                             type="number"
                                                             min="0.1"
-                                                            max="100"
+                                                            max={maxSellerRadius ?? 100}
                                                             step="0.1"
                                                             value={newRadius}
                                                             onChange={(e) => setNewRadius(parseFloat(e.target.value))}
@@ -1208,7 +1284,7 @@ export default function AdminManageSellerList() {
                                             )}
                                             {editingSeller.panCard && (
                                                 <div>
-                                                    <label className="text-xs text-neutral-500">PAN Card</label>
+                                                    <label className="text-xs text-neutral-500">PAN Number</label>
                                                     <p className="text-sm font-medium text-neutral-900">{editingSeller.panCard}</p>
                                                 </div>
                                             )}
@@ -1292,8 +1368,20 @@ export default function AdminManageSellerList() {
                                     </div>
                                 )}
 
+                                {/* Re-verification after a document change */}
+                                {editingSeller.documentReview && (
+                                    <div className="bg-orange-50 border border-orange-200 rounded-lg p-4">
+                                        <h4 className="text-sm font-semibold text-orange-800">Documents updated: re-verification required</h4>
+                                        <p className="text-sm text-orange-700 mt-1">
+                                            The seller changed <span className="font-semibold">{(editingSeller.documentReview.changedFields || []).join(', ') || 'their documents'}</span>
+                                            {editingSeller.documentReview.requestedAt && ` on ${new Date(editingSeller.documentReview.requestedAt).toLocaleString()}`}.
+                                            {' '}The store is hidden from customers until you approve it again. Review the documents below, then approve or reject.
+                                        </p>
+                                    </div>
+                                )}
+
                                 {/* Identity & Verification Documents */}
-                                {(editingSeller.idProof || editingSeller.profile || editingSeller.addressProof || editingSeller.fssaiLicNo || editingSeller.businessLicense || editingSeller.storeImage) && (
+                                {(editingSeller.idProof || editingSeller.aadharDocument || editingSeller.aadharDocumentBack || editingSeller.panDocument || editingSeller.gstDocument || editingSeller.aadharNumber || editingSeller.profile || editingSeller.addressProof || editingSeller.fssaiLicNo || editingSeller.fssaiLicense || editingSeller.businessLicense || editingSeller.storeImage) && (
                                     <div className="bg-neutral-50 rounded-lg p-4">
                                         <h4 className="text-sm font-semibold text-neutral-700 mb-3">Identity & Verification</h4>
                                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -1301,7 +1389,7 @@ export default function AdminManageSellerList() {
                                                 <div>
                                                     <label className="text-xs text-neutral-500 block mb-2">Real Store Image</label>
                                                     {editingSeller.storeImage.endsWith('.pdf') ? (
-                                                        <a href={editingSeller.storeImage} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
+                                                        <a href={getImageUrl(editingSeller.storeImage)} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
                                                             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mb-2">
                                                                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
                                                                 <polyline points="14 2 14 8 20 8"></polyline>
@@ -1310,7 +1398,7 @@ export default function AdminManageSellerList() {
                                                         </a>
                                                     ) : (
                                                         <img 
-                                                            src={editingSeller.storeImage} 
+                                                            src={getImageUrl(editingSeller.storeImage)} 
                                                             alt="Real Store Image" 
                                                             className="w-full h-32 object-cover rounded-lg border border-neutral-200 cursor-pointer hover:opacity-80 transition-opacity" 
                                                             onClick={() => handleImagePreview(editingSeller.storeImage!)}
@@ -1322,7 +1410,7 @@ export default function AdminManageSellerList() {
                                                 <div>
                                                     <label className="text-xs text-neutral-500 block mb-2">Business License</label>
                                                     {editingSeller.businessLicense.endsWith('.pdf') ? (
-                                                        <a href={editingSeller.businessLicense} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
+                                                        <a href={getImageUrl(editingSeller.businessLicense)} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
                                                             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mb-2">
                                                                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
                                                                 <polyline points="14 2 14 8 20 8"></polyline>
@@ -1331,7 +1419,7 @@ export default function AdminManageSellerList() {
                                                         </a>
                                                     ) : (
                                                         <img 
-                                                            src={editingSeller.businessLicense} 
+                                                            src={getImageUrl(editingSeller.businessLicense)} 
                                                             alt="Business License" 
                                                             className="w-full h-32 object-cover rounded-lg border border-neutral-200 cursor-pointer hover:opacity-80 transition-opacity" 
                                                             onClick={() => handleImagePreview(editingSeller.businessLicense!)}
@@ -1343,18 +1431,53 @@ export default function AdminManageSellerList() {
                                                 <div>
                                                     <label className="text-xs text-neutral-500 block mb-2">Owner Photo</label>
                                                     <img 
-                                                        src={editingSeller.profile} 
+                                                        src={getImageUrl(editingSeller.profile)} 
                                                         alt="Owner" 
                                                         className="w-full h-32 object-cover rounded-lg border border-neutral-200 cursor-pointer hover:opacity-80 transition-opacity" 
                                                         onClick={() => handleImagePreview(editingSeller.profile!)}
                                                     />
                                                 </div>
                                             )}
+                                            {editingSeller.aadharNumber && (
+                                                <div>
+                                                    <label className="text-xs text-neutral-500 block mb-2">Aadhaar Number</label>
+                                                    <div className="p-3 bg-white border border-neutral-200 rounded-lg">
+                                                        <p className="text-sm font-bold text-neutral-800 tracking-wider">{editingSeller.aadharNumber.replace(/(\d{4})(?=\d)/g, '$1 ')}</p>
+                                                        <p className="text-[10px] text-neutral-400 mt-1 uppercase font-bold tracking-widest">Aadhaar Number</p>
+                                                    </div>
+                                                </div>
+                                            )}
+                                            {([
+                                                ['Aadhaar Card (Front)', editingSeller.aadharDocument],
+                                                ['Aadhaar Card (Back)', editingSeller.aadharDocumentBack],
+                                                ['PAN Card', editingSeller.panDocument],
+                                                ['GST Certificate', editingSeller.gstDocument],
+                                            ] as const).filter(([, doc]) => !!doc).map(([docLabel, doc]) => (
+                                                <div key={docLabel}>
+                                                    <label className="text-xs text-neutral-500 block mb-2">{docLabel}</label>
+                                                    {doc!.toLowerCase().endsWith('.pdf') ? (
+                                                        <a href={getImageUrl(doc)} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
+                                                            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mb-2">
+                                                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                                                <polyline points="14 2 14 8 20 8"></polyline>
+                                                            </svg>
+                                                            <span className="text-xs font-bold uppercase">View PDF</span>
+                                                        </a>
+                                                    ) : (
+                                                        <img
+                                                            src={getImageUrl(doc)}
+                                                            alt={docLabel}
+                                                            className="w-full h-32 object-cover rounded-lg border border-neutral-200 cursor-pointer hover:opacity-80 transition-opacity"
+                                                            onClick={() => handleImagePreview(doc!)}
+                                                        />
+                                                    )}
+                                                </div>
+                                            ))}
                                             {editingSeller.idProof && (
                                                 <div>
                                                     <label className="text-xs text-neutral-500 block mb-2">ID Proof (Aadhar/PAN)</label>
                                                     {editingSeller.idProof.endsWith('.pdf') ? (
-                                                        <a href={editingSeller.idProof} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
+                                                        <a href={getImageUrl(editingSeller.idProof)} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
                                                             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mb-2">
                                                                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
                                                                 <polyline points="14 2 14 8 20 8"></polyline>
@@ -1363,7 +1486,7 @@ export default function AdminManageSellerList() {
                                                         </a>
                                                     ) : (
                                                         <img 
-                                                            src={editingSeller.idProof} 
+                                                            src={getImageUrl(editingSeller.idProof)} 
                                                             alt="ID Proof" 
                                                             className="w-full h-32 object-cover rounded-lg border border-neutral-200 cursor-pointer hover:opacity-80 transition-opacity" 
                                                             onClick={() => handleImagePreview(editingSeller.idProof!)}
@@ -1375,7 +1498,7 @@ export default function AdminManageSellerList() {
                                                 <div>
                                                     <label className="text-xs text-neutral-500 block mb-2">Address Proof</label>
                                                     {editingSeller.addressProof.endsWith('.pdf') ? (
-                                                        <a href={editingSeller.addressProof} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
+                                                        <a href={getImageUrl(editingSeller.addressProof)} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
                                                             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mb-2">
                                                                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
                                                                 <polyline points="14 2 14 8 20 8"></polyline>
@@ -1384,7 +1507,7 @@ export default function AdminManageSellerList() {
                                                         </a>
                                                     ) : (
                                                         <img 
-                                                            src={editingSeller.addressProof} 
+                                                            src={getImageUrl(editingSeller.addressProof)} 
                                                             alt="Address Proof" 
                                                             className="w-full h-32 object-cover rounded-lg border border-neutral-200 cursor-pointer hover:opacity-80 transition-opacity" 
                                                             onClick={() => handleImagePreview(editingSeller.addressProof!)}
@@ -1392,9 +1515,30 @@ export default function AdminManageSellerList() {
                                                     )}
                                                 </div>
                                             )}
-                                            {editingSeller.fssaiLicNo && (
+                                            {editingSeller.fssaiLicense && (
                                                 <div>
                                                     <label className="text-xs text-neutral-500 block mb-2">FSSAI License</label>
+                                                    {editingSeller.fssaiLicense.toLowerCase().endsWith('.pdf') ? (
+                                                        <a href={getImageUrl(editingSeller.fssaiLicense)} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center w-full h-32 bg-white border border-neutral-200 rounded-lg text-teal-600 hover:text-teal-700">
+                                                            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="mb-2">
+                                                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                                                <polyline points="14 2 14 8 20 8"></polyline>
+                                                            </svg>
+                                                            <span className="text-xs font-bold uppercase">View PDF</span>
+                                                        </a>
+                                                    ) : (
+                                                        <img 
+                                                            src={getImageUrl(editingSeller.fssaiLicense)} 
+                                                            alt="FSSAI License" 
+                                                            className="w-full h-32 object-cover rounded-lg border border-neutral-200 cursor-pointer hover:opacity-80 transition-opacity" 
+                                                            onClick={() => handleImagePreview(editingSeller.fssaiLicense!)}
+                                                        />
+                                                    )}
+                                                </div>
+                                            )}
+                                            {editingSeller.fssaiLicNo && (
+                                                <div>
+                                                    <label className="text-xs text-neutral-500 block mb-2">FSSAI License Number</label>
                                                     <div className="p-3 bg-white border border-neutral-200 rounded-lg">
                                                         <p className="text-sm font-bold text-neutral-800">{editingSeller.fssaiLicNo}</p>
                                                         <p className="text-[10px] text-neutral-400 mt-1 uppercase font-bold tracking-widest">License Number</p>
@@ -1497,11 +1641,15 @@ export default function AdminManageSellerList() {
                         </div>
                         
                         <div className="mt-4 flex gap-4">
-                            <a 
-                                href={previewImage} 
-                                download 
-                                target="_blank" 
+                            <a
+                                href={previewImage}
+                                target="_blank"
                                 rel="noopener noreferrer"
+                                onClick={(e) => {
+                                    // Cross-origin file: the download attribute is ignored, so save via blob
+                                    e.preventDefault();
+                                    downloadFile(previewImage);
+                                }}
                                 className="px-6 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-full text-sm font-semibold transition-all hover:scale-105 active:scale-95 flex items-center gap-2 shadow-lg"
                             >
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

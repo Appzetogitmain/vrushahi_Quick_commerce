@@ -115,6 +115,7 @@ export const getPublicAppSettings = async (): Promise<{
     appName: string;
     supportEmail?: string;
     supportPhone?: string;
+    maxSellerRadiusKm?: number;
   };
 }> => {
   const response = await api.get<{
@@ -123,6 +124,7 @@ export const getPublicAppSettings = async (): Promise<{
       appName: string;
       supportEmail?: string;
       supportPhone?: string;
+      maxSellerRadiusKm?: number;
     };
   }>("/customer/home/settings");
   return response.data;

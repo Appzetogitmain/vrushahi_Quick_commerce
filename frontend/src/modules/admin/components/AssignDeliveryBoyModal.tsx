@@ -1,6 +1,24 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { getDeliveryBoys, type DeliveryBoy } from '../../../services/api/admin/adminDeliveryService';
-import { assignDeliveryBoy } from '../../../services/api/admin/adminOrderService';
+import { assignDeliveryBoy, type PickupLocation } from '../../../services/api/admin/adminOrderService';
+
+// Warn the admin when the chosen rider is further from the store than this
+const FAR_RIDER_KM = 20;
+
+/** Straight-line km from the nearest store of the order, or null if unknown */
+function distanceToStore(rider: DeliveryBoy, pickups: PickupLocation[]): number | null {
+    const [lng, lat] = rider.location?.coordinates || [];
+    if (lat == null || lng == null || (lat === 0 && lng === 0) || pickups.length === 0) return null;
+    const rad = (deg: number) => (deg * Math.PI) / 180;
+    return Math.min(
+        ...pickups.map((p) => {
+            const a =
+                Math.sin(rad(p.latitude - lat) / 2) ** 2 +
+                Math.cos(rad(lat)) * Math.cos(rad(p.latitude)) * Math.sin(rad(p.longitude - lng) / 2) ** 2;
+            return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }),
+    );
+}
 
 interface AssignDeliveryBoyModalProps {
     isOpen: boolean;
@@ -8,6 +26,7 @@ interface AssignDeliveryBoyModalProps {
     orderId: string;
     orderNumber: string;
     currentDeliveryBoy?: { name: string; _id: string } | string;
+    pickupLocations?: PickupLocation[];
     onAssignSuccess: () => void;
 }
 
@@ -17,6 +36,7 @@ export default function AssignDeliveryBoyModal({
     orderId,
     orderNumber,
     currentDeliveryBoy,
+    pickupLocations,
     onAssignSuccess,
 }: AssignDeliveryBoyModalProps) {
     const [deliveryBoys, setDeliveryBoys] = useState<DeliveryBoy[]>([]);
@@ -41,6 +61,19 @@ export default function AssignDeliveryBoyModal({
             }
         }
     }, [isOpen, currentDeliveryBoyId]);
+
+    // Online riders first, then nearest to the store; unknown distance last
+    const riders = useMemo(
+        () =>
+            deliveryBoys
+                .map((rider) => ({ ...rider, distanceKm: distanceToStore(rider, pickupLocations || []) }))
+                .sort(
+                    (a, b) =>
+                        Number(b.available === 'Available') - Number(a.available === 'Available') ||
+                        (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9),
+                ),
+        [deliveryBoys, pickupLocations],
+    );
 
     const fetchDeliveryBoys = async () => {
         try {
@@ -168,10 +201,11 @@ export default function AssignDeliveryBoyModal({
                                 disabled={submitting}
                             >
                                 <option value="">-- Select Delivery Boy --</option>
-                                {deliveryBoys.map((deliveryBoy) => (
+                                {riders.map((deliveryBoy) => (
                                     <option key={deliveryBoy._id} value={deliveryBoy._id}>
                                         {deliveryBoy.name} - {deliveryBoy.mobile}
                                         {deliveryBoy.available === 'Available' ? ' (Available)' : ' (Not Available)'}
+                                        {deliveryBoy.distanceKm !== null && ` - ${deliveryBoy.distanceKm.toFixed(1)} km away`}
                                     </option>
                                 ))}
                             </select>
@@ -182,13 +216,21 @@ export default function AssignDeliveryBoyModal({
                     {selectedDeliveryBoyId && (
                         <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
                             {(() => {
-                                const selected = deliveryBoys.find((db) => db._id === selectedDeliveryBoyId);
+                                const selected = riders.find((db) => db._id === selectedDeliveryBoyId);
                                 if (!selected) return null;
                                 return (
                                     <div className="space-y-1">
                                         <p className="text-sm font-medium text-blue-900">{selected.name}</p>
                                         <p className="text-xs text-blue-700">Mobile: {selected.mobile}</p>
                                         <p className="text-xs text-blue-700">City: {selected.city}</p>
+                                        {selected.distanceKm !== null ? (
+                                            <p className={`text-xs ${selected.distanceKm > FAR_RIDER_KM ? 'text-red-700 font-semibold' : 'text-blue-700'}`}>
+                                                {selected.distanceKm.toFixed(1)} km from the store
+                                                {selected.distanceKm > FAR_RIDER_KM && ' - this rider is far away'}
+                                            </p>
+                                        ) : (
+                                            <p className="text-xs text-amber-700">Distance from the store is unknown</p>
+                                        )}
                                         <p className="text-xs">
                                             <span
                                                 className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${selected.available === 'Available'

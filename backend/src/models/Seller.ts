@@ -1,5 +1,6 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import bcrypt from 'bcrypt';
+import { isValidAadhaarNumber } from '../utils/aadhaar';
 
 export interface ISeller extends Document {
   // Authentication
@@ -19,6 +20,7 @@ export interface ISeller extends Document {
   storeDescription?: string;
   storeBanner?: string;
   fssaiLicNo?: string;
+  fssaiLicense?: string; // Uploaded FSSAI license document (image/PDF URL)
   gstNumber?: string;
   workingHours?: {
     open: string;
@@ -36,6 +38,7 @@ export interface ISeller extends Document {
   city: string;
   serviceableArea?: string;
   searchLocation?: string;
+  pincode?: string;
   latitude?: string;
   longitude?: string;
   // GeoJSON location for geospatial queries
@@ -57,9 +60,14 @@ export interface ISeller extends Document {
   // Documents (URLs pointing to cloud storage)
   profile?: string;
   storeImage?: string;
-  idProof?: string;
+  idProof?: string; // Legacy combined Aadhaar/PAN upload (sellers registered before the split)
   addressProof?: string;
   businessLicense?: string;
+  aadharNumber?: string; // 12-digit Aadhaar number; select: false, load with "+aadharNumber"
+  aadharDocument?: string; // Aadhaar card, front side
+  aadharDocumentBack?: string; // Aadhaar card, back side
+  panDocument?: string;
+  gstDocument?: string;
 
   // Settings
   requireProductApproval: boolean;
@@ -84,10 +92,17 @@ export interface ISeller extends Document {
   rating: number;
   reviewsCount: number;
   rejectionReason?: string;
+  // Set when an approved seller changes verification documents; cleared when
+  // an admin approves or rejects the seller again.
+  documentReview?: {
+    changedFields: string[];
+    requestedAt: Date;
+  };
   fcmTokens?: string[];
   fcmTokenMobile?: string[];
   deletedAt?: Date;
   blockReason?: string;
+  statusBeforeBlock?: string; // Restored when the seller is unblocked
 
   createdAt: Date;
   updatedAt: Date;
@@ -178,6 +193,10 @@ const SellerSchema = new Schema<ISeller>(
       type: String,
       trim: true,
     },
+    fssaiLicense: {
+      type: String,
+      trim: true,
+    },
     gstNumber: {
       type: String,
       trim: true,
@@ -213,6 +232,10 @@ const SellerSchema = new Schema<ISeller>(
       trim: true,
     },
     searchLocation: {
+      type: String,
+      trim: true,
+    },
+    pincode: {
       type: String,
       trim: true,
     },
@@ -290,6 +313,34 @@ const SellerSchema = new Schema<ISeller>(
       type: String,
       trim: true,
     },
+    aadharNumber: {
+      type: String,
+      trim: true,
+      // Not returned unless asked for, so populated sellers (orders, carts…)
+      // never expose it. Seller profile and admin queries select "+aadharNumber".
+      select: false,
+      set: (v: string) => (v ? String(v).replace(/[\s-]/g, '') : v),
+      validate: {
+        validator: (v: string) => !v || isValidAadhaarNumber(v),
+        message: 'Invalid Aadhaar number',
+      },
+    },
+    aadharDocument: {
+      type: String,
+      trim: true,
+    },
+    aadharDocumentBack: {
+      type: String,
+      trim: true,
+    },
+    panDocument: {
+      type: String,
+      trim: true,
+    },
+    gstDocument: {
+      type: String,
+      trim: true,
+    },
 
     // Settings
     requireProductApproval: {
@@ -335,9 +386,17 @@ const SellerSchema = new Schema<ISeller>(
       type: String,
       trim: true,
     },
+    documentReview: {
+      changedFields: { type: [String], default: undefined },
+      requestedAt: { type: Date },
+    },
     blockReason: {
       type: String,
       trim: true,
+    },
+    statusBeforeBlock: {
+      type: String,
+      enum: ['Approved', 'Pending', 'Rejected', 'Payment Pending'],
     },
     balance: {
       type: Number,

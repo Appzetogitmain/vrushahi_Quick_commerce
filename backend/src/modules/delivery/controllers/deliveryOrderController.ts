@@ -3,19 +3,24 @@ import { Request, Response } from "express";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import Order from "../../../models/Order";
 import { notifySellersOfOrderUpdate } from "../../../services/sellerNotificationService";
+import { getOrderPickupPoint, getOrderPickupPoints } from "../../../services/pickupLocationService";
+import { ensureRoadDistance } from "../../../services/mapService";
 import OrderItem from "../../../models/OrderItem";
 import Seller from "../../../models/Seller";
 import { 
-    generateDeliveryOtp, 
-    verifyDeliveryOtp, 
-    generateSellerPickupOtp, 
-    verifySellerPickupOtp 
+    checkDeliveryOtp,
+    generateDeliveryOtp,
+    markDeliveredWithOtp,
+    verifyDeliveryOtp,
+    verifySellerPickupOtp
 } from "../../../services/deliveryOtpService";
 import { processOrderStatusTransition } from "../../../services/orderService";
-import { sendOrderStatusNotification } from "../../../services/notificationService";
+import { requestPickupOtp } from "../../../services/riderTrackingService";
+import { sendNotification, sendOrderStatusNotification } from "../../../services/notificationService";
 import Return from "../../../models/Return";
 import { handleReturnPickupAcceptance, handleReturnPickupRejection } from "../../../services/returnNotificationService";
 import AppSettings from "../../../models/AppSettings";
+import { getAvailableOrdersForRider } from "../../../services/orderNotificationService";
 import Delivery from "../../../models/Delivery";
 import WalletTransaction from "../../../models/WalletTransaction";
 
@@ -30,6 +35,38 @@ const mapOrderItems = (items: any[]) => {
         price: item.total || 0, // Using total price for the line item
         image: item.productImage
     }));
+};
+
+/** Pickup progress for the rider app. Never includes the OTP: the seller tells it to the rider. */
+const mapSellerPickups = (order: any) =>
+    (order.sellerPickups || []).map((p: any) => ({
+        seller: String(p.seller),
+        arrivedAt: p.arrivedAt,
+        pickedUpAt: p.pickedUpAt,
+        otpRequested: !!p.pickupOtp
+    }));
+
+const withoutPickupOtps = (order: any) => ({
+    ...(order.toObject ? order.toObject() : order),
+    sellerPickups: mapSellerPickups(order)
+});
+
+/** Settle a delivered order and tell the customer, rider and sellers */
+const finishDelivery = async (req: Request, order: any, previousStatus: string) => {
+    const id = String(order._id);
+    try {
+        await processOrderStatusTransition(id, 'Delivered', previousStatus);
+    } catch (transitionError: any) {
+        // The order is already marked as delivered
+        console.error('Error processing order status transition:', transitionError);
+    }
+
+    const io = (req.app as any).get("io");
+    if (!io) return;
+    const event = { orderId: id, orderNumber: order.orderNumber };
+    io.to(`order-${id}`).emit('order-delivered', { ...event, message: 'Order has been delivered successfully' });
+    io.to(`delivery-${order.deliveryBoy}`).emit('order-delivered', { ...event, message: 'Order delivered successfully' });
+    notifySellersOfOrderUpdate(io, order, 'STATUS_UPDATE');
 };
 
 /**
@@ -169,6 +206,16 @@ export const getPendingOrders = asyncHandler(async (req: Request, res: Response)
 });
 
 /**
+ * Orders this rider can still accept or reject (inside the offer window).
+ * The app shows the Accept/Reject popup for these when it is opened.
+ */
+export const getAvailableOrders = asyncHandler(async (req: Request, res: Response) => {
+    const deliveryId = req.user?.userId;
+    const orders = await getAvailableOrdersForRider(String(deliveryId));
+    return res.status(200).json({ success: true, data: orders });
+});
+
+/**
  * Get Specific Order Details
  */
 export const getOrderDetails = asyncHandler(async (req: Request, res: Response) => {
@@ -194,6 +241,7 @@ export const getOrderDetails = asyncHandler(async (req: Request, res: Response) 
         qrPaymentStatus: order.qrPaymentStatus,
         qrExpiryAt: order.qrExpiryAt,
         items: mapOrderItems(order.items), // Real populated items
+        sellerPickups: mapSellerPickups(order),
         totalAmount: order.total,
         createdAt: order.createdAt,
         distance: null
@@ -222,66 +270,19 @@ export const updateOrderStatus = asyncHandler(async (req: Request, res: Response
         return res.status(403).json({ success: false, message: "This order is not assigned to you" });
     }
 
-    // Save previous status before updating
-    const previousStatus = order.status;
+    // Pickup and delivery are confirmed with an OTP, never by setting the status
+    if (['Picked up', 'Out for Delivery', 'Delivered'].includes(status)) {
+        return res.status(400).json({
+            success: false,
+            message: status === 'Delivered'
+                ? "Enter the customer's OTP to complete the delivery"
+                : "Enter the seller's pickup OTP to confirm the pickup"
+        });
+    }
 
-    // Status transition logic
     if (status) order.status = status;
 
-    if (status === 'Picked up' || status === 'Out for Delivery') {
-        order.deliveryBoyStatus = 'Picked Up';
-    } else if (status === 'Delivered') {
-        order.deliveryBoyStatus = 'Delivered';
-        order.deliveredAt = new Date();
-        order.paymentStatus = 'Paid'; // Assume paid on delivery (or already paid)
-    }
-
-    // CRITICAL: Save order BEFORE transition processing
-    // Because processOrderStatusTransition re-fetches the order from the DB
     await order.save();
-
-    if (status === 'Delivered') {
-        // Commissions and COD will be handled by processOrderStatusTransition
-        try {
-            await processOrderStatusTransition(id, 'Delivered', previousStatus);
-        } catch (transitionError: any) {
-            console.error('Error processing order status transition:', transitionError);
-        }
-    }
-
-
-    // Emit socket events for status changes
-    const io = (req.app as any).get("io");
-    if (io) {
-        if (status === 'Picked up' && previousStatus !== 'Picked up') {
-            // Emit order-taken event
-            io.to(`order-${id}`).emit('order-taken', {
-                orderId: id,
-                message: 'Order has been picked up from seller',
-            });
-        }
-
-        if (status === 'Delivered' && previousStatus !== 'Delivered') {
-            // Emit order-delivered event to all relevant parties
-            io.to(`order-${id}`).emit('order-delivered', {
-                orderId: id,
-                orderNumber: order.orderNumber,
-                message: 'Order has been delivered successfully',
-            });
-
-            // Also emit to delivery boy room
-            io.to(`delivery-${deliveryId}`).emit('order-delivered', {
-                orderId: id,
-                orderNumber: order.orderNumber,
-                message: 'Order delivered successfully',
-            });
-        }
-
-        // Trigger notification to sellers for payment status change or specific transitions
-        if (order.paymentStatus === 'Paid' || status === 'Delivered') {
-            notifySellersOfOrderUpdate(io, order, 'STATUS_UPDATE');
-        }
-    }
 
     // Trigger customer notification for delivery status update
     if (order.customer && status) {
@@ -299,7 +300,7 @@ export const updateOrderStatus = asyncHandler(async (req: Request, res: Response
     return res.status(200).json({
         success: true,
         message: `Order status updated to ${status}`,
-        data: order
+        data: withoutPickupOtps(order)
     });
 });
 
@@ -357,25 +358,8 @@ export const getSellerLocationsForOrder = asyncHandler(async (req: Request, res:
         return res.status(403).json({ success: false, message: "This order is not assigned to you" });
     }
 
-    // Get all unique seller IDs from order items
-    const orderItems = await OrderItem.find({ order: id });
-    const sellerIds = [...new Set(orderItems.map(item => item.seller.toString()))];
-
-    // Get seller details including locations
-    const sellers = await Seller.find({ _id: { $in: sellerIds } })
-        .select('storeName address city latitude longitude');
-
-    // Format seller locations
-    const sellerLocations = sellers
-        .filter(seller => seller.latitude && seller.longitude) // Only include sellers with location data
-        .map(seller => ({
-            sellerId: seller._id.toString(),
-            storeName: seller.storeName,
-            address: seller.address,
-            city: seller.city,
-            latitude: parseFloat(seller.latitude || '0'),
-            longitude: parseFloat(seller.longitude || '0'),
-        }));
+    // Pickup location saved when the order was placed (not the seller's current one)
+    const sellerLocations = await getOrderPickupPoints(order);
 
     return res.status(200).json({
         success: true,
@@ -404,7 +388,7 @@ export const sendDeliveryOtp = asyncHandler(async (req: Request, res: Response) 
         return res.status(400).json({ success: false, message: "Order is already delivered" });
     }
 
-    if (order.status !== 'Picked up' && order.status !== 'Out for Delivery') {
+    if (order.status !== 'Out for Delivery') {
         return res.status(400).json({ success: false, message: "Order must be picked up before sending delivery OTP" });
     }
 
@@ -431,6 +415,14 @@ export const sendDeliveryOtp = asyncHandler(async (req: Request, res: Response) 
                 message: 'Your delivery partner is asking for the OTP',
             });
         }
+        // The customer may not have the order page open
+        sendNotification(
+            "Customer",
+            String(order.customer),
+            "Your order has arrived",
+            `Your delivery partner is asking for the delivery OTP of order #${order.orderNumber}. Open the order to see it.`,
+            { type: "Order", link: `/orders/${id}`, priority: "High" }
+        ).catch((err) => console.error("Error notifying customer about the delivery OTP:", err));
 
         return res.status(200).json({
             success: true,
@@ -468,53 +460,15 @@ export const verifyDeliveryOtpController = asyncHandler(async (req: Request, res
     try {
         const previousStatus = order.status;
         const result = await verifyDeliveryOtp(id, otp);
-        // Note: verifyDeliveryOtp is from service, not this controller
 
         // Reload order to get updated status
         const updatedOrder = await Order.findById(id);
-
-        // Process order status transition for financial transactions
-        if (updatedOrder && updatedOrder.status === 'Delivered' && previousStatus !== 'Delivered') {
-            try {
-                await processOrderStatusTransition(id, 'Delivered', previousStatus);
-            } catch (transitionError: any) {
-                console.error('Error processing order status transition:', transitionError);
-                // Continue even if transition fails - order is already marked as delivered
-            }
-        }
-
-        // Update delivery boy balance and cash collected (if COD)
-        if (updatedOrder && updatedOrder.status === 'Delivered') {
-            // Commissions and COD are handled by processOrderStatusTransition called above
-
-
-
-            // Emit socket events for real-time status update
-            const io = (req.app as any).get("io");
-            if (io && previousStatus !== 'Delivered') {
-                // Emit order-delivered event to customer
-                io.to(`order-${id}`).emit('order-delivered', {
-                    orderId: id,
-                    orderNumber: updatedOrder.orderNumber,
-                    message: 'Order has been delivered successfully',
-                });
-
-                // Also emit to delivery boy room
-                io.to(`delivery-${deliveryId}`).emit('order-delivered', {
-                    orderId: id,
-                    orderNumber: updatedOrder.orderNumber,
-                    message: 'Order delivered successfully',
-                });
-
-                // Notify sellers of status update
-                notifySellersOfOrderUpdate(io, updatedOrder, 'STATUS_UPDATE');
-            }
-        }
+        await finishDelivery(req, updatedOrder, previousStatus);
 
         return res.status(200).json({
             success: true,
             message: result.message,
-            data: updatedOrder
+            data: withoutPickupOtps(updatedOrder)
         });
     } catch (error: any) {
         return res.status(400).json({
@@ -547,8 +501,8 @@ export const checkSellerProximity = asyncHandler(async (req: Request, res: Respo
     }
 
     // Get seller location
-    const seller = await Seller.findById(sellerId).select('latitude longitude storeName');
-    if (!seller || !seller.latitude || !seller.longitude) {
+    const seller = await getOrderPickupPoint(order, sellerId);
+    if (!seller) {
         return res.status(404).json({ success: false, message: "Seller location not found" });
     }
 
@@ -557,8 +511,8 @@ export const checkSellerProximity = asyncHandler(async (req: Request, res: Respo
     const distance = calculateDistance(
         latitude,
         longitude,
-        parseFloat(seller.latitude),
-        parseFloat(seller.longitude)
+        seller.latitude,
+        seller.longitude
     );
 
     const withinRange = distance <= 0.5; // 500m = 0.5km
@@ -598,14 +552,14 @@ export const sendSellerPickupOtp = asyncHandler(async (req: Request, res: Respon
 
     // Verify proximity if coordinates provided (Optional but recommended)
     if (latitude !== undefined && longitude !== undefined) {
-        const seller = await Seller.findById(sellerId).select('latitude longitude');
-        if (seller && seller.latitude && seller.longitude) {
+        const seller = await getOrderPickupPoint(order, sellerId);
+        if (seller) {
             const { calculateDistance } = await import('../../../utils/locationHelper');
             const distance = calculateDistance(
                 latitude,
                 longitude,
-                parseFloat(seller.latitude),
-                parseFloat(seller.longitude)
+                seller.latitude,
+                seller.longitude
             );
             if (distance > 0.5) {
                 return res.status(400).json({ 
@@ -617,17 +571,9 @@ export const sendSellerPickupOtp = asyncHandler(async (req: Request, res: Respon
     }
 
     try {
-        const result = await generateSellerPickupOtp(id, sellerId);
-
-        // Emit socket event to seller
+        // Asking for the OTP also counts as arriving, in case GPS did not detect it
         const io = (req.app as any).get("io");
-        if (io) {
-            io.to(`seller-${sellerId}`).emit('pickup-otp-sent', {
-                orderId: id,
-                orderNumber: order.orderNumber,
-                message: 'Delivery partner is requesting pickup OTP',
-            });
-        }
+        const result = await requestPickupOtp(io, id, sellerId, deliveryId);
 
         return res.status(200).json(result);
     } catch (error: any) {
@@ -660,9 +606,12 @@ export const confirmSellerPickup = asyncHandler(async (req: Request, res: Respon
         return res.status(403).json({ success: false, message: "This order is not assigned to you" });
     }
 
+    // Last chance to get the road distance rider pay is based on
+    await ensureRoadDistance(order);
+
     // Verify proximity to seller
-    const seller = await Seller.findById(sellerId).select('latitude longitude storeName');
-    if (!seller || !seller.latitude || !seller.longitude) {
+    const seller = await getOrderPickupPoint(order, sellerId);
+    if (!seller) {
         return res.status(404).json({ success: false, message: "Seller location not found" });
     }
 
@@ -670,8 +619,8 @@ export const confirmSellerPickup = asyncHandler(async (req: Request, res: Respon
     const distance = calculateDistance(
         latitude,
         longitude,
-        parseFloat(seller.latitude),
-        parseFloat(seller.longitude)
+        seller.latitude,
+        seller.longitude
     );
 
     if (distance > 0.5) { // 500m = 0.5km
@@ -717,9 +666,11 @@ export const confirmSellerPickup = asyncHandler(async (req: Request, res: Respon
         (pickup: any) => pickup.seller.toString() === sellerId
     );
 
+    const pickedUpAt = new Date();
     const pickupData = {
         seller: sellerId,
-        pickedUpAt: new Date(),
+        arrivedAt: existingPickup?.arrivedAt || pickedUpAt,
+        pickedUpAt,
         pickedUpBy: deliveryId,
         latitude,
         longitude
@@ -757,6 +708,7 @@ export const confirmSellerPickup = asyncHandler(async (req: Request, res: Respon
             allPickedUp,
             newStatus: order.status
         });
+        notifySellersOfOrderUpdate(io, order, 'PARCEL_PICKED_UP', sellerId);
 
         if (allPickedUp) {
             io.to(`delivery-${deliveryId}`).emit('all-sellers-picked-up', {
@@ -773,7 +725,7 @@ export const confirmSellerPickup = asyncHandler(async (req: Request, res: Respon
             ? "All sellers picked up! Order status changed to Out for Delivery."
             : `Pickup confirmed from ${seller.storeName}`,
         data: {
-            order,
+            order: withoutPickupOtps(order),
             allPickedUp,
             pickedUpSellers: pickedUpSellerIds.length,
             totalSellers: allSellerIds.length
@@ -922,7 +874,7 @@ export const createQrPayment = asyncHandler(async (req: Request, res: Response) 
 });
 
 /**
- * Mark Order as Paid (Cash)
+ * Cash collected: complete the delivery with the customer's OTP
  */
 export const markCashPaid = asyncHandler(async (req: Request, res: Response) => {
     const { id } = req.params;
@@ -942,6 +894,12 @@ export const markCashPaid = asyncHandler(async (req: Request, res: Response) => 
         return res.status(400).json({ success: false, message: "Order already paid via Online QR" });
     }
 
+    try {
+        await checkDeliveryOtp(order, req.body?.otp);
+    } catch (otpError: any) {
+        return res.status(400).json({ success: false, message: otpError.message });
+    }
+
     if (order.qrPaymentStatus === "Pending") {
         // We allow discarding an active QR payment in favor of cash.
         // Cancel it on Razorpay too so the customer can't also pay the old QR.
@@ -955,23 +913,14 @@ export const markCashPaid = asyncHandler(async (req: Request, res: Response) => 
     order.paidVia = "CASH";
     order.paymentMethod = "COD";
 
-    // Auto-mark as Delivered for COD
-    order.status = "Delivered";
-    order.deliveryBoyStatus = "Delivered";
-    order.deliveredAt = new Date();
+    markDeliveredWithOtp(order);
     await order.save();
-
-    // Financial transaction processing
-    try {
-        await processOrderStatusTransition(id, 'Delivered', previousStatus);
-    } catch (transitionError: any) {
-        console.error('Error processing order status transition in markCashPaid:', transitionError);
-    }
+    await finishDelivery(req, order, previousStatus);
 
     return res.status(200).json({
         success: true,
-        message: "Order marked as Paid via Cash",
-        data: order
+        message: "Cash collected. Order marked as delivered.",
+        data: withoutPickupOtps(order)
     });
 });
 

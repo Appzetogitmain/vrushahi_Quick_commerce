@@ -15,7 +15,7 @@ export const createSubscriptionPaymentOrder = async (sellerId: string, planId: s
   }
 
   const plan = await SubscriptionPlan.findById(planId);
-  if (!plan || !plan.isActive) {
+  if (!plan || !plan.isActive || plan.isDeleted) {
     throw new Error('Subscription plan not found or is inactive');
   }
 

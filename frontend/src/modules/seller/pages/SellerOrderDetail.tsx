@@ -5,6 +5,7 @@ import {
   updateOrderStatus,
   OrderDetail,
 } from "../../../services/api/orderService";
+import RiderJourneyPanel from "../../../components/RiderJourneyPanel";
 import { useSellerSocket } from "../hooks/useSellerSocket";
 import jsPDF from "jspdf";
 import { getImageUrl } from "../../../services/api/uploadService";
@@ -17,10 +18,11 @@ export default function SellerOrderDetail() {
   const [error, setError] = useState<string>("");
   const [orderStatus, setOrderStatus] = useState<string>("Out for Delivery");
 
-  const fetchOrderDetail = async () => {
+  // silent: refresh in the background without hiding the page
+  const fetchOrderDetail = async (silent = false) => {
     if (!id) return;
 
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError("");
     try {
       const response = await getOrderById(id);
@@ -28,10 +30,10 @@ export default function SellerOrderDetail() {
         setOrderDetail(response.data);
         setOrderStatus(response.data.status);
       } else {
-        setError(response.message || "Failed to fetch order details");
+        if (!silent) setError(response.message || "Failed to fetch order details");
       }
     } catch (err: any) {
-      setError(
+      if (!silent) setError(
         err.response?.data?.message ||
           err.message ||
           "Failed to fetch order details"
@@ -54,7 +56,7 @@ export default function SellerOrderDetail() {
     const handleOtpSent = (data: any) => {
       // If the event is for this specific order, refresh detail
       if (data.orderId === id || data.orderNumber === orderDetail?.invoiceNumber) {
-        fetchOrderDetail();
+        fetchOrderDetail(true);
       }
     };
 
@@ -325,7 +327,7 @@ export default function SellerOrderDetail() {
 
     // Calculate totals
     const totalSubtotal = orderDetail.items.reduce(
-      (sum, item) => sum + item.subtotal,
+      (sum, item) => sum + item.subtotal - item.tax, // item subtotals include tax
       0
     );
     const totalTax = orderDetail.items.reduce((sum, item) => sum + item.tax, 0);
@@ -498,8 +500,16 @@ export default function SellerOrderDetail() {
                     orderStatus === "Delivered"
                   }>
                   <option value="Accepted">Accepted</option>
-                  <option value="Out for Delivery">Out for Delivery</option>
-                  <option value="Delivered">Delivered</option>
+                  {/* With a rider, pickup and delivery are confirmed by OTP */}
+                  {(!orderDetail.riderJourney || orderStatus === "Out for Delivery") && (
+                    <option value="Out for Delivery">Out for Delivery</option>
+                  )}
+                  {(!orderDetail.riderJourney || orderStatus === "Delivered") && (
+                    <option value="Delivered">Delivered</option>
+                  )}
+                  {!["Accepted", "Out for Delivery", "Delivered", "Cancelled", "Rejected"].includes(orderStatus) && (
+                    <option value={orderStatus} disabled>{orderStatus}</option>
+                  )}
                   <option value="Cancelled">Cancelled</option>
                   {orderStatus === "Rejected" && (
                     <option value="Rejected">Rejected</option>
@@ -568,6 +578,12 @@ export default function SellerOrderDetail() {
           </div>
         </div>
       )}
+
+      <RiderJourneyPanel
+        orderId={orderDetail.id}
+        journey={orderDetail.riderJourney}
+        onChange={() => fetchOrderDetail(true)}
+      />
 
       {/* View Order Details Section */}
       <div id="invoice-print-area" className="bg-white rounded-lg shadow-sm border border-neutral-200 overflow-hidden">
@@ -715,7 +731,7 @@ export default function SellerOrderDetail() {
               <div className="flex justify-between text-sm text-neutral-600">
                 <span>Subtotal:</span>
                 <span className="font-medium text-neutral-900">
-                  ₹{orderDetail.items.reduce((sum, item) => sum + item.subtotal, 0).toFixed(2)}
+                  ₹{orderDetail.items.reduce((sum, item) => sum + item.subtotal - item.tax, 0).toFixed(2)}
                 </span>
               </div>
               <div className="flex justify-between text-sm text-neutral-600">
@@ -727,7 +743,7 @@ export default function SellerOrderDetail() {
               <div className="flex justify-between text-base font-bold text-neutral-900 pt-3 border-t border-neutral-200">
                 <span>Grand Total:</span>
                 <span>
-                  ₹{(orderDetail.items.reduce((sum, item) => sum + item.subtotal + item.tax, 0)).toFixed(2)}
+                  ₹{(orderDetail.items.reduce((sum, item) => sum + item.subtotal, 0)).toFixed(2)}
                 </span>
               </div>
             </div>

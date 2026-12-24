@@ -36,6 +36,38 @@ export function getImageUrl(path: string | undefined | null): string {
 }
 
 /**
+ * Save an uploaded file to the user's device.
+ *
+ * Uploads are served from the API domain, and browsers ignore the `download`
+ * attribute on cross-origin links (they just navigate to the file). So fetch
+ * the file (the API sends CORS headers for the frontend origin) and save it
+ * from a same-origin blob URL. Falls back to opening it in a new tab.
+ */
+export async function downloadFile(path: string, filename?: string): Promise<void> {
+  const url = getImageUrl(path);
+  const name =
+    filename ||
+    decodeURIComponent(url.split("?")[0].split("/").pop() || "document");
+
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+  } catch (err) {
+    console.warn("Direct download failed, opening file instead:", err);
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
+/**
  * Upload a single image via backend — returns UploadResult with relative path
  */
 export async function uploadImage(

@@ -235,7 +235,7 @@ export default function CheckoutAddress() {
     <div className="pb-24 bg-white min-h-screen">
       {/* Header */}
       <div className="sticky top-0 z-50 bg-[#cdbae0]/95 backdrop-blur-md border-b border-black/5">
-        <div className="px-4 py-3 md:py-4 flex items-center justify-between">
+        <div className="px-4 pt-[calc(0.75rem+var(--status-bar-inset))] pb-3 md:pt-[calc(1rem+var(--status-bar-inset))] md:pb-4 flex items-center justify-between">
           <div className="flex items-center">
             <button
               onClick={() => navigate(-1)}

@@ -1,4 +1,4 @@
-import { ReactNode, useState, useCallback, useEffect } from 'react';
+import { ReactNode, useState, useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import SellerHeader from './SellerHeader';
 import SellerSidebar from './SellerSidebar';
@@ -8,6 +8,13 @@ import { useAuth } from '../../../context/AuthContext';
 import { getSellerProfile } from '../../../services/api/auth/sellerAuthService';
 import { acknowledgeSubscriptionExpiry } from '../../../services/api/subscription/sellerSubscriptionService';
 import { useToast } from '../../../context/ToastContext';
+import { getPendingOrderAlerts } from '../../../services/api/orderService';
+
+// How often to re-check the server for orders still waiting for accept/reject
+const PENDING_ALERTS_POLL_MS = 30000;
+
+const isAlertExpired = (n: SellerNotification) =>
+  !!n.expiresAt && new Date(n.expiresAt).getTime() <= Date.now();
 
 interface SellerLayoutProps {
   children: ReactNode;
@@ -15,7 +22,11 @@ interface SellerLayoutProps {
 
 export default function SellerLayout({ children }: SellerLayoutProps) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  // Status updates (one at a time) and new orders waiting for accept/reject (queue)
   const [activeNotification, setActiveNotification] = useState<SellerNotification | null>(null);
+  const [orderAlerts, setOrderAlerts] = useState<SellerNotification[]>([]);
+  // Orders answered (or timed out) on this device, so a sync can't re-show them
+  const dismissedAlertsRef = useRef<Set<string>>(new Set());
   const [showDeletedModal, setShowDeletedModal] = useState(false);
   const [deletedMessage, setDeletedMessage] = useState("");
   const [isBlocked, setIsBlocked] = useState(false);
@@ -91,11 +102,71 @@ export default function SellerLayout({ children }: SellerLayoutProps) {
     return () => window.removeEventListener('seller_notification_received', handleAccountNotification);
   }, [showToast]);
 
-  const handleNotificationReceived = useCallback((notification: SellerNotification) => {
-    setActiveNotification(notification);
+  const addOrderAlerts = useCallback((incoming: SellerNotification[], replace: boolean) => {
+    const fresh = incoming.filter(
+      (n) => !dismissedAlertsRef.current.has(String(n.orderId)) && !isAlertExpired(n),
+    );
+    setOrderAlerts((prev) => {
+      const freshIds = new Set(fresh.map((n) => String(n.orderId)));
+      // On a full sync, drop orders the server no longer lists (accepted elsewhere, cancelled, expired)
+      const kept = replace ? prev.filter((n) => freshIds.has(String(n.orderId))) : prev;
+      const keptIds = new Set(kept.map((n) => String(n.orderId)));
+      return [...kept, ...fresh.filter((n) => !keptIds.has(String(n.orderId)))];
+    });
   }, []);
 
-  useSellerSocket(handleNotificationReceived);
+  /**
+   * Load new orders still waiting for this seller, so a seller who opens the
+   * app after an order arrived still gets the Accept/Reject popup.
+   */
+  const syncPendingAlerts = useCallback(async () => {
+    try {
+      const res = await getPendingOrderAlerts();
+      if (res?.success) {
+        addOrderAlerts((res.data || []) as SellerNotification[], true);
+      }
+    } catch (error) {
+      console.warn('Could not load pending order alerts:', error);
+    }
+  }, [addOrderAlerts]);
+
+  const handleNotificationReceived = useCallback((notification: SellerNotification) => {
+    if (notification.type === 'NEW_ORDER') {
+      addOrderAlerts([notification], false);
+    } else {
+      setActiveNotification(notification);
+    }
+  }, [addOrderAlerts]);
+
+  const { isConnected } = useSellerSocket(handleNotificationReceived);
+
+  // Check on open, after (re)connecting, on a timer and when the app returns to the foreground
+  useEffect(() => {
+    if (isConnected) syncPendingAlerts();
+  }, [isConnected, syncPendingAlerts]);
+
+  useEffect(() => {
+    syncPendingAlerts();
+    const interval = setInterval(syncPendingAlerts, PENDING_ALERTS_POLL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') syncPendingAlerts();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [syncPendingAlerts]);
+
+  // New orders take priority over status updates
+  const shownNotification = orderAlerts[0] || activeNotification;
+
+  const dismissOrderAlert = useCallback((orderId: string) => {
+    dismissedAlertsRef.current.add(String(orderId));
+    setOrderAlerts((prev) => prev.filter((n) => String(n.orderId) !== String(orderId)));
+  }, []);
 
   // Global scroll lock for all modals in Seller Panel
   useEffect(() => {
@@ -161,7 +232,11 @@ export default function SellerLayout({ children }: SellerLayoutProps) {
   };
 
   const closeNotification = () => {
-    setActiveNotification(null);
+    if (orderAlerts[0]) {
+      dismissOrderAlert(orderAlerts[0].orderId);
+    } else {
+      setActiveNotification(null);
+    }
   };
 
   const handleDeletedModalClose = () => {
@@ -310,8 +385,9 @@ export default function SellerLayout({ children }: SellerLayoutProps) {
 
       {/* Real-time Notification Alert */}
       <SellerNotificationAlert
-        notification={activeNotification}
+        notification={shownNotification}
         onClose={closeNotification}
+        onExpire={dismissOrderAlert}
       />
 
       {/* Overlay for mobile */}

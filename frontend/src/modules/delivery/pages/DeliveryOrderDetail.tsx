@@ -146,6 +146,14 @@ export default function DeliveryOrderDetail() {
         fetchOrder();
     }, [id]);
 
+    // OTPs requested earlier: reopen their input after a page reload
+    useEffect(() => {
+        const requested = (order?.sellerPickups || []).filter((p: any) => p.otpRequested && !p.pickedUpAt);
+        if (requested.length > 0) {
+            setShowSellerOtpInputs(prev => requested.reduce((all: any, p: any) => ({ ...all, [p.seller]: true }), prev));
+        }
+    }, [order?.sellerPickups]);
+
     // Fetch seller locations when order is assigned
     useEffect(() => {
         const fetchSellerLocations = async () => {
@@ -213,35 +221,13 @@ export default function DeliveryOrderDetail() {
         return () => clearInterval(interval);
     }, [qrPaymentStatus, id]);
 
-    const handleMarkCashPaid = async () => {
-        if (!id) return;
-        
-        const confirm = window.confirm(`Mark this order as PAID via CASH? Have you collected ₹${order?.totalAmount || 'amount'}?`);
-        if (!confirm) return;
-
-        try {
-            setPaymentProcessing(true);
-            const result = await markCashPaid(id);
-            if (result.success) {
-                alert('Order marked as Paid via Cash');
-                await fetchOrder();
-            } else {
-                alert(result.message || 'Failed to mark as paid');
-            }
-        } catch (err: any) {
-            alert(err.message || 'Error marking cash payment');
-        } finally {
-            setPaymentProcessing(false);
-        }
-    };
-
     const handleSendOtp = async () => {
         if (!id) return;
         try {
             setOtpSending(true);
             await sendDeliveryOtp(id);
             setShowOtpInput(true);
-            alert('OTP sent to customer successfully');
+            alert('Ask the customer for the OTP shown in their app');
         } catch (err: any) {
             alert(err.message || 'Failed to send OTP');
         } finally {
@@ -255,16 +241,18 @@ export default function DeliveryOrderDetail() {
             return;
         }
 
-        // COD Reminder
-        const isCOD = order?.paymentMethod === 'COD';
-        if (isCOD) {
-            const confirmCash = window.confirm(`This is a COD order. Have you collected ₹${order.totalAmount} from the customer?`);
+        // Unpaid cash order: the OTP also confirms the cash was collected
+        const collectingCash = order?.paymentMethod === 'COD' && order?.paymentStatus !== 'Paid';
+        if (collectingCash) {
+            const confirmCash = window.confirm(`Have you collected ₹${order.totalAmount} in cash from the customer?`);
             if (!confirmCash) return;
         }
 
         try {
             setOtpVerifying(true);
-            const result = await verifyDeliveryOtp(id, otpValue);
+            const result = collectingCash
+                ? await markCashPaid(id, otpValue)
+                : await verifyDeliveryOtp(id, otpValue);
             alert(result.message || 'OTP verified successfully. Order marked as delivered.');
             await fetchOrder(); // Refresh order data
             setShowOtpInput(false);
@@ -469,7 +457,8 @@ export default function DeliveryOrderDetail() {
 
                 socket = io(baseURL, {
                     auth: { token },
-                    transports: ['websocket', 'polling'],
+                    path: '/api/v1/socket.io', // Same path as the server, or live location never arrives
+                    transports: ['polling', 'websocket'],
                     reconnection: true,
                     reconnectionAttempts: 5,
                     reconnectionDelay: 2000
@@ -507,6 +496,13 @@ export default function DeliveryOrderDetail() {
                         setOrder((prev: any) => prev ? { ...prev, status: 'Cancelled' } : null);
                         // Optional: Navigate back or force re-fetch
                         fetchOrder();
+                    }
+                });
+
+                // GPS says the rider is at the store: the OTP was requested automatically
+                socket.on('pickup-otp-requested', (data: any) => {
+                    if (isMounted && data.orderId === id) {
+                        setShowSellerOtpInputs(prev => ({ ...prev, [data.sellerId]: true }));
                     }
                 });
 
@@ -674,6 +670,8 @@ export default function DeliveryOrderDetail() {
     const customerLat = order.deliveryAddress?.latitude || order.address?.latitude;
     const customerLng = order.deliveryAddress?.longitude || order.address?.longitude;
     const hasValidCustomerLocation = !!(customerLat && customerLng && customerLat !== 0 && customerLng !== 0);
+    // An address without a map location can't be distance-checked
+    const canRequestOtp = getOtpEnabled || !hasValidCustomerLocation;
 
     return (
         <div className="min-h-screen bg-neutral-50 pb-32 relative">
@@ -824,6 +822,9 @@ export default function DeliveryOrderDetail() {
                                                     </button>
                                                 ) : (
                                                     <div className="space-y-3 animate-in fade-in slide-in-from-top-2">
+                                                        <p className="text-sm font-medium text-green-700">
+                                                            You have reached the store. Ask the seller for the pickup OTP.
+                                                        </p>
                                                         <div className="flex flex-col gap-1">
                                                             <label className="text-[10px] font-bold text-neutral-500 uppercase px-1">Enter 4-Digit OTP</label>
                                                             <input
@@ -924,10 +925,10 @@ export default function DeliveryOrderDetail() {
 
                             <div className="grid grid-cols-2 gap-3">
                                 <button
-                                    onClick={handleMarkCashPaid}
-                                    disabled={paymentProcessing || order.status !== 'Out for Delivery'}
+                                    onClick={handleSendOtp}
+                                    disabled={paymentProcessing || otpSending || !canRequestOtp || order.status !== 'Out for Delivery'}
                                     className={`flex flex-col items-center justify-center p-3 rounded-xl border-2 transition-all gap-1 ${
-                                        paymentProcessing || order.status !== 'Out for Delivery'
+                                        paymentProcessing || otpSending || !canRequestOtp || order.status !== 'Out for Delivery'
                                             ? 'bg-neutral-50 border-neutral-100 text-neutral-300'
                                             : 'bg-white border-neutral-200 text-neutral-700 hover:border-yellow-500 hover:bg-yellow-50'
                                     }`}
@@ -1062,7 +1063,7 @@ export default function DeliveryOrderDetail() {
                                     <span className="w-6 h-6 rounded bg-neutral-100 flex items-center justify-center text-xs font-bold text-neutral-600">{item.quantity}x</span>
                                     <span className="text-sm text-neutral-700 font-medium">{item.name}</span>
                                 </div>
-                                <span className="text-sm font-semibold text-neutral-900">₹{item.price * item.quantity}</span>
+                                <span className="text-sm font-semibold text-neutral-900">₹{item.price}</span>
                             </div>
                         ))}
                     </div>
@@ -1090,8 +1091,8 @@ export default function DeliveryOrderDetail() {
 
             </div>
 
-            {/* Customer Delivery OTP Section (only for Prepaid orders and when status is Out for Delivery) */}
-            {order.status === 'Out for Delivery' && order.paymentMethod !== 'COD' && (
+            {/* Customer Delivery OTP: completes every delivery, prepaid or cash */}
+            {order.status === 'Out for Delivery' && (
                 <div className="fixed bottom-24 left-6 right-6 z-30">
                     <div className="bg-white rounded-2xl p-4 shadow-2xl border border-neutral-200">
                         <p className="text-sm font-semibold text-neutral-900 mb-3">Customer Delivery OTP</p>
@@ -1123,13 +1124,13 @@ export default function DeliveryOrderDetail() {
                             {!showOtpInput ? (
                                 <button
                                     onClick={handleSendOtp}
-                                    disabled={!getOtpEnabled || otpSending}
-                                    className={`flex-1 py-3 rounded-xl font-semibold transition-all ${getOtpEnabled && !otpSending
+                                    disabled={!canRequestOtp || otpSending}
+                                    className={`flex-1 py-3 rounded-xl font-semibold transition-all ${canRequestOtp && !otpSending
                                         ? 'bg-green-600 text-white hover:bg-green-700 active:scale-[0.98]'
                                         : 'bg-neutral-200 text-neutral-400 cursor-not-allowed'
                                         }`}
                                 >
-                                    {otpSending ? 'Sending...' : getOtpEnabled ? 'Get OTP' : 'Move within 500m to get OTP'}
+                                    {otpSending ? 'Sending...' : canRequestOtp ? 'Get OTP' : 'Move within 500m to get OTP'}
                                 </button>
                             ) : (
                                 <>

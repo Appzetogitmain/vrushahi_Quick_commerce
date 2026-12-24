@@ -35,11 +35,22 @@ export interface RegisterData {
   city: string;
   serviceableArea?: string;
   searchLocation?: string;
+  pincode?: string;
   latitude?: string;
   longitude?: string;
   serviceRadiusKm?: string | number;
   fssaiLicNo?: string;
+  fssaiLicense?: string;
   gstNumber?: string;
+  gstDocument?: string;
+  aadharNumber: string;
+  aadharDocument: string;
+  aadharDocumentBack: string;
+  panCard: string;
+  panDocument: string;
+  profile?: string;
+  storeImage?: string;
+  businessLicense?: string;
 }
 
 export interface RegisterResponse {

@@ -4,42 +4,10 @@ import { Server as HttpServer } from 'http';
 import jwt from 'jsonwebtoken';
 import { handleOrderAcceptance, handleOrderRejection } from '../services/orderNotificationService';
 import { handleReturnPickupAcceptance, handleReturnPickupRejection } from '../services/returnNotificationService';
-import Order from '../models/Order';
-import DeliveryTracking from '../models/DeliveryTracking';
+import { canTrackOrder, getLastRiderLocation, recordRiderLocation } from '../services/riderTrackingService';
 
 // Global Socket.io instance
 export let globalIO: SocketIOServer | null = null;
-
-// In-memory cache for order destinations (lat, lng) to avoid DB reads on every update
-// Key: orderId, Value: { latitude, longitude }
-const orderDestinationsCache = new Map<string, { latitude: number; longitude: number }>();
-
-// Throttler for DB updates
-// Key: orderId, Value: last timestamp
-const locationUpdateThrottler = new Map<string, number>();
-
-// Haversine formula to calculate distance
-const calculateDistance = (lat1: number, lon1: number, lat2: number, lon2: number): number => {
-    const R = 6371e3; // Earth's radius in meters
-    const φ1 = (lat1 * Math.PI) / 180;
-    const φ2 = (lat2 * Math.PI) / 180;
-    const Δφ = ((lat2 - lat1) * Math.PI) / 180;
-    const Δλ = ((lon2 - lon1) * Math.PI) / 180;
-
-    const a =
-        Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
-        Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-
-    return R * c; // Distance in meters
-};
-
-// Calculate ETA (assuming 30 km/h)
-const calculateETA = (distanceInMeters: number): number => {
-    const averageSpeedKmh = 30;
-    const averageSpeedMs = (averageSpeedKmh * 1000) / 60; // meters per minute
-    return Math.ceil(distanceInMeters / averageSpeedMs);
-};
 
 export const initializeSocket = (httpServer: HttpServer) => {
     const io = new SocketIOServer(httpServer, {
@@ -158,7 +126,7 @@ export const initializeSocket = (httpServer: HttpServer) => {
     io.on('connection', (socket) => {
         console.log('✅ Socket connected:', socket.id, 'User:', (socket as any).user?.userId || 'Unauthenticated');
 
-        // Customer subscribes to order tracking
+        // Customer, seller or admin follows an order live
         socket.on('track-order', async (orderId: string) => {
             const user = (socket as any).user;
 
@@ -169,22 +137,19 @@ export const initializeSocket = (httpServer: HttpServer) => {
             }
 
             try {
-                // Verify order belongs to this customer
-                const order = await Order.findOne({ _id: orderId, customer: user.userId });
-
-                if (!order) {
+                if (!(await canTrackOrder(orderId, user))) {
                     console.warn(`⚠️ User ${user.userId} tried to track unauthorized order: ${orderId}`);
                     socket.emit('tracking-error', { message: 'Unauthorized or order not found' });
                     return;
                 }
 
-                console.log(`📦 Customer ${user.userId} tracking order: ${orderId}`);
                 socket.join(`order-${orderId}`);
 
-                // Send acknowledgment
+                // Acknowledge, with the rider's last known position to show right away
                 socket.emit('tracking-started', {
                     orderId,
                     message: 'Live tracking started',
+                    lastLocation: await getLastRiderLocation(orderId),
                 });
             } catch (error) {
                 console.error(`❌ Error in track-order for order ${orderId}:`, error);
@@ -192,7 +157,7 @@ export const initializeSocket = (httpServer: HttpServer) => {
             }
         });
 
-        // Customer unsubscribes from order tracking
+        // Stop following an order
         socket.on('stop-tracking', (orderId: string) => {
             console.log(`🛑 Stopped tracking order: ${orderId}`);
             socket.leave(`order-${orderId}`);
@@ -329,97 +294,14 @@ export const initializeSocket = (httpServer: HttpServer) => {
             }
         });
 
-        // Handle delivery location update (optimized)
+        // Rider's live position while the order page is open
         socket.on('update-location', async (data: { orderId: string; latitude: number; longitude: number }) => {
-            const { orderId, latitude, longitude } = data;
-            const deliveryBoyId = (socket as any).user?.userId;
-
-            if (!deliveryBoyId || !orderId || !latitude || !longitude) return;
+            const { orderId, latitude, longitude } = data || ({} as any);
+            const user = (socket as any).user;
+            if (!user?.userId || !orderId) return;
 
             try {
-                // 1. Verify Delivery Boy is assigned to this order
-                const order = await Order.findOne({ _id: orderId, deliveryBoy: deliveryBoyId }).select('deliveryAddress status');
-                if (!order) {
-                    console.warn(`⚠️ Unauthorized location update attempt from ${deliveryBoyId} for order ${orderId}`);
-                    return;
-                }
-
-                // 2. Get Destination (from cache or DB)
-                let destination = orderDestinationsCache.get(orderId);
-
-                if (!destination && order.deliveryAddress) {
-                    destination = {
-                        latitude: order.deliveryAddress.latitude || 0,
-                        longitude: order.deliveryAddress.longitude || 0
-                    };
-                    orderDestinationsCache.set(orderId, destination);
-
-                    // Clear cache after 2 hours (cleanup)
-                    setTimeout(() => orderDestinationsCache.delete(orderId), 2 * 60 * 60 * 1000);
-                }
-
-                // 3. Calculate Distance & ETA
-                let distance = 0;
-                let eta = 0;
-                if (destination) {
-                    distance = calculateDistance(latitude, longitude, destination.latitude, destination.longitude);
-                    eta = calculateETA(distance);
-                }
-
-                // 4. Determine Status (Simplified)
-                let status = 'in_transit';
-                if (distance < 100) status = 'nearby';
-                // Note: We don't change to 'picked_up'/'delivered' here as those are state transitions, not just location updates
-
-                // 5. Broadcast Immediately (Fast Path)
-                const locationUpdatePayload = {
-                    orderId,
-                    location: { latitude, longitude, timestamp: new Date() },
-                    eta,
-                    distance,
-                    status
-                };
-
-                io.to(`order-${orderId}`).emit('location-update', locationUpdatePayload);
-
-                // 6. Throttled DB Update (Slow Path)
-                const lastUpdate = locationUpdateThrottler.get(orderId) || 0;
-                const now = Date.now();
-
-                if (now - lastUpdate > 30000) { // 30 seconds throttle
-                    locationUpdateThrottler.set(orderId, now);
-
-                    try {
-                        let tracking = await DeliveryTracking.findOne({ order: orderId });
-
-                        if (!tracking) {
-                            tracking = new DeliveryTracking({
-                                order: orderId,
-                                deliveryBoy: deliveryBoyId,
-                                latitude,
-                                longitude,
-                                currentLocation: { latitude, longitude, timestamp: new Date() },
-                                route: [{ lat: latitude, lng: longitude }],
-                                status: status as any
-                            });
-                        } else {
-                            tracking.currentLocation = { latitude, longitude, timestamp: new Date() };
-                            tracking.latitude = latitude;
-                            tracking.longitude = longitude;
-                            tracking.route.push({ lat: latitude, lng: longitude });
-                            if (tracking.route.length > 50) tracking.route = tracking.route.slice(-50);
-                            tracking.distance = distance;
-                            tracking.eta = eta;
-                            // Only update status if it's a spatial status (nearby/in_transit), don't override Delivered/Picked Up
-                            if (tracking.status !== 'delivered' && tracking.status !== 'picked_up' && tracking.status !== 'idle') {
-                                tracking.status = status as any;
-                            }
-                        }
-                        await tracking.save();
-                    } catch (dbError) {
-                        console.error('Error syncing location to DB:', dbError);
-                    }
-                }
+                await recordRiderLocation(io, orderId, user.userId, Number(latitude), Number(longitude));
             } catch (err) {
                 console.error('Error in socket location update:', err);
             }
@@ -444,28 +326,4 @@ export const initializeSocket = (httpServer: HttpServer) => {
     globalIO = io;
     console.log('🔌 Socket.io initialized');
     return io;
-};
-
-// Helper function to clear order cache when status changes
-export const clearOrderCache = (orderId: string) => {
-    orderDestinationsCache.delete(orderId);
-    locationUpdateThrottler.delete(orderId);
-};
-
-// Helper function to emit location updates
-export const emitLocationUpdate = (
-    io: SocketIOServer,
-    orderId: string,
-    data: {
-        location: { latitude: number; longitude: number; timestamp: Date };
-        eta: number;
-        distance: number;
-        status: string;
-    }
-) => {
-    io.to(`order-${orderId}`).emit('location-update', {
-        orderId,
-        ...data,
-        timestamp: new Date(),
-    });
 };
