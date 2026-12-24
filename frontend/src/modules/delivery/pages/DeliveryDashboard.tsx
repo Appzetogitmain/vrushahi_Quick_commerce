@@ -320,7 +320,7 @@ export default function DeliveryDashboard() {
         <SummaryBar
           leftIcon={dailyCollectionIcon}
           leftLabel="Daily Collection"
-          leftValue={`₹ ${stats?.dailyCollection?.toLocaleString('en-IN') || '0'}`}
+          leftValue={`₹ ${stats?.dailyCollection?.toFixed(2) || '0.00'}`}
           rightIcon={cashBalanceIcon}
           rightLabel="Amount Owed"
           rightValue={`₹ ${stats?.pendingAdminPayout?.toFixed(2) || '0.00'}`}
@@ -433,7 +433,7 @@ export default function DeliveryDashboard() {
         <SummaryBar
           leftIcon={earningIcon}
           leftLabel="Today's Earning"
-          leftValue={`₹ ${stats?.todayEarning || 0}`}
+          leftValue={`₹ ${stats?.todayEarning?.toFixed(2) || '0.00'}`}
           rightIcon={cashBalanceIcon}
           rightLabel="Total Earning"
           rightValue={`₹ ${stats?.totalEarning?.toFixed(2) || '0.00'}`}

@@ -304,7 +304,7 @@ export default function OrderNotificationCard({
                             <div>
                                 <p className="text-xs sm:text-sm text-neutral-600">Product to Pickup</p>
                                 <p className="text-sm sm:text-base font-medium text-neutral-900 break-words">
-                                    {(notification as any).productName} ({(notification as any).variation}) x{(notification as any).quantity}
+                                    {(notification as any).productName} {(notification as any).variation ? `(${(notification as any).variation}) ` : ''}x{(notification as any).quantity}
                                 </p>
                             </div>
 

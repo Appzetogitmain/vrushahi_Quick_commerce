@@ -11,6 +11,7 @@ import WithdrawRequest from '../../../models/WithdrawRequest';
 import PlatformWallet from '../../../models/PlatformWallet';
 import { asyncHandler } from '../../../utils/asyncHandler';
 import { approveWithdrawal, rejectWithdrawal, completeWithdrawal } from './adminWithdrawalController';
+import { withReadableDescriptions } from "../../../utils/orderNumber";
 
 /**
  * Get Financial Dashboard Stats
@@ -236,7 +237,7 @@ export const getWalletTransactions = asyncHandler(async (req: Request, res: Resp
   const deliveryMap = new Map(deliveryBoys.map(d => [d._id.toString(), d]));
 
   // Format transactions
-  const formattedTransactions = transactions.map((t: any) => {
+  const formattedTransactions = (await withReadableDescriptions(transactions)).map((t: any) => {
     let userName = 'Unknown';
     let user: any = null;
 

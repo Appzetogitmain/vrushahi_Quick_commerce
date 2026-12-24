@@ -10,6 +10,7 @@ import { getPendingSellerOrderAlerts } from "../../../services/sellerNotificatio
 import { getRiderJourney } from "../../../services/riderTrackingService";
 import { sendOrderStatusNotification } from "../../../services/notificationService";
 import { Server as SocketIOServer } from "socket.io";
+import { getOrderNumber } from "../../../utils/orderNumber";
 
 /**
  * Get seller's orders with filters, sorting, and pagination
@@ -247,7 +248,8 @@ export const getOrderById = asyncHandler(
     // Format order data for frontend
     const orderDetail = {
       id: order._id,
-      invoiceNumber: order.invoiceNumber || order.orderNumber || 'N/A',
+      orderNumber: getOrderNumber(order),
+      invoiceNumber: order.invoiceNumber || getOrderNumber(order),
       orderDate: order.orderDate ? order.orderDate.toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
       deliveryDate: order.estimatedDeliveryDate ? order.estimatedDeliveryDate.toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
       timeSlot: order.timeSlot || 'N/A',
@@ -394,7 +396,7 @@ export const updateOrderStatus = asyncHandler(
               sellerId,
               'SELLER',
               netEarning,
-              `Earnings from Order #${order.orderNumber || order._id}`,
+              `Earnings from Order #${getOrderNumber(order)}`,
               order._id.toString()
             );
           }

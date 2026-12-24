@@ -12,6 +12,29 @@ import Brand from "../../../models/Brand";
 import Tax from "../../../models/Tax";
 
 /**
+ * Edited variants keep the id (and name) they already had. Carts and orders point
+ * to that id, so a new one would make them lose the variant the customer chose.
+ */
+const keepVariationIdentity = (incoming: any[], existing: any[]) => {
+  const unused = [...existing];
+  const take = (matches: (v: any) => boolean) => {
+    const index = unused.findIndex(matches);
+    return index === -1 ? null : unused.splice(index, 1)[0];
+  };
+  const byId = incoming.map((v) => v._id && take((e) => String(e._id) === String(v._id)));
+  return incoming.map((v, i) => {
+    const sameLabel = () => v.value && take((e) => e.value === v.value);
+    // An app version from before this fix sends neither id nor name
+    const samePlace = () =>
+      !v.value && incoming.length === existing.length && take((e) => e === existing[i]);
+    const match = byId[i] || sameLabel() || samePlace();
+    const { _id, ...fields } = v;
+    if (!match) return fields;
+    return { ...fields, _id: match._id, value: fields.value || match.value };
+  });
+};
+
+/**
  * Create a new product
  */
 export const createProduct = asyncHandler(
@@ -437,6 +460,10 @@ export const updateProduct = asyncHandler(
         success: false,
         message: "Product not found",
       });
+    }
+
+    if (updateData.variations) {
+      updateData.variations = keepVariationIdentity(updateData.variations, product.variations || []);
     }
 
     // Validate minimum one image uploaded if variations or main image are being updated

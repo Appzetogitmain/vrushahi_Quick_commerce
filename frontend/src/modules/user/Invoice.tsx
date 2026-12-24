@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import Button from "../../components/ui/button";
 import { useOrders } from "../../hooks/useOrders";
+import { getOrderNumber, getVariantName } from "../../utils/displayId";
 
 const ArrowLeftIcon = ({ className }: { className?: string }) => (
   <svg
@@ -132,7 +133,7 @@ export default function Invoice() {
   }
 
   const subtotal = order.subtotal || order.items?.reduce((sum: number, item: any) => {
-    const unitPrice = item.product?.price || item.unitPrice || item.price || 0;
+    const unitPrice = item.unitPrice || item.price || item.product?.price || 0;
     const quantity = item.quantity || 1;
     return sum + (item.total || unitPrice * quantity);
   }, 0) || 0;
@@ -194,7 +195,7 @@ export default function Invoice() {
               <div className="text-right">
                 <p className="text-sm text-gray-600 mb-1">Invoice Number</p>
                 <p className="text-lg font-semibold text-gray-900">
-                  {order.id?.split("-").slice(-1)[0] || order.id || "N/A"}
+                  {getOrderNumber(order)}
                 </p>
                 <p className="text-sm text-gray-600 mt-3 mb-1">Date</p>
                 <p className="text-sm font-medium text-gray-900">
@@ -237,7 +238,7 @@ export default function Invoice() {
               <div className="text-gray-700 space-y-1">
                 <p>
                   <span className="font-medium">Order ID:</span>{" "}
-                  {order.id || "N/A"}
+                  {getOrderNumber(order)}
                 </p>
                 <p>
                   <span className="font-medium">Status:</span>{" "}
@@ -282,7 +283,7 @@ export default function Invoice() {
                   const productName =
                     item.product?.name || item.productName || "Product";
                   const unitPrice =
-                    item.product?.price || item.unitPrice || item.price || 0;
+                    item.unitPrice || item.price || item.product?.price || 0;
                   const quantity = item.quantity || 1;
                   const itemTotal = item.total || unitPrice * quantity;
 
@@ -301,11 +302,9 @@ export default function Invoice() {
                             <p className="font-medium text-gray-900">
                               {productName}
                             </p>
-                            {item.variant && (
+                            {getVariantName(item) && (
                               <p className="text-sm text-gray-500">
-                                {typeof item.variant === 'object' ? 
-                                  ((item.variant as any).title || (item.variant as any).name || (item.variant as any).value) : 
-                                  item.variant}
+                                {getVariantName(item)}
                               </p>
                             )}
                           </div>

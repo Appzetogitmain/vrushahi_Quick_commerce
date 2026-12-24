@@ -1,3 +1,4 @@
+import { getOrderItemVariationName } from "./productStockService";
 import { Server as SocketIOServer } from "socket.io";
 import OrderItem from "../models/OrderItem";
 import mongoose from "mongoose";
@@ -78,7 +79,7 @@ function buildSellerNotificationData(
       quantity: item.quantity,
       price: item.unitPrice,
       total: item.total,
-      variation: item.variation,
+      variation: getOrderItemVariationName(item),
     })),
     totalAmount: sellerItems.reduce(
       (acc: number, item: any) => acc + (item.total || 0),

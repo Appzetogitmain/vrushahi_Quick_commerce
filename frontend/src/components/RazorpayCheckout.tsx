@@ -74,7 +74,7 @@ const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
                     return;
                 }
 
-                const { razorpayOrderId, razorpayKey, amount: orderAmount } = orderResponse.data;
+                const { razorpayOrderId, razorpayKey, amount: orderAmount, orderNumber } = orderResponse.data;
 
                 const customer = callbacksRef.current.customerDetails;
 
@@ -84,7 +84,7 @@ const RazorpayCheckout: React.FC<RazorpayCheckoutProps> = ({
                     amount: orderAmount || Math.round(amount * 100),
                     currency: 'INR',
                     name: 'Vrumarket',
-                    description: `Order #${orderId}`,
+                    description: orderNumber ? `Order #${orderNumber}` : 'Order payment',
                     order_id: razorpayOrderId,
                     prefill: {
                         name: customer.name || '',

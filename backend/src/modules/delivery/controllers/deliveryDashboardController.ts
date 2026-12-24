@@ -7,6 +7,7 @@ import FAQ from "../../../models/FAQ";
 import AppSettings from "../../../models/AppSettings";
 import mongoose from "mongoose";
 import Return from "../../../models/Return";
+import { getIndiaToday, getRiderEarnings } from "../../../services/riderEarningsService";
 
 /**
  * Get Dashboard Stats
@@ -26,11 +27,7 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
         return res.status(404).json({ success: false, message: "Delivery partner not found" });
     }
 
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-
-    const todayEnd = new Date();
-    todayEnd.setHours(23, 59, 59, 999);
+    const { start: todayStart, end: todayEnd } = getIndiaToday();
 
     // 2. Fetch Orders Assigned to this Partner
     // We need:
@@ -77,14 +74,16 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
                             }, 1, 0]
                     }
                 },
-                // Daily Collection: Cash collected from COD orders delivered TODAY
+                // Daily Collection: cash taken for COD orders delivered TODAY
+                // (COD orders paid by QR went straight to the admin)
                 dailyCollection: {
                     $sum: {
                         $cond: [
                             {
                                 $and: [
                                     { $eq: ["$status", "Delivered"] },
-                                    { $eq: ["$paymentMethod", "COD"] }, // Assuming 'COD' string for Cash on Delivery
+                                    { $eq: ["$paymentMethod", "COD"] },
+                                    { $ne: ["$paidVia", "ONLINE_QR"] },
                                     { $gte: ["$deliveredAt", todayStart] },
                                     { $lte: ["$deliveredAt", todayEnd] }
                                 ]
@@ -94,8 +93,6 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
                         ]
                     }
                 },
-                // Today's Earning: Commission earned today (Mock calculation: 40 per order)
-                // In real app, this should come from a Commission model or field on Order
                 todayDeliveredCount: {
                     $sum: {
                         $cond: [
@@ -129,11 +126,7 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
         totalDeliveredCount: 0
     };
 
-    // Calculate Earnings (Mock logic: 40 per delivery)
-    // You should replace this with real commission logic stored in DB
-    const COMMISSION_PER_ORDER = 40;
-    const todayEarning = result.todayDeliveredCount * COMMISSION_PER_ORDER;
-    const totalEarning = result.totalDeliveredCount * COMMISSION_PER_ORDER;
+    const earnings = await getRiderEarnings(deliveryId);
 
     // Fetch list of Pending Orders for the "Today's Pending Order" section
     const pendingOrdersList = await Order.find({
@@ -203,8 +196,10 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
             allOrders: result.allOrdersToday,
             returnOrders: result.returnOrdersToday,
             returnItems: returnItems,
-            todayEarning: todayEarning,
-            totalEarning: totalEarning,
+            todayEarning: earnings.today,
+            totalEarning: earnings.total,
+            todayDeliveredCount: result.todayDeliveredCount,
+            totalDeliveredCount: result.totalDeliveredCount,
             pendingOrdersList: formattedPendingList,
             policeVerificationForm: deliveryPartner.policeVerificationForm,
             policeVerificationDeadline: deliveryPartner.policeVerificationDeadline,

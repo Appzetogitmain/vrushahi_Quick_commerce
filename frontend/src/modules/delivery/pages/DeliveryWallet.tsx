@@ -690,10 +690,10 @@ export default function DeliveryWallet() {
                                         <div className="flex justify-between items-start mb-2">
                                             <div>
                                                 <p className="font-medium text-gray-900">
-                                                    Delivery Commission
+                                                    {comm.kind === 'return' ? 'Return Pickup Fee' : 'Delivery Commission'}
                                                 </p>
                                                 <p className="text-xs text-gray-600">
-                                                    Rate: {comm.rate}%
+                                                    {comm.kind === 'return' ? comm.description : `Order #${comm.orderId}`}
                                                 </p>
                                             </div>
                                             <p className="font-bold text-green-600">
@@ -701,7 +701,7 @@ export default function DeliveryWallet() {
                                             </p>
                                         </div>
                                         <div className="flex justify-between text-xs text-gray-500">
-                                            <span>Order Amount: ₹{comm.orderAmount.toFixed(2)}</span>
+                                            <span>{comm.orderAmount != null && `Order Amount: ₹${comm.orderAmount.toFixed(2)}`}</span>
                                             <span>
                                                 {new Date(comm.createdAt).toLocaleDateString("en-IN")}
                                             </span>

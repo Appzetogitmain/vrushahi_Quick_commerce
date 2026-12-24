@@ -13,6 +13,7 @@ import {
   type Category,
 } from "../../../services/api/admin/adminProductService";
 import { useAuth } from "../../../context/AuthContext";
+import { shortId } from "../../../utils/displayId";
 
 export default function AdminSubCategory() {
   const { isAuthenticated, token } = useAuth();
@@ -270,7 +271,7 @@ export default function AdminSubCategory() {
             : categories.find((c) => c._id === subCategory.parentId)?.name || "Unknown";
             
         return [
-          subCategory._id,
+          shortId(subCategory._id),
           `"${categoryName}"`,
           `"${subCategory.name}"`,
           (subCategory as any).totalProduct ?? 0,
@@ -696,7 +697,7 @@ export default function AdminSubCategory() {
                     return (
                       <tr key={subCategory._id} className="hover:bg-neutral-50">
                         <td className="px-4 sm:px-6 py-3 text-sm text-neutral-900">
-                          {subCategory._id.slice(-6)}
+                          {shortId(subCategory._id)}
                         </td>
                         <td className="px-4 sm:px-6 py-3 text-sm text-neutral-900 font-medium">
                           {categoryName}

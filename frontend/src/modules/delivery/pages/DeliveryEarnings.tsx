@@ -48,7 +48,7 @@ export default function DeliveryEarnings() {
     );
   }
 
-  const totalDeliveries = earningsHistory.reduce((sum, day) => sum + day.deliveries, 0);
+  const totalDeliveries = stats?.totalDeliveredCount || 0;
 
   return (
     <div className="min-h-screen bg-neutral-100 pb-20">
@@ -76,7 +76,7 @@ export default function DeliveryEarnings() {
         <div className="bg-gradient-to-br from-orange-400 to-orange-600 rounded-xl p-6 text-white mb-4 shadow-sm">
           <p className="text-orange-100 text-sm mb-2">Total Earnings</p>
           <p className="text-3xl font-bold mb-1">₹ {stats?.totalEarning?.toFixed(2) || '0.00'}</p>
-          <p className="text-orange-100 text-xs">From {totalDeliveries} deliveries (Past 30 days)</p>
+          <p className="text-orange-100 text-xs">From {totalDeliveries} deliveries</p>
         </div>
 
         {/* Today's Earnings */}
@@ -84,7 +84,7 @@ export default function DeliveryEarnings() {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-neutral-500 text-xs mb-1">Today's Earnings</p>
-              <p className="text-neutral-900 text-2xl font-bold">₹ {stats?.todayEarning || 0}</p>
+              <p className="text-neutral-900 text-2xl font-bold">₹ {stats?.todayEarning?.toFixed(2) || '0.00'}</p>
             </div>
             <div className="text-right">
               <p className="text-neutral-500 text-xs mb-1">Deliveries Today</p>
@@ -106,7 +106,7 @@ export default function DeliveryEarnings() {
                     <p className="text-neutral-900 text-sm font-medium">{day.date}</p>
                     <p className="text-neutral-500 text-xs mt-1">{day.deliveries} deliveries</p>
                   </div>
-                  <p className="text-neutral-900 text-lg font-bold">₹ {day.amount}</p>
+                  <p className="text-neutral-900 text-lg font-bold">₹ {day.amount.toFixed(2)}</p>
                 </div>
               ))
             ) : (
@@ -120,12 +120,12 @@ export default function DeliveryEarnings() {
           <div className="grid grid-cols-2 gap-4">
             <div className="text-center">
               <p className="text-neutral-500 text-xs mb-1">Total (Lifetime)</p>
-              <p className="text-neutral-900 text-xl font-bold">₹ {stats?.totalEarning || 0}</p>
+              <p className="text-neutral-900 text-xl font-bold">₹ {stats?.totalEarning?.toFixed(2) || '0.00'}</p>
             </div>
             <div className="text-center">
               <p className="text-neutral-500 text-xs mb-1">Avg per Delivery</p>
               <p className="text-neutral-900 text-xl font-bold">
-                ₹ {totalDeliveries > 0 ? Math.round((stats?.totalEarning || 0) / (stats?.totalDeliveredCount || 1)) : 0}
+                ₹ {totalDeliveries > 0 ? ((stats?.totalEarning || 0) / totalDeliveries).toFixed(2) : '0.00'}
               </p>
             </div>
           </div>

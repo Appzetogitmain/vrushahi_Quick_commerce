@@ -16,6 +16,8 @@ import { Server as SocketIOServer } from "socket.io";
 import AppSettings from "../../../models/AppSettings";
 import { getRoadDistances, longestRoute, RouteDistance } from "../../../services/mapService";
 import { getMaxSellerRadiusKm, getSellerRadiusKm } from "../../../services/radiusSettingsService";
+import { takeProductStock, returnOrderItemStock, getVariationName } from "../../../services/productStockService";
+import { getSellingPrice } from "../../../utils/productPrice";
 import { checkCouponEligibility, getEligibleSubtotal, calculateCouponDiscount, claimCouponUse } from "../../../services/couponService";
 
 // Create a new order
@@ -202,99 +204,19 @@ export const createOrder = async (req: Request, res: Response) => {
                 throw new Error("Invalid item quantity");
             }
 
-            // Atomically check stock and decrement to prevent race conditions
-            let product;
             // The frontend sends variation info as 'variant' or 'variation'
-            // In the product model, it's stored in 'variations' array
             let variationValue = item.variant || item.variation;
             if (variationValue && typeof variationValue === 'object') {
                 variationValue = variationValue._id || variationValue.value || variationValue.title || variationValue.pack;
             }
 
-            if (variationValue) {
-                // Try to decrement stock for the specific variation first
-                // We check variations._id, variations.value, variations.title, or variations.pack
-                product = session
-                    ? await Product.findOneAndUpdate(
-                        {
-                            _id: item.product.id,
-                            $or: [
-                                { "variations._id": mongoose.isValidObjectId(variationValue) ? variationValue : new mongoose.Types.ObjectId() },
-                                { "variations.value": variationValue },
-                                { "variations.title": variationValue },
-                                { "variations.pack": variationValue }
-                            ],
-                            "variations.stock": { $gte: qty }
-                        },
-                        { $inc: { "variations.$.stock": -qty, stock: -qty } },
-                        { session, new: true }
-                    )
-                    : await Product.findOneAndUpdate(
-                        {
-                            _id: item.product.id,
-                            $or: [
-                                { "variations._id": mongoose.isValidObjectId(variationValue) ? variationValue : new mongoose.Types.ObjectId() },
-                                { "variations.value": variationValue },
-                                { "variations.title": variationValue },
-                                { "variations.pack": variationValue }
-                            ],
-                            "variations.stock": { $gte: qty }
-                        },
-                        { $inc: { "variations.$.stock": -qty, stock: -qty } },
-                        { new: true }
-                    );
-            }
-
-            if (!product) {
-                // If we are here, either variationValue wasn't provided, or it didn't match any variation with enough stock.
-                // We'll try to find the product first to see if it has variations.
-                const checkProduct = await Product.findById(item.product.id);
-
-                if (checkProduct && checkProduct.variations && checkProduct.variations.length > 0) {
-                    // Product has variations, but we didn't match one.
-                    // If a variation was provided, it means that specific variation is out of stock.
-                    if (variationValue) {
-                        throw new Error(`Insufficient stock for variation: ${variationValue}`);
-                    }
-
-                    // No variation was provided, but the product has them.
-                    // To maintain data consistency, we'll try to decrement from the first variation.
-                    product = session
-                        ? await Product.findOneAndUpdate(
-                            {
-                                _id: item.product.id,
-                                "variations.0.stock": { $gte: qty }
-                            },
-                            { $inc: { "variations.0.stock": -qty, stock: -qty } },
-                            { session, new: true }
-                        )
-                        : await Product.findOneAndUpdate(
-                            {
-                                _id: item.product.id,
-                                "variations.0.stock": { $gte: qty }
-                            },
-                            { $inc: { "variations.0.stock": -qty, stock: -qty } },
-                            { new: true }
-                        );
-                } else {
-                    // No variations, just decrement top-level stock
-                    product = session
-                        ? await Product.findOneAndUpdate(
-                            { _id: item.product.id, stock: { $gte: qty } },
-                            { $inc: { stock: -qty } },
-                            { session, new: true }
-                        )
-                        : await Product.findOneAndUpdate(
-                            { _id: item.product.id, stock: { $gte: qty } },
-                            { $inc: { stock: -qty } },
-                            { new: true }
-                        );
-                }
-            }
-
-            if (!product) {
-                throw new Error(`Insufficient stock or product not found: ${item.product.name || 'ID: ' + item.product.id}${variationValue ? ' (' + variationValue + ')' : ''}`);
-            }
+            // Atomically reserve stock of exactly this variant
+            const { product, variation: selectedVariation } = await takeProductStock(
+                item.product.id,
+                qty,
+                variationValue,
+                session
+            );
 
             // Populate tax if available to calculate the tax portion
             if (product.tax) {
@@ -307,25 +229,7 @@ export const createOrder = async (req: Request, res: Response) => {
             }
 
             // Determine the price based on variation and discounts
-            let selectedVariation;
-            if (variationValue && product.variations) {
-                selectedVariation = product.variations.find((v: any) =>
-                    (v._id && v._id.toString() === variationValue) ||
-                    v.value === variationValue ||
-                    v.title === variationValue ||
-                    v.pack === variationValue
-                );
-            }
-            if (!selectedVariation && product.variations && product.variations.length > 0) {
-                // Fallback to first if no variation spec or not found (consistent with stock fallback)
-                selectedVariation = product.variations[0];
-            }
-
-            const itemPrice = (selectedVariation?.discPrice && selectedVariation.discPrice > 0)
-                ? selectedVariation.discPrice
-                : (product.discPrice && product.discPrice > 0)
-                    ? product.discPrice
-                    : (selectedVariation?.price || product.price || 0);
+            const itemPrice = getSellingPrice(product, selectedVariation);
             const itemTotal = itemPrice * qty;
             calculatedSubtotal += itemTotal;
             couponLines.push({
@@ -357,7 +261,8 @@ export const createOrder = async (req: Request, res: Response) => {
                 unitPrice: itemPrice,
                 quantity: qty,
                 total: itemTotal,
-                variation: variationValue || (selectedVariation as any)?.title || selectedVariation?.value || (selectedVariation as any)?.pack || selectedVariation?.name,
+                variation: selectedVariation?._id?.toString() || variationValue || getVariationName(selectedVariation) || undefined,
+                variationName: getVariationName(selectedVariation) || undefined,
                 status: 'Pending',
                 taxName: taxNm,
                 taxPercentage: taxPct,
@@ -640,8 +545,16 @@ export const createOrder = async (req: Request, res: Response) => {
             body: req.body
         });
 
-        if (error.isCouponError) {
+        if (error.isCouponError || error.isStockError) {
             return res.status(400).json({ success: false, message: error.message });
+        }
+
+        // Another order for the same product was being saved at this very moment
+        if (error.hasErrorLabel?.('TransientTransactionError')) {
+            return res.status(409).json({
+                success: false,
+                message: "Many customers are ordering right now. Your order was not placed, please try again.",
+            });
         }
 
         // Return a more informative error message if it's a validation error
@@ -947,48 +860,15 @@ export const cancelOrder = async (req: Request, res: Response) => {
             });
         }
 
-        // Restore stock
+        // Restore stock to the variants it was taken from
         for (const item of order.items) {
-            const orderItem = session
-                ? await OrderItem.findById(item).session(session)
-                : await OrderItem.findById(item);
-
-            if (orderItem) {
-                const product = session
-                    ? await Product.findById(orderItem.product).session(session)
-                    : await Product.findById(orderItem.product);
-
-                if (product) {
-                    // Check if it was a variation
-                    if (orderItem.variation) {
-                        // Try to find matching variation
-                        const variationIndex = product.variations?.findIndex((v: any) => v.value === orderItem.variation || v.title === orderItem.variation || v.pack === orderItem.variation);
-
-                        if (variationIndex !== undefined && variationIndex !== -1 && product.variations) {
-                            product.variations[variationIndex].stock += orderItem.quantity;
-                        } else if (product.variations && product.variations.length > 0) {
-                            // Fallback to first variation if specific one not found (should be rare)
-                            product.variations[0].stock += orderItem.quantity;
-                        }
-                    }
-
-                    // Helper: also increment main stock if variations are just attributes or if simple product
-                    product.stock += orderItem.quantity;
-                    if (session) {
-                        await product.save({ session });
-                    } else {
-                        await product.save();
-                    }
-                }
-
-                orderItem.status = 'Cancelled';
-                if (session) {
-                    await orderItem.save({ session });
-                } else {
-                    await orderItem.save();
-                }
-            }
+            await returnOrderItemStock(item, session);
         }
+        await OrderItem.updateMany(
+            { _id: { $in: order.items } },
+            { $set: { status: 'Cancelled' } },
+            { session: session || undefined }
+        );
 
         order.status = 'Cancelled';
         order.cancellationReason = reason;

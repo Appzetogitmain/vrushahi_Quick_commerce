@@ -37,11 +37,12 @@ export const calculateProductPrice = (product: any, variationSelector?: number |
     variation = product.variations[0];
   }
 
-  const displayPrice = (variation?.discPrice && variation.discPrice > 0)
-    ? variation.discPrice
-    : (product.discPrice && product.discPrice > 0)
-    ? product.discPrice
-    : (variation?.price || product.price || 0);
+  // A variant only ever uses its own price and discount.
+  // Keep in step with getSellingPrice in backend/src/utils/productPrice.ts.
+  const priced = Number(variation?.price) > 0 ? variation : product;
+  const displayPrice = Number(priced.discPrice) > 0
+    ? Number(priced.discPrice)
+    : (Number(priced.price) || 0);
 
   const mrp = variation?.price || product.mrp || product.compareAtPrice || product.price || 0;
 

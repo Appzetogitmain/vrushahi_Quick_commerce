@@ -16,6 +16,7 @@ import {
 } from "../../../services/api/categoryService";
 import { useAuth } from "../../../context/AuthContext";
 import { getImageUrl } from "../../../services/api/uploadService";
+import { shortId } from "../../../utils/displayId";
 
 // ... (interfaces remain same)
 
@@ -507,8 +508,8 @@ export default function SellerProductList() {
                         headers.join(","),
                         ...filteredVariations.map((v) =>
                           [
-                            v.productId,
-                            v.variationId,
+                            shortId(v.productId),
+                            shortId(v.variationId),
                             `"${v.productName.replace(/"/g, '""')}"`,
                             `"${v.sellerName.replace(/"/g, '""')}"`,
                             `"${v.brandName.replace(/"/g, '""')}"`,
@@ -571,8 +572,8 @@ export default function SellerProductList() {
                         headers.join(","),
                         ...filteredVariations.map((v) =>
                           [
-                            v.productId,
-                            v.variationId,
+                            shortId(v.productId),
+                            shortId(v.variationId),
                             `"${v.productName.replace(/"/g, '""')}"`,
                             `"${v.sellerName.replace(/"/g, '""')}"`,
                             `"${v.brandName.replace(/"/g, '""')}"`,
@@ -811,14 +812,14 @@ export default function SellerProductList() {
                             </svg>
                           </button>
                         )}
-                        <span title={variation.productId} className="cursor-help border-b border-dashed border-neutral-300">
-                          {variation.productId.length > 8 ? `...${variation.productId.slice(-6)}` : variation.productId}
+                        <span>
+                          {shortId(variation.productId)}
                         </span>
                       </div>
                     </td>
                     <td className="p-4 align-middle border border-neutral-200">
-                      <span title={variation.variationId} className="cursor-help border-b border-dashed border-neutral-300">
-                        {variation.variationId.length > 8 ? `...${variation.variationId.slice(-6)}` : variation.variationId}
+                      <span>
+                        {shortId(variation.variationId)}
                       </span>
                     </td>
                     <td className="p-4 align-middle border border-neutral-200">

@@ -124,7 +124,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
             name: item.product.productName || item.product.name,
             price: resolvedVariant?.price || item.product.price,
             mrp: item.product.mrp,
-            discPrice: resolvedVariant?.discPrice || item.product.discPrice,
+            discPrice: resolvedVariant ? resolvedVariant.discPrice || 0 : item.product.discPrice,
             variations: item.product.variations,
             imageUrl: resolvedVariant?.image || item.product.mainImage || item.product.imageUrl || item.product.variations?.find((v: any) => !!v.image)?.image,
             pack: finalVariantTitle || item.product.pack || '1 unit',

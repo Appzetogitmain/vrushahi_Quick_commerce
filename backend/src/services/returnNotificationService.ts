@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { getOrderItemVariationName } from "./productStockService";
 import { Server as SocketIOServer } from 'socket.io';
 import Return from '../models/Return';
 import Order from '../models/Order';
@@ -109,7 +110,7 @@ export async function notifyDeliveryBoysOfReturnPickup(
                 pincode: order.deliveryAddress.pincode,
             },
             productName: item?.productName || "Product",
-            variation: item?.variation || "",
+            variation: getOrderItemVariationName(item),
             quantity: populatedReturn.quantity || item?.quantity || 1,
             reason: populatedReturn.reason || "Return",
             description: populatedReturn.description || "",

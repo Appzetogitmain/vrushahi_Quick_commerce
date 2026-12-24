@@ -5,6 +5,7 @@ import Payment from '../models/Payment';
 import Order from '../models/Order';
 import mongoose from 'mongoose';
 import { settleRiderPayout } from './riderPayoutService';
+import { findOrderNumber } from '../utils/orderNumber';
 
 // Initialize Razorpay instance
 const getRazorpayInstance = () => {
@@ -205,6 +206,7 @@ export const createRazorpayOrder = async (
                 amount: razorpayOrder.amount,
                 currency: razorpayOrder.currency,
                 receipt: razorpayOrder.receipt,
+                orderNumber: await findOrderNumber(orderId),
             },
         };
     } catch (error: any) {

@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import { getCommissionSummary } from '../../../services/commissionService';
+import { getRiderEarnings } from '../../../services/riderEarningsService';
 import Delivery from '../../../models/Delivery';
 import { createRazorpayOrder, verifyPaymentSignature, createRazorpayQRCode, createRazorpayPaymentLink, fetchRazorpayPayment } from '../../../services/paymentService';
 import { settleRiderPayout } from '../../../services/riderPayoutService';
@@ -153,13 +153,12 @@ export const getCommissions = async (req: Request, res: Response) => {
     try {
         const deliveryBoyId = req.user!.userId;
 
-        const result = await getCommissionSummary(deliveryBoyId, 'DELIVERY_BOY');
+        const { entries, total, pending } = await getRiderEarnings(deliveryBoyId);
 
-        if (!result.success) {
-            return res.status(400).json(result);
-        }
-
-        return res.status(200).json(result);
+        return res.status(200).json({
+            success: true,
+            data: { total, paid: total, pending, count: entries.length, commissions: entries },
+        });
     } catch (error: any) {
         console.error('Error getting commission earnings:', error);
         return res.status(500).json({

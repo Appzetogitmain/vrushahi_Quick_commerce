@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { getImageUrl } from "../../../services/api/uploadService";
 import { Link, useNavigate } from 'react-router-dom';
 import { getAllSubcategories, SubCategory } from '../../../services/api/categoryService';
+import { shortId } from "../../../utils/displayId";
 
 export default function SellerSubCategory() {
     const navigate = useNavigate();
@@ -99,7 +100,7 @@ export default function SellerSubCategory() {
         const csvContent = [
             headers.join(','),
             ...displayedSubcategories.map(sub => [
-                sub._id || sub.id,
+                shortId(sub._id || sub.id),
                 `"${sub.categoryName}"`,
                 `"${sub.subcategoryName}"`,
                 sub.totalProduct || 0
@@ -321,7 +322,7 @@ export default function SellerSubCategory() {
                         <tbody>
                             {displayedSubcategories.map((subcategory) => (
                                 <tr key={subcategory._id || subcategory.id} className="hover:bg-neutral-50 transition-colors text-sm text-neutral-700">
-                                    <td className="p-4 align-middle border border-neutral-200">{subcategory._id || subcategory.id}</td>
+                                    <td className="p-4 align-middle border border-neutral-200">{shortId(subcategory._id || subcategory.id)}</td>
                                     <td className="p-4 align-middle border border-neutral-200">{subcategory.categoryName}</td>
                                     <td className="p-4 align-middle border border-neutral-200">{subcategory.subcategoryName}</td>
                                     <td className="p-4 border border-neutral-200">

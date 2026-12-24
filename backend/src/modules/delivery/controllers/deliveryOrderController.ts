@@ -14,6 +14,7 @@ import {
     verifyDeliveryOtp,
     verifySellerPickupOtp
 } from "../../../services/deliveryOtpService";
+import { getIndiaToday } from "../../../services/riderEarningsService";
 import { processOrderStatusTransition } from "../../../services/orderService";
 import { requestPickupOtp } from "../../../services/riderTrackingService";
 import { sendNotification, sendOrderStatusNotification } from "../../../services/notificationService";
@@ -23,6 +24,7 @@ import AppSettings from "../../../models/AppSettings";
 import { getAvailableOrdersForRider } from "../../../services/orderNotificationService";
 import Delivery from "../../../models/Delivery";
 import WalletTransaction from "../../../models/WalletTransaction";
+import { findOrderNumber } from "../../../utils/orderNumber";
 
 /**
  * Helper to map order items for response
@@ -124,11 +126,7 @@ export const getAllOrdersHistory = asyncHandler(async (req: Request, res: Respon
 export const getTodayOrders = asyncHandler(async (req: Request, res: Response) => {
     const deliveryId = req.user?.userId;
 
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-
-    const todayEnd = new Date();
-    todayEnd.setHours(23, 59, 59, 999);
+    const { start: todayStart, end: todayEnd } = getIndiaToday();
 
     const orders = await Order.find({
         deliveryBoy: deliveryId,
@@ -1158,6 +1156,7 @@ export const verifySellerReturnOtp = asyncHandler(async (req: Request, res: Resp
             ]);
 
             if (delivery && seller) {
+                const orderNumber = await findOrderNumber(returnReq.order);
                 // 1. Credit Delivery Boy
                 delivery.balance += pickupFee;
                 await delivery.save();
@@ -1167,7 +1166,7 @@ export const verifySellerReturnOtp = asyncHandler(async (req: Request, res: Resp
                     userType: 'DELIVERY_BOY',
                     amount: pickupFee,
                     type: 'Credit',
-                    description: `Return pickup fee for return ${returnReq._id}`,
+                    description: `Return pickup fee for Order #${orderNumber}`,
                     reference: `RET-DEL-${returnReq._id}-${Date.now()}`,
                     referenceType: 'Return',
                     referenceId: returnReq._id,
@@ -1183,7 +1182,7 @@ export const verifySellerReturnOtp = asyncHandler(async (req: Request, res: Resp
                     userType: 'SELLER',
                     amount: pickupFee,
                     type: 'Debit',
-                    description: `Return pickup fee deducted for return ${returnReq._id}`,
+                    description: `Return pickup fee deducted for Order #${orderNumber}`,
                     reference: `RET-SEL-${returnReq._id}-${Date.now()}`,
                     referenceType: 'Return',
                     referenceId: returnReq._id,

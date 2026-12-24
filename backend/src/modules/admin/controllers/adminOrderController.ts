@@ -19,6 +19,7 @@ import AppSettings from "../../../models/AppSettings";
 import { Server as SocketIOServer } from "socket.io";
 
 import { decrypt } from "../../../utils/encryptionUtils";
+import { findOrderNumber, getOrderNumber } from "../../../utils/orderNumber";
 
 /**
  * Get all orders with filters
@@ -554,7 +555,7 @@ export const getReturnRequests = asyncHandler(
       return {
         _id: req._id,
         orderId: req.order?._id,
-        orderNumber: req.order?.orderNumber,
+        orderNumber: req.order ? getOrderNumber(req.order) : undefined,
         orderItemId: req.orderItem?._id, // Frontend displays this
         userId: req.customer?._id,
         userName: req.customer?.name || "Unknown",
@@ -742,7 +743,7 @@ export const processReturnRequest = asyncHandler(
               sellerId,
               "SELLER",
               netEarning,
-              `Reversal for returned order item ${returnRequest.orderItem} in Order ${returnRequest.order}`,
+              `Reversal for returned item in Order #${await findOrderNumber(returnRequest.order)}`,
               returnRequest.order.toString(),
               dbSession,
               isLocked,
@@ -765,7 +766,7 @@ export const processReturnRequest = asyncHandler(
                 customerId,
                 finalRefundAmount,
                 "credit",
-                `Refund for returned item in Order #${returnRequest.order}`,
+                `Refund for returned item in Order #${await findOrderNumber(returnRequest.order)}`,
                 dbSession
               );
               console.log(`[processReturnRequest] Refunded ₹${finalRefundAmount} to Customer ${customerId}'s wallet.`);
@@ -800,7 +801,7 @@ export const processReturnRequest = asyncHandler(
             sellerIdStr,
             "SELLER",
             pickupFee,
-            `Return Pickup Fee for Order #${(updatedReturn.order as any)?.orderNumber || updatedReturn.order}`,
+            `Return Pickup Fee for Order #${await findOrderNumber(updatedReturn.order)}`,
             (updatedReturn.order as any)?._id?.toString() || updatedReturn.order.toString(),
             undefined,
             false,
@@ -814,7 +815,7 @@ export const processReturnRequest = asyncHandler(
             deliveryBoyIdStr,
             "DELIVERY_BOY",
             pickupFee,
-            `Return Pickup Payout for Order #${(updatedReturn.order as any)?.orderNumber || updatedReturn.order}`,
+            `Return Pickup Payout for Order #${await findOrderNumber(updatedReturn.order)}`,
             (updatedReturn.order as any)?._id?.toString() || updatedReturn.order.toString(),
             undefined,
             undefined,

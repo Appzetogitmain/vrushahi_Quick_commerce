@@ -8,6 +8,7 @@ import {
 } from "../../../services/api/admin/adminMiscService";
 import { getDeliveryBoys } from "../../../services/api/admin/adminDeliveryService";
 import { useAuth } from "../../../context/AuthContext";
+import { getOrderNumber, shortId } from "../../../utils/displayId";
 
 export default function AdminReturnRequest() {
   const { isAuthenticated, token } = useAuth();
@@ -790,7 +791,7 @@ export default function AdminReturnRequest() {
                 displayedRequests.map((request) => (
                   <tr key={request._id} className="hover:bg-neutral-50">
                     <td className="px-4 sm:px-6 py-3 text-sm text-neutral-900">
-                      {request.orderItemId}
+                      {shortId(request.orderItemId)}
                     </td>
                     <td className="px-4 sm:px-6 py-3 text-sm text-neutral-900 font-medium">
                       {request.userName}
@@ -982,7 +983,7 @@ export default function AdminReturnRequest() {
                 </div>
                 <div className="bg-neutral-50 p-4 rounded-xl border border-neutral-100 text-left">
                   <span className="text-xs text-neutral-400 font-bold uppercase block mb-1 tracking-wider">Order Reference</span>
-                  <div className="text-sm font-bold text-neutral-800">Order ID: {selectedRequest.orderId || 'N/A'}</div>
+                  <div className="text-sm font-bold text-neutral-800">Order ID: {getOrderNumber({ orderNumber: selectedRequest.orderNumber, id: selectedRequest.orderId })}</div>
                   <div className="text-xs text-neutral-500 mt-1">Requested: {new Date(selectedRequest.requestedAt).toLocaleString()}</div>
                 </div>
               </div>

@@ -2,7 +2,7 @@
 import Order from "../models/Order";
 import { IOrderItem } from "../models/OrderItem";
 import Inventory from "../models/Inventory";
-import Product from "../models/Product";
+import { returnOrderItemStock } from "./productStockService";
 import { distributeCommissions } from "./commissionService";
 import { clearOrderTracking } from "./riderTrackingService";
 
@@ -87,31 +87,15 @@ const restoreInventory = async (items: IOrderItem[]) => {
  * Restore actual product stock when order is cancelled or rejected
  */
 export const restoreProductStock = async (orderId: string) => {
-  const order = await Order.findById(orderId).populate("items");
+  const order = await Order.findById(orderId).select("items");
   if (!order || !order.items) return;
 
-  for (const item of order.items) {
-    const orderItem = item as any; // populated OrderItem
-    if (orderItem && orderItem.product) {
-      const product = await Product.findById(orderItem.product);
-      if (product) {
-        if (orderItem.variation) {
-          const variationIndex = product.variations?.findIndex(
-            (v: any) =>
-              v.value === orderItem.variation ||
-              v.title === orderItem.variation ||
-              v.pack === orderItem.variation
-          );
-
-          if (variationIndex !== undefined && variationIndex !== -1 && product.variations) {
-            product.variations[variationIndex].stock += orderItem.quantity;
-          } else if (product.variations && product.variations.length > 0) {
-            product.variations[0].stock += orderItem.quantity;
-          }
-        }
-        product.stock += orderItem.quantity;
-        await product.save();
-      }
+  for (const itemId of order.items) {
+    try {
+      await returnOrderItemStock(itemId);
+    } catch (error) {
+      // One failing item must not keep the others from being returned
+      console.error(`Failed to return stock of order item ${itemId}:`, error);
     }
   }
 };

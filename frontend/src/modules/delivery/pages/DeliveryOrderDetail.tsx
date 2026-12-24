@@ -1184,7 +1184,7 @@ export default function DeliveryOrderDetail() {
                     onClose={() => setShowQrModal(false)}
                     qrString={qrData.qrString}
                     amount={qrData.amount}
-                    orderNumber={order.orderNumber}
+                    orderNumber={order.orderId}
                     expiresAt={qrData.expiresAt}
                     paymentStatus={qrPaymentStatus}
                 />

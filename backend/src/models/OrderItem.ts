@@ -16,7 +16,9 @@ export interface IOrderItem extends Document {
   total: number;
 
   // Variation
-  variation?: string;
+  variation?: string; // id of the product variant
+  variationName?: string; // its name at time of order
+  stockReturned?: boolean; // stock was put back after a cancellation
 
   // Tax Details
   taxName?: string;
@@ -85,6 +87,13 @@ const OrderItemSchema = new Schema<IOrderItem>(
     variation: {
       type: String,
       trim: true,
+    },
+    variationName: {
+      type: String,
+      trim: true,
+    },
+    stockReturned: {
+      type: Boolean,
     },
 
     // Tax Details

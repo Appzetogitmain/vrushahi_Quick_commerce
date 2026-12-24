@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { getImageUrl } from "../../../services/api/uploadService";
 import { useNavigate } from 'react-router-dom';
 import { getCategories, Category } from '../../../services/api/categoryService';
+import { shortId } from "../../../utils/displayId";
 
 export default function SellerCategory() {
     const navigate = useNavigate();
@@ -89,7 +90,7 @@ export default function SellerCategory() {
                                 const csvContent = [
                                     headers.join(','),
                                     ...filteredCategories.map(cat => [
-                                        cat._id,
+                                        shortId(cat._id),
                                         `"${cat.name}"`,
                                         cat.totalSubcategory
                                     ].join(','))
@@ -158,7 +159,7 @@ export default function SellerCategory() {
                             <tbody>
                                 {filteredCategories.map((category) => (
                                     <tr key={category._id} className="hover:bg-neutral-50 transition-colors text-sm text-neutral-700">
-                                        <td className="p-4 align-middle border border-neutral-200">{category._id}</td>
+                                        <td className="p-4 align-middle border border-neutral-200">{shortId(category._id)}</td>
                                         <td className="p-4 align-middle border border-neutral-200">{category.name}</td>
                                         <td className="p-4 border border-neutral-200">
                                             <div className="w-16 h-12 bg-white border border-neutral-200 rounded p-1 flex items-center justify-center mx-auto">

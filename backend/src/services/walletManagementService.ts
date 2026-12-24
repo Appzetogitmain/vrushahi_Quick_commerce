@@ -5,6 +5,7 @@ import Delivery from '../models/Delivery';
 import AppSettings from '../models/AppSettings';
 import PlatformWallet from '../models/PlatformWallet';
 import mongoose from 'mongoose';
+import { withReadableDescriptions } from "../utils/orderNumber";
 
 /**
  * Credit wallet
@@ -277,7 +278,7 @@ export const getWalletTransactions = async (
         return {
             success: true,
             data: {
-                transactions,
+                transactions: await withReadableDescriptions(transactions),
                 pagination: {
                     page,
                     limit,

@@ -1,4 +1,5 @@
 
+import { getSellingPrice } from "../../../utils/productPrice";
 import { Request, Response } from 'express';
 import Cart from '../../../models/Cart';
 import CartItem from '../../../models/CartItem';
@@ -36,16 +37,7 @@ const calculateItemPrice = (product: any, variationSelector: any) => {
         variation = product.variations[0];
     }
 
-    let finalPrice = variation?.price || product.price || 0;
-
-    // Priority: Variation Discount -> Product Discount -> Variation Price -> Product Price
-    if (variation?.discPrice && variation.discPrice > 0) {
-        finalPrice = variation.discPrice;
-    } else if (product.discPrice && product.discPrice > 0) {
-        finalPrice = product.discPrice;
-    }
-
-    return finalPrice;
+    return getSellingPrice(product, variation);
 };
 
 // Helper to calculate cart total with location filtering

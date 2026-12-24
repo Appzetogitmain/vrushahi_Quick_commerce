@@ -1,3 +1,4 @@
+import { getOrderItemVariationName } from "./productStockService";
 import { Server as SocketIOServer } from "socket.io";
 import Delivery from "../models/Delivery";
 import Order from "../models/Order";
@@ -324,7 +325,7 @@ function buildRiderOrderData(order: any, acceptWindowMs: number) {
     items: (order.items || []).map((item: any) => ({
       productName: item.productName,
       quantity: item.quantity,
-      variation: item.variation,
+      variation: getOrderItemVariationName(item),
     })),
     total: order.total,
     subtotal: order.subtotal,

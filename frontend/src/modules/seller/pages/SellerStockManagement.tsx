@@ -3,6 +3,7 @@ import { getImageUrl } from "../../../services/api/uploadService";
 import { getProducts, updateStock, Product } from '../../../services/api/productService';
 import { getCategories } from '../../../services/api/categoryService';
 import { useAuth } from '../../../context/AuthContext';
+import { shortId } from "../../../utils/displayId";
 
 interface StockItem {
     variationId: string;
@@ -297,8 +298,8 @@ export default function SellerStockManagement() {
                                                 const csvContent = [
                                                     headers.join(','),
                                                     ...filteredItems.map(item => [
-                                                        item.variationId,
-                                                        item.productId,
+                                                        shortId(item.variationId),
+                                                        shortId(item.productId),
                                                         `"${item.name}"`,
                                                         `"${item.seller}"`,
                                                         `"${item.variation}"`,
@@ -411,13 +412,13 @@ export default function SellerStockManagement() {
                             {filteredItems.map((item) => (
                                 <tr key={item.variationId} className="hover:bg-neutral-50 transition-colors text-sm text-neutral-700">
                                     <td className="p-4 align-middle border border-neutral-200 text-xs font-mono">
-                                        <span title={item.variationId} className="cursor-help border-b border-dashed border-neutral-300">
-                                            {item.variationId.length > 8 ? `...${item.variationId.slice(-6)}` : item.variationId}
+                                        <span>
+                                            {shortId(item.variationId)}
                                         </span>
                                     </td>
                                     <td className="p-4 align-middle border border-neutral-200 text-xs font-mono">
-                                        <span title={item.productId} className="cursor-help border-b border-dashed border-neutral-300">
-                                            {item.productId.length > 8 ? `...${item.productId.slice(-6)}` : item.productId}
+                                        <span>
+                                            {shortId(item.productId)}
                                         </span>
                                     </td>
                                     <td className="p-4 align-middle border border-neutral-200 font-medium">{item.name}</td>

@@ -11,6 +11,7 @@ import SubCategory from "../models/SubCategory";
 import Product from "../models/Product";
 import WalletTransaction from "../models/WalletTransaction";
 import PlatformWallet from "../models/PlatformWallet";
+import { getOrderNumber } from "../utils/orderNumber";
 
 /**
  * Get the effective commission rate for a product/item
@@ -719,10 +720,7 @@ export const getCommissionSummary = async (
             commissions: commissions.map((c) => ({
                 id: c._id,
                 // Human-facing order number (ORD-xxxxxxxx), not the raw ObjectId
-                orderId:
-                    (c.order as any)?.orderNumber ||
-                    (c.order as any)?._id?.toString() ||
-                    c.order?.toString(),
+                orderId: getOrderNumber(c.order),
                 amount: c.commissionAmount,
                 rate: c.commissionRate,
                 orderAmount: c.orderAmount,

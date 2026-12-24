@@ -21,6 +21,7 @@ import {
   type SalesAnalytics,
   type TodaySales,
 } from "../../../services/api/admin/adminDashboardService";
+import { getOrderNumber } from "../../../utils/displayId";
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
@@ -743,7 +744,7 @@ export default function AdminDashboard() {
                   displayedNewOrders.map((order) => (
                     <tr key={order.id} className="hover:bg-neutral-50">
                       <td className="px-4 sm:px-6 py-3 text-sm text-neutral-900">
-                        {order.orderNumber || order.id}
+                        {getOrderNumber(order)}
                       </td>
                       <td className="px-4 sm:px-6 py-3 text-sm text-neutral-600">
                         {order.customerName}

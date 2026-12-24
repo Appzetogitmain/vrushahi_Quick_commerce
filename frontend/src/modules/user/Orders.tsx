@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { getImageUrl } from "../../services/api/uploadService";
 import { useOrders } from '../../hooks/useOrders';
 import CartIconButton from '../../components/CartIconButton';
+import { getOrderNumber, getVariantName } from "../../utils/displayId";
 
 const ArrowLeftIcon = ({ className }: { className?: string }) => (
   <svg
@@ -113,7 +114,7 @@ export default function Orders() {
       ) : (
         <div className="px-4 md:px-6 lg:px-8 py-4 max-w-4xl mx-auto space-y-3.5">
           {orders.map((order: any) => {
-            const displayOrderNumber = order.orderNumber || `ORD${order.id.slice(-8).toUpperCase()}`;
+            const displayOrderNumber = getOrderNumber(order);
             const badge = getStatusBadge(order.status);
             const items = Array.isArray(order.items) ? order.items : [];
 
@@ -145,6 +146,7 @@ export default function Orders() {
                     const product = item?.product || {};
                     const productName = product?.productName || item?.productName || 'Fresh Item';
                     const variant = item?.variant || item?.variation || '';
+                    const variantName = getVariantName(item);
                     
                     let displayImage = item?.productImage || product?.mainImage || '/assets/placeholder.png';
                     if ((!item?.productImage || item?.productImage === '') && product?.variations?.length > 0) {
@@ -178,14 +180,14 @@ export default function Orders() {
                             {productName}
                           </h4>
                           <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-neutral-500 font-medium">
-                            {variant && <span className="truncate max-w-[100px] sm:max-w-none">{typeof variant === 'object' ? (variant?.title || variant?.value) : variant}</span>}
-                            {variant && <span className="text-neutral-300">•</span>}
+                            {variantName && <span className="truncate max-w-[100px] sm:max-w-none">{variantName}</span>}
+                            {variantName && <span className="text-neutral-300">•</span>}
                             <span className="font-bold text-neutral-700 flex-shrink-0">Qty: {quantity}</span>
                           </div>
                         </div>
                         <div className="text-right flex-shrink-0">
                           <div className="text-xs sm:text-sm font-black text-neutral-900">
-                            ₹{product?.price ? (product.price * quantity).toFixed(0) : (item?.price ? (item.price * quantity).toFixed(0) : '0')}
+                            ₹{Number(item?.total ?? (item?.unitPrice || item?.price || product?.price || 0) * quantity).toFixed(0)}
                           </div>
                         </div>
                       </div>

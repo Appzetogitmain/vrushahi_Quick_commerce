@@ -215,7 +215,10 @@ export default function SellerAddProduct() {
               netQuantity: (product as any).netQuantity || "",
               attributes: (product as any).attributes || {},
             });
-            setVariations(product.variations || []);
+            // The server stores a variant's name as 'value'; this form edits it as 'title'
+            setVariations(
+              (product.variations || []).map((v: any) => ({ ...v, title: v.title || v.value || "" }))
+            );
             setLoadedPricing({
               price: product.discPrice?.toString() || product.variations?.[0]?.discPrice?.toString() || "",
               compareAtPrice: product.price?.toString() || product.variations?.[0]?.price?.toString() || "",
@@ -547,6 +550,9 @@ export default function SellerAddProduct() {
             imageUrl = res.secureUrl;
           }
           return {
+            // Existing variants must keep their id: carts and orders refer to it
+            ...((v as any)._id ? { _id: (v as any)._id } : {}),
+            ...((v as any).name ? { name: (v as any).name } : {}),
             title: v.title,
             color: v.color || "",
             size: v.size || "",

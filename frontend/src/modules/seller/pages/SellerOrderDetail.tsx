@@ -9,6 +9,7 @@ import RiderJourneyPanel from "../../../components/RiderJourneyPanel";
 import { useSellerSocket } from "../hooks/useSellerSocket";
 import jsPDF from "jspdf";
 import { getImageUrl } from "../../../services/api/uploadService";
+import { getOrderNumber } from "../../../utils/displayId";
 
 export default function SellerOrderDetail() {
   const { id } = useParams<{ id: string }>();
@@ -129,10 +130,6 @@ export default function SellerOrderDetail() {
     );
   }
 
-  // The raw order _id is a 24-char ObjectId; show a short, readable stub instead.
-  const shortOrderId = (id: string) =>
-    id && /^[a-f\d]{24}$/i.test(id) ? `#${id.slice(-6).toUpperCase()}` : id;
-
   const formatDate = (dateString: string) => {
     const date = new Date(dateString + "T00:00:00");
     const day = date.getDate();
@@ -222,7 +219,7 @@ export default function SellerOrderDetail() {
     });
     doc.setFontSize(10);
     doc.setFont("helvetica", "normal");
-    doc.text(`Order ID: ${shortOrderId(orderDetail.id)}`, rightX, yPos - 14, {
+    doc.text(`Order ID: ${getOrderNumber(orderDetail)}`, rightX, yPos - 14, {
       align: "right",
     });
     doc.text(
@@ -387,7 +384,7 @@ export default function SellerOrderDetail() {
     );
 
     // Save the PDF
-    const fileName = `Invoice_${orderDetail.invoiceNumber}_${orderDetail.id}.pdf`;
+    const fileName = `Invoice_${orderDetail.invoiceNumber}.pdf`;
     doc.save(fileName);
   };
 
@@ -631,7 +628,7 @@ export default function SellerOrderDetail() {
               </div>
               <div className="text-sm text-neutral-600 mb-1">
                 <span className="font-medium">Order ID:</span>{" "}
-                <span title={orderDetail.id}>{shortOrderId(orderDetail.id)}</span>
+                <span>{getOrderNumber(orderDetail)}</span>
               </div>
               <div className="text-sm text-neutral-600 mb-3">
                 <span className="font-medium">Delivery Date:</span>{" "}

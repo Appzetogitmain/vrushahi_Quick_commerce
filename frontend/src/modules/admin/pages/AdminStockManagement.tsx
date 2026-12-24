@@ -9,6 +9,7 @@ import {
   type Category,
 } from "../../../services/api/admin/adminProductService";
 import { useAuth } from "../../../context/AuthContext";
+import { shortId } from "../../../utils/displayId";
 
 interface ProductVariation {
   id: string;
@@ -329,7 +330,7 @@ export default function AdminStockManagement() {
       headers.join(","),
       ...sortedProducts.map((product) =>
         [
-          product.id,
+          shortId(product.id),
           `"${product.name}"`,
           `"${product.seller}"`,
           `"${product.variation}"`,
@@ -589,7 +590,7 @@ export default function AdminStockManagement() {
                       key={product.id}
                       className="hover:bg-neutral-50 transition-colors text-sm text-neutral-700 border-b border-neutral-200">
                       <td className="p-4 align-middle">
-                        {product.id.slice(-6)}
+                        {shortId(product.id)}
                       </td>
                       <td className="p-4 align-middle">{product.name}</td>
                       <td className="p-4 align-middle">{product.seller}</td>

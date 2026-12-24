@@ -7,6 +7,7 @@ import Product from "../../../models/Product";
 import OrderItem from "../../../models/OrderItem";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import mongoose from "mongoose";
+import { getOrderNumber } from "../../../utils/orderNumber";
 
 /**
  * Get seller's dashboard statistics
@@ -81,7 +82,7 @@ export const getDashboardStats = asyncHandler(
 
         const formattedNewOrders = newOrders.map(order => ({
             id: order._id.toString(),
-            orderNumber: order.orderNumber || order._id.toString().slice(-6).toUpperCase(),
+            orderNumber: getOrderNumber(order),
             orderDate: new Date(order.orderDate).toLocaleDateString('en-GB'),
             status: order.status === 'Out for Delivery' ? 'Out For Delivery' : order.status,
             amount: order.total,

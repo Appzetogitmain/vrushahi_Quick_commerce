@@ -1,4 +1,5 @@
 // @ts-nocheck
+import mongoose from "mongoose";
 import Notification from "../models/Notification";
 import Admin from "../models/Admin";
 import Seller from "../models/Seller";
@@ -7,6 +8,7 @@ import Delivery from "../models/Delivery";
 import { globalIO } from "../socket/socketService";
 
 import { sendNotificationToUser } from "../utils/pushNotificationHelper";
+import { getOrderNumber } from "../utils/orderNumber";
 
 /**
  * Format notification for socket payload
@@ -181,6 +183,19 @@ export const sendOrderStatusNotification = async (
   customerId: string,
   status: string
 ) => {
+  // Same order number(s) the customer sees in their orders list. A multi-store
+  // order is listed there as one order per store.
+  const order: any = await mongoose
+    .model("Order")
+    .findById(orderId)
+    .select("orderNumber isParent childOrders")
+    .populate("childOrders", "orderNumber")
+    .lean()
+    .catch(() => null);
+  const listedOrders = order?.isParent && order.childOrders?.length ? order.childOrders : [order || orderId];
+  const orderNumbers = listedOrders.map((o: any) => `#${getOrderNumber(o)}`).join(", ");
+  const orderLabel = `${listedOrders.length > 1 ? "Orders" : "Order"} ${orderNumbers}`;
+
   const statusMessages: Record<string, { title: string; message: string }> = {
     Received: {
       title: "Order Placed Successfully",
@@ -229,7 +244,7 @@ export const sendOrderStatusNotification = async (
     "Customer",
     customerId,
     statusInfo.title,
-    statusInfo.message,
+    `${orderLabel}: ${statusInfo.message}`,
     {
       type: "Order",
       link: `/orders/${orderId}`,

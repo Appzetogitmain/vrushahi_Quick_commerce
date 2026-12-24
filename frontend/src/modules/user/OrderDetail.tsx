@@ -19,6 +19,7 @@ import {
   cancelItemReturn,
 } from "../../services/api/customerOrderService";
 import api from "../../services/api/config";
+import { getOrderNumber } from "../../utils/displayId";
 
 // Icon Components
 const ArrowLeftIcon = ({ className }: { className?: string }) => (
@@ -487,7 +488,7 @@ const OrderInfoCard = ({ order }: { order: any }) => {
         <SectionItem
           icon={ReceiptIcon}
           title="Order ID"
-          subtitle={order.orderNumber || order.id?.split("-").slice(-1)[0]}
+          subtitle={getOrderNumber(order)}
           showArrow={false}
         />
         <SectionItem
@@ -1174,10 +1175,8 @@ export default function OrderDetail() {
 
   const handleShare = async () => {
     const shareData = {
-      title: `Order #${order?.id?.split("-").slice(-1)[0]}`,
-      text: `Track my vrushahi order: Order #${
-        order?.id?.split("-").slice(-1)[0]
-      }`,
+      title: `Order #${getOrderNumber(order)}`,
+      text: `Track my vrushahi order: Order #${getOrderNumber(order)}`,
       url: window.location.href,
     };
 
@@ -1783,9 +1782,7 @@ export default function OrderDetail() {
                         </p>
                         {selectedItemForReturn.variation && (
                           <p className="text-[10px] text-neutral-400 uppercase tracking-wide mt-0.5">
-                            Variant: {typeof selectedItemForReturn.variation === 'object' ? 
-                              ((selectedItemForReturn.variation as any).title || (selectedItemForReturn.variation as any).name || (selectedItemForReturn.variation as any).value) : 
-                              selectedItemForReturn.variation}
+                            Variant: {getDisplayVariation(selectedItemForReturn.variation, selectedItemForReturn.product)}
                           </p>
                         )}
                       </div>

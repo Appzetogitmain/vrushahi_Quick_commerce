@@ -18,6 +18,8 @@ export interface DeliveryDashboardStats {
     returnItems: number;
     todayEarning: number;
     totalEarning: number;
+    todayDeliveredCount?: number;
+    totalDeliveredCount?: number;
     pendingOrdersList: any[];
     policeVerificationForm?: string;
     policeVerificationDeadline?: string;

@@ -4,6 +4,7 @@ import Category from "../models/Category";
 import SubCategory from "../models/SubCategory";
 import Product from "../models/Product";
 import Order from "../models/Order";
+import { getOrderNumber } from "../utils/orderNumber";
 // import OrderItem from "../models/OrderItem";
 // import Seller from "../models/Seller";
 
@@ -513,7 +514,7 @@ export const getRecentOrders = async (limit: number = 10) => {
 
     return orders.map((order: any) => ({
       id: order._id.toString(),
-      orderNumber: order.orderNumber || order._id.toString(),
+      orderNumber: getOrderNumber(order),
       customerName: order.customerName || (order.customer?.name || "Unknown"),
       orderDate: order.orderDate || order.createdAt,
       status: order.status || "Received",

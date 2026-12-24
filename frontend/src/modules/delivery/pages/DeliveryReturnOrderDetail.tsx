@@ -196,6 +196,10 @@ export default function DeliveryReturnOrderDetail() {
   }
 
   const orderItem = returnReq.orderItem || {};
+  // Older orders only stored the variant's database id, which means nothing to a rider
+  const variationName =
+    orderItem.variationName ||
+    (/^[a-f\d]{24}$/i.test(orderItem.variation || '') ? '' : orderItem.variation);
   const order = returnReq.order || {};
   const customer = returnReq.customer || {};
   const isWithRider = returnReq.productCustody === 'With Rider';
@@ -252,7 +256,7 @@ export default function DeliveryReturnOrderDetail() {
               )}
               <div>
                 <p className="font-semibold text-neutral-900 text-sm">{orderItem.productName}</p>
-                <p className="text-xs text-neutral-600">Variation: {orderItem.variation} | Qty: {orderItem.quantity}</p>
+                <p className="text-xs text-neutral-600">{variationName && `Variation: ${variationName} | `}Qty: {orderItem.quantity}</p>
               </div>
             </div>
           </div>

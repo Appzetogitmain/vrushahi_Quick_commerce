@@ -6,6 +6,7 @@ import WithdrawRequest from '../../../models/WithdrawRequest';
 import OrderItem from '../../../models/OrderItem';
 import { asyncHandler } from '../../../utils/asyncHandler';
 import mongoose from 'mongoose';
+import { withReadableDescriptions } from "../../../utils/orderNumber";
 
 /**
  * Get seller's wallet statistics
@@ -101,7 +102,7 @@ export const getTransactions = asyncHandler(async (req: Request, res: Response) 
     return res.status(200).json({
         success: true,
         data: {
-            transactions,
+            transactions: await withReadableDescriptions(transactions),
             pagination: {
                 total,
                 page: Number(page),
@@ -187,7 +188,7 @@ export const createWithdrawalRequest = asyncHandler(async (req: Request, res: Re
         sellerId,
         amount,
         type: 'Debit',
-        description: `Withdrawal Request - ${withdrawRequest._id}`,
+        description: `Withdrawal Request - #${String(withdrawRequest._id).slice(-8).toUpperCase()}`,
         reference: `WD-${Date.now()}`,
         status: 'Pending'
     });
