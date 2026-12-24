@@ -435,8 +435,8 @@ async function seedProducts() {
             status: "Active",
             popular: Math.random() > 0.7, // 30% chance of being popular
             dealOfDay: false,
-            rating: parseFloat((Math.random() * 2 + 3).toFixed(1)), // Random rating 3.0-5.0
-            reviewsCount: Math.floor(Math.random() * 100),
+            rating: 0,
+            reviewsCount: 0,
             discount: discount,
             tags: [
               subSubcat.categoryName,

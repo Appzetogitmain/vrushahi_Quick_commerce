@@ -13,17 +13,20 @@ export const getProductReviews = async (req: Request, res: Response) => {
         const limit = parseInt(req.query.limit as string) || 5;
         const skip = (page - 1) * limit;
 
-        const reviews = await Review.find({ product: productId, status: 'Approved' })
+        // Same reviews the product's star rating counts
+        const visible = { product: new mongoose.Types.ObjectId(productId), status: { $ne: 'Rejected' } };
+
+        const reviews = await Review.find(visible)
             .populate('customer', 'name')
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(limit);
 
-        const total = await Review.countDocuments({ product: productId, status: 'Approved' });
+        const total = await Review.countDocuments(visible);
 
         // Calculate average rating
         const stats = await Review.aggregate([
-            { $match: { product: new mongoose.Types.ObjectId(productId), status: 'Approved' } },
+            { $match: visible },
             { $group: { _id: null, avgRating: { $avg: '$rating' }, count: { $sum: 1 } } }
         ]);
 

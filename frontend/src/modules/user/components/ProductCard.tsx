@@ -319,6 +319,8 @@ function ProductCardInner({
     product.mainImage ||
     product.variations?.find((v: any) => !!v.image)?.image;
 
+  const reviewsCount = Number((product as any).reviewsCount || (product as any).reviews || 0);
+
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.95 }}
@@ -485,21 +487,23 @@ function ProductCardInner({
 
         {/* Meta Info: Rating & Time Stacked */}
         <div className="mt-auto flex flex-col gap-0.5 pt-0.5">
-          {/* Rating Row */}
-          <div className="flex items-center gap-[1px]">
-             {[1, 2, 3, 4, 5].map((star) => (
-                <svg 
-                  key={star} 
-                  className={star <= Math.round(product.rating || 0) ? "text-[#ffb800] fill-[#ffb800]" : "text-gray-200 fill-gray-200"} 
+          {/* Rating Row: "New" until the first review; hidden when the list has no rating data */}
+          {reviewsCount > 0 && Number(product.rating) > 0 ? (
+            <div className="flex items-center gap-[1px]">
+              {[1, 2, 3, 4, 5].map((star) => (
+                <svg
+                  key={star}
+                  className={star <= Math.round(Number(product.rating)) ? "text-[#ffb800] fill-[#ffb800]" : "text-gray-200 fill-gray-200"}
                   width="8" height="8" viewBox="0 0 24 24"
                 >
                   <path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.27 5.82 21 7 14.14l-5-4.87 6.91-1.01L12 2z" />
                 </svg>
-             ))}
-             <span className="text-[9px] font-medium text-gray-400 ml-1">
-               ({(product as any).reviewsCount || (product as any).reviews || 0})
-             </span>
-          </div>
+              ))}
+              <span className="text-[9px] font-medium text-gray-400 ml-1">({reviewsCount})</span>
+            </div>
+          ) : product.rating !== undefined && (
+            <span className="w-fit rounded-md bg-sky-50 border border-sky-200/50 px-1.5 text-[9px] font-bold text-sky-700">New</span>
+          )}
 
           {/* Time Row */}
           <div className="flex items-center gap-1 w-fit rounded-lg px-1.5 py-[1px] bg-neutral-50 border border-neutral-100">

@@ -70,9 +70,9 @@ export default function DetailedStoreCard({ store }: DetailedStoreCardProps) {
 
                 {/* Rating Badge - Top Right of card content */}
                 <div className="absolute top-3 right-4 flex items-center gap-1 bg-yellow-400/10 px-2 py-1 rounded-xl border border-yellow-400/20">
-                    <span className="text-yellow-600 font-bold text-xs">★</span>
+                    {Number(store.rating) > 0 && <span className="text-yellow-600 font-bold text-xs">★</span>}
                     <span className="text-[11px] font-black text-neutral-800 tracking-tight">
-                        {store.rating}/5 ({store.reviewsCount || 0})
+                        {Number(store.rating) > 0 ? `${store.rating}/5 (${store.reviewsCount || 0})` : 'New'}
                     </span>
                 </div>
 

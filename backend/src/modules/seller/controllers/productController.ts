@@ -163,8 +163,9 @@ export const createProduct = asyncHandler(
     if (!newProductData.popular) newProductData.popular = false;
     if (!newProductData.dealOfDay) newProductData.dealOfDay = false;
     if (!newProductData.isReturnable) newProductData.isReturnable = false;
-    if (!newProductData.rating) newProductData.rating = 0;
-    if (!newProductData.reviewsCount) newProductData.reviewsCount = 0;
+    // Ratings only come from customer reviews
+    newProductData.rating = 0;
+    newProductData.reviewsCount = 0;
     if (!newProductData.discount) newProductData.discount = 0;
     if (!newProductData.tags) newProductData.tags = [];
 
@@ -344,6 +345,9 @@ export const updateProduct = asyncHandler(
 
     // Remove sellerId from update data if present (cannot change owner)
     delete updateData.sellerId;
+    // Ratings only come from customer reviews
+    delete updateData.rating;
+    delete updateData.reviewsCount;
 
     // Map frontend field names to model field names (same as createProduct)
     if (updateData.headerCategoryId !== undefined) {
