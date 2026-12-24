@@ -5,7 +5,7 @@ import SubCategory from "../../../models/SubCategory";
 import mongoose from "mongoose";
 import HeaderCategory from "../../../models/HeaderCategory";
 import HomeSection from "../../../models/HomeSection";
-import { findSellersWithinRange } from "../../../utils/locationHelper";
+import { findSellersWithinRange, getApprovedSellerIds } from "../../../utils/locationHelper";
 import { populateProductsSubcategory } from "../../../utils/productHelper";
 
 // Get products with filtering options (public)
@@ -29,6 +29,8 @@ export const getProducts = async (req: Request, res: Response) => {
     const query: any = {
       status: "Active",
       publish: true,
+      // Products of sellers who are not approved are never shown
+      seller: { $in: await getApprovedSellerIds() },
       // Exclude shop-by-store-only products from category pages
       $or: [
         { isShopByStoreOnly: { $ne: true } },
@@ -48,7 +50,7 @@ export const getProducts = async (req: Request, res: Response) => {
     // Products will still be returned but marked isAvailable: false. 
     // The UI can decide how to present that.
 
-    // Do not filter by seller here: show all matching products and mark isAvailable by radius
+    // Do not filter by nearby seller here: show all matching products and mark isAvailable by radius
 
     // Helper to resolve category/subcategory ID from slug or ID
     const resolveId = async (
@@ -352,10 +354,13 @@ export const getProductById = async (req: Request, res: Response) => {
       });
     }
 
+    const approvedSellerIds = await getApprovedSellerIds();
+
     const product = await Product.findOne({
       _id: id,
       status: "Active",
       publish: true,
+      seller: { $in: approvedSellerIds },
     })
       .populate("category", "name")
       .populate("brand", "name")
@@ -418,6 +423,7 @@ export const getProductById = async (req: Request, res: Response) => {
       _id: { $ne: product._id },
       status: "Active",
       publish: true,
+      seller: { $in: approvedSellerIds },
       // Exclude shop-by-store-only products from similar products
       $or: [
         { isShopByStoreOnly: { $ne: true } },

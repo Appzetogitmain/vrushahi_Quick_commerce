@@ -27,6 +27,7 @@ const ArrowLeftIcon = ({ className }: { className?: string }) => (
 import { getProducts } from '../../services/api/customerProductService';
 import WishlistButton from '../../components/WishlistButton';
 import { calculateProductPrice } from '../../utils/priceUtils';
+import { getProductLines } from '../../utils/cartLines';
 import { useLocation as useLocationContext } from '../../hooks/useLocation';
 
 const formatDate = (dateString: string) => {
@@ -77,8 +78,11 @@ export default function OrderAgain() {
   // Simplified ProductCard for high-density listing
   const ProductCard = ({ product }: { product: any }) => {
     const { displayPrice, mrp, discount, hasDiscount } = calculateProductPrice(product);
-    const cartItem = cart.items.find(item => item?.product && String(item.product.id || (item.product as any)._id) === String(product.id || (product as any)._id));
-    const inCartQty = cartItem?.quantity || 0;
+    // A product can be in the cart several times, once per variant
+    const cartLines = getProductLines(cart.items, product.id || product._id);
+    const inCartQty = cartLines.reduce((sum, item) => sum + (item.quantity || 0), 0);
+    const hasMultipleVariants = (product.variations?.length || 0) > 1;
+    const openProduct = () => navigate(`/product/${product.id || product._id}`);
     const displayName = (product.name || product.productName || '').replace(/\s*-\s*(Fresh|Quality|Assured|Premium|Best|Top|Hygienic|Carefully|Selected).*$/i, '').trim();
     const categoryName = product.categoryName || 'General';
 
@@ -109,6 +113,7 @@ export default function OrderAgain() {
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
+                    if (hasMultipleVariants) return openProduct();
                     addToCart(product, e.currentTarget);
                   }}
                   className="w-9 h-9 rounded-xl bg-white border-2 border-[#ff3269] flex items-center justify-center text-[#ff3269] shadow-md active:scale-95 transition-all hover:bg-pink-50"
@@ -124,6 +129,7 @@ export default function OrderAgain() {
                     onClick={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
+                      if (cartLines.length > 1) return openProduct();
                       updateQuantity(String(product.id || (product as any)._id), Math.max(0, inCartQty - 1));
                     }}
                     className="w-6 h-6 flex items-center justify-center text-white text-lg font-black hover:bg-white/10 rounded-lg transition-colors"
@@ -137,6 +143,7 @@ export default function OrderAgain() {
                     onClick={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
+                      if (hasMultipleVariants) return openProduct();
                       updateQuantity(String(product.id || (product as any)._id), inCartQty + 1);
                     }}
                     className="w-6 h-6 flex items-center justify-center text-white text-lg font-black hover:bg-white/10 rounded-lg transition-colors"

@@ -7,7 +7,7 @@ import Customer from "../../../models/Customer";
 import Seller from "../../../models/Seller";
 import Return from "../../../models/Return";
 import mongoose from "mongoose";
-import { calculateDistance } from "../../../utils/locationHelper";
+import { calculateDistance, getApprovedSellerIds } from "../../../utils/locationHelper";
 import { buildPickupSnapshot } from "../../../services/pickupLocationService";
 import { notifySellersOfOrderUpdate } from "../../../services/sellerNotificationService";
 import { sendOrderStatusNotification } from "../../../services/notificationService";
@@ -137,6 +137,22 @@ export const createOrder = async (req: Request, res: Response) => {
             return res.status(400).json({
                 success: false,
                 message: "Invalid delivery address coordinates",
+            });
+        }
+
+        // Refuse products of sellers who are not approved, before any stock is reserved
+        const orderedProductIds = items
+            .map((item: any) => item?.product?.id)
+            .filter((id: any) => mongoose.isValidObjectId(id));
+        const unavailableProduct = await Product.findOne({
+            _id: { $in: orderedProductIds },
+            seller: { $nin: await getApprovedSellerIds() },
+        }).select("productName").lean();
+        if (unavailableProduct) {
+            if (session) await session.abortTransaction();
+            return res.status(403).json({
+                success: false,
+                message: `${unavailableProduct.productName} is no longer available. Please remove it from your cart.`,
             });
         }
 

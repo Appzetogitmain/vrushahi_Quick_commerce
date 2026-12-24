@@ -38,6 +38,7 @@ import { getProducts } from "../../services/api/customerProductService";
 import { addToWishlist } from "../../services/api/customerWishlistService";
 import { updateProfile } from "../../services/api/customerService";
 import { calculateProductPrice } from "../../utils/priceUtils";
+import { getItemKey } from "../../utils/cartLines";
 
 // const STORAGE_KEY = 'saved_address'; // Removed
 
@@ -333,24 +334,60 @@ export default function Checkout() {
     ? [buyNowItem]
     : (cart?.items || []).filter((item) => item && item.product);
 
-  const deliverableItems = displayItems.filter(item => item.isDeliverable !== false);
-  const undeliverableItems = displayItems.filter(item => item.isDeliverable === false);
-  const hasUndeliverableItems = undeliverableItems.length > 0;
+  const hasUndeliverableItems = displayItems.some(item => item.isDeliverable === false);
+
+  // The bill covers exactly the items listed on this page, including ones that cannot be
+  // delivered to the selected address (the order stays blocked until that is resolved)
+  const displayTotal = displayItems.reduce((sum, item) => {
+    const { displayPrice } = calculateProductPrice(item.product, item.variant);
+    return sum + displayPrice * (item.quantity || 0);
+  }, 0);
+  // Prices include tax, so the tax part is taken out of the price
+  const displayTax = displayItems.reduce((sum, item) => {
+    const percentage = Number((item.product as any)?.tax?.percentage) || 0;
+    const { displayPrice } = calculateProductPrice(item.product, item.variant);
+    const itemTotal = displayPrice * (item.quantity || 0);
+    return sum + itemTotal - itemTotal / (1 + percentage / 100);
+  }, 0);
 
   const displayCart = {
     ...cart,
     items: displayItems,
-    itemCount: deliverableItems.reduce(
-      (sum, item) => sum + (item.quantity || 0),
-      0
-    ),
-    total: deliverableItems.reduce((sum, item) => {
-      const { displayPrice } = calculateProductPrice(
-        item.product,
-        item.variant
-      );
-      return sum + displayPrice * (item.quantity || 0);
-    }, 0),
+    itemCount: displayItems.reduce((sum, item) => sum + (item.quantity || 0), 0),
+    total: displayTotal,
+    totalTax: displayTax,
+    totalBasePrice: displayTotal - displayTax,
+  };
+
+  // Buy Now items are not in the cart: their quantity lives in this page's navigation state
+  const changeQuantity = (item: any, quantity: number) => {
+    if (!buyNowItem) {
+      const variantId = item.product.variantId || item.product.selectedVariant?._id || item.variant;
+      const variantTitle = item.product.variantTitle || item.product.pack;
+      updateQuantity(item.product._id || item.product.id, quantity, variantId, variantTitle);
+      return;
+    }
+    if (quantity < 1) return;
+
+    const { maxOrderLimit, stock, variations } = item.product;
+    const variant = (variations || []).find((v: any) =>
+      [v._id, v.value, v.title].some((x) => x && String(x) === String(item.variant))
+    );
+    const availableStock = variant?.stock ?? stock;
+    if (quantity > item.quantity) {
+      if (maxOrderLimit && quantity > maxOrderLimit) {
+        showGlobalToast(`Maximum order limit of ${maxOrderLimit} reached for this item`, "error");
+        return;
+      }
+      if (typeof availableStock === "number" && quantity > availableStock) {
+        showGlobalToast(`Only ${availableStock} items left in stock`, "error");
+        return;
+      }
+    }
+    navigate("/checkout", {
+      replace: true,
+      state: { ...location.state, buyNowItem: { ...buyNowItem, quantity } },
+    });
   };
 
   const threshold = cart.freeDeliveryThreshold ?? appConfig.freeDeliveryThreshold;
@@ -360,7 +397,7 @@ export default function Checkout() {
   );
   const cartItem = displayItems[0];
 
-  const itemsTotal = deliverableItems.reduce((sum, item) => {
+  const itemsTotal = displayItems.reduce((sum, item) => {
     if (!item?.product) return sum;
     const { mrp } = calculateProductPrice(item.product, item.variant);
     return sum + mrp * (item.quantity || 0);
@@ -374,7 +411,8 @@ export default function Checkout() {
 
   const fallbackDeliveryFee =
     threshold > 0 && displayCart.total >= threshold ? 0 : getFallbackDeliveryFee(appConfig);
-  const deliveryCharge = buyNowItem
+  // The server's fee only counts deliverable cart items, so it cannot be used otherwise
+  const deliveryCharge = buyNowItem || hasUndeliverableItems
     ? fallbackDeliveryFee
     : (cart.estimatedDeliveryFee ?? fallbackDeliveryFee);
 
@@ -474,8 +512,8 @@ export default function Checkout() {
         userLocation.latitude,
         userLocation.longitude
       );
-      // Remove from cart
-      await removeFromCart(productId, variantId, variantTitle);
+      // Remove from cart (a Buy Now item was never in it)
+      if (!buyNowItem) await removeFromCart(productId, variantId, variantTitle);
       // Show success message
       showGlobalToast("Item moved to wishlist");
     } catch (error: any) {
@@ -1064,7 +1102,7 @@ export default function Checkout() {
             </button>
           ) : (
             <button
-              onClick={() => navigate("/checkout/address", { state: { isNew: true } })}
+              onClick={() => navigate("/checkout/address", { state: { isNew: true, buyNowItem } })}
               className="text-[#ff3269] font-bold text-xs uppercase tracking-wider hover:underline flex items-center gap-1 transition-all"
             >
               Add New
@@ -1100,7 +1138,7 @@ export default function Checkout() {
           <div className="text-center py-6 border border-dashed border-neutral-200 rounded-xl bg-neutral-50/30">
             <p className="text-[11px] text-neutral-500 font-medium mb-3">No delivery address selected</p>
             <button
-              onClick={() => navigate("/checkout/address", { state: { isNew: true } })}
+              onClick={() => navigate("/checkout/address", { state: { isNew: true, buyNowItem } })}
               className="px-5 py-2.5 bg-[#ff3269] text-white font-bold text-xs rounded-xl shadow-md shadow-pink-100 hover:bg-[#ff1f5a] transition-all transform active:scale-95 flex items-center gap-1.5 mx-auto"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
@@ -1264,6 +1302,7 @@ export default function Checkout() {
                         setShowAddressSheet(false);
                         navigate("/checkout/address", {
                           state: {
+                            buyNowItem,
                             editAddress: addr,
                           },
                         });
@@ -1295,7 +1334,7 @@ export default function Checkout() {
               <button
                 onClick={() => {
                   setShowAddressSheet(false);
-                  navigate("/checkout/address", { state: { isNew: true } });
+                  navigate("/checkout/address", { state: { isNew: true, buyNowItem } });
                 }}
                 className="w-full py-3 bg-white border-2 border-dashed border-[#ff3269]/30 hover:border-[#ff3269] text-[#ff3269] font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all hover:bg-pink-50/10 active:scale-[0.98]"
               >
@@ -1347,7 +1386,7 @@ export default function Checkout() {
         .filter((item) => item.product)
         .map((item) => (
           <div
-            key={item.product?.id || Math.random()}
+            key={getItemKey(item)}
             className={`flex gap-2 p-2 rounded-xl border ${item.isDeliverable === false ? 'bg-red-50/50 border-red-100 opacity-80' : 'bg-purple-50/20 border-purple-100/30'}`}>
             {/* Product Image */}
             <div className={`w-12 h-12 bg-neutral-100 rounded-lg flex-shrink-0 overflow-hidden ${item.isDeliverable === false ? 'grayscale' : ''}`}>
@@ -1414,12 +1453,10 @@ export default function Checkout() {
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      const variantId = (item.product as any).variantId || (item.product as any).selectedVariant?._id || item.variant;
-                      const variantTitle = (item.product as any).variantTitle || item.product.pack;
-                      const productId = item.product?._id || item.product?.id;
-                      updateQuantity(productId, item.quantity - 1, variantId, variantTitle);
+                      changeQuantity(item, item.quantity - 1);
                     }}
-                    className="w-8 h-full flex items-center justify-center text-[#ff3269] hover:bg-pink-100 transition-colors font-bold"
+                    disabled={!!buyNowItem && item.quantity <= 1}
+                    className="disabled:opacity-40 w-8 h-full flex items-center justify-center text-[#ff3269] hover:bg-pink-100 transition-colors font-bold"
                   >
                     −
                   </button>
@@ -1429,10 +1466,7 @@ export default function Checkout() {
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      const variantId = (item.product as any).variantId || (item.product as any).selectedVariant?._id || item.variant;
-                      const variantTitle = (item.product as any).variantTitle || item.product.pack;
-                      const productId = item.product?._id || item.product?.id;
-                      updateQuantity(productId, item.quantity + 1, variantId, variantTitle);
+                      changeQuantity(item, item.quantity + 1);
                     }}
                     className="w-8 h-full flex items-center justify-center text-[#ff3269] hover:bg-pink-100 transition-colors font-bold"
                   >
@@ -2067,6 +2101,7 @@ export default function Checkout() {
         onClick={() =>
           navigate("/checkout/address", {
             state: {
+              buyNowItem,
               editAddress: selectedAddress,
             },
           })
@@ -2093,7 +2128,7 @@ export default function Checkout() {
         setShowRazorpayCheckout(false);
         setPlacedOrderId(pendingOrderId);
         setPendingOrderId(null);
-        clearCart();
+        if (!buyNowItem) clearCart();
         setShowOrderSuccess(true);
         showGlobalToast("Payment successful!", "success");
       }}

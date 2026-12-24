@@ -21,6 +21,8 @@ export default function CheckoutAddress() {
 
   // Get address from navigation state if editing
   const editAddress = (location.state as any)?.editAddress as OrderAddress | undefined;
+  // A Buy Now checkout must get its item back after the address is saved
+  const buyNowItem = (location.state as any)?.buyNowItem;
   const isNew = (location.state as any)?.isNew !== false && !editAddress;
 
   const [savedAddresses, setSavedAddresses] = useState<Address[]>([]);
@@ -215,7 +217,7 @@ export default function CheckoutAddress() {
       // Show success feedback logic if needed or just navigate
       setTimeout(() => {
         setIsSaving(false);
-        navigate('/checkout', { replace: true });
+        navigate('/checkout', { replace: true, state: buyNowItem ? { buyNowItem } : null });
       }, 500);
     } catch (error) {
       console.error('Error saving address:', error);

@@ -12,6 +12,7 @@ import {
   clearCart as apiClearCart
 } from '../services/api/customerCartService';
 import { calculateProductPrice } from '../utils/priceUtils';
+import { getItemKey, getLineKey, getProductLines } from '../utils/cartLines';
 import StoreMismatchModal from '../modules/user/components/StoreMismatchModal';
 
 const CART_STORAGE_KEY = 'saved_cart';
@@ -62,12 +63,26 @@ export function CartProvider({ children }: { children: ReactNode }) {
     existingStoreName?: string;
     newStoreName?: string;
   }>({ isOpen: false });
-  const pendingOperationsRef = useRef<Set<string>>(new Set());
-  const needsSyncRef = useRef<Map<string, number>>(new Map()); // Maps productId -> latest requested quantity
+  // Latest items, readable outside of render (several clicks can happen before a re-render)
+  const itemsRef = useRef<ExtendedCartItem[]>(items);
+  // Cart requests run one at a time, so replies always arrive in order
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
+  // Line key -> number of its changes not yet confirmed by the server
+  const pendingRef = useRef<Map<string, number>>(new Map());
+  // Line key -> what the server last told us about that line
+  const serverLinesRef = useRef<Map<string, { id: string; quantity: number }>>(new Map());
+  // Line key -> latest quantity request, so superseded ones can be skipped
+  const latestUpdateRef = useRef<Map<string, number>>(new Map());
+  const updateCounterRef = useRef(0);
+  // Raised when the cart is cleared, so earlier requests cannot bring items back
+  const clearCountRef = useRef(0);
 
   const { isAuthenticated, user } = useAuth();
   const { location } = useLocation();
   const { showToast } = useToast();
+
+  // Address the cart was last checked against (checkout); null = the browsing location
+  const cartLocationRef = useRef<{ latitude: number; longitude: number } | null>(null);
 
   // State for estimate delivery fee
   const [estimatedFee, setEstimatedFee] = useState<number | undefined>(undefined);
@@ -134,6 +149,76 @@ export function CartProvider({ children }: { children: ReactNode }) {
     localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));
   }, [items]);
 
+  const commitItems = (update: (prev: ExtendedCartItem[]) => ExtendedCartItem[]) => {
+    itemsRef.current = update(itemsRef.current.filter(item => item?.product));
+    setItems(itemsRef.current);
+  };
+
+  // Show the server's cart, keeping lines that still have unconfirmed changes as the user sees them
+  const applyServerCart = (data: any) => {
+    if (!data?.items) return;
+    const apiItems = mapApiItemsToState(data.items);
+    serverLinesRef.current = new Map(
+      apiItems.map(item => [getItemKey(item), { id: item.id!, quantity: item.quantity }])
+    );
+    commitItems(prev => {
+      const isPending = (key: string) => (pendingRef.current.get(key) || 0) > 0;
+      const confirmed = apiItems.flatMap(apiItem => {
+        const key = getItemKey(apiItem);
+        if (!isPending(key)) return [apiItem];
+        const localItem = prev.find(item => getItemKey(item) === key);
+        return localItem ? [{ ...apiItem, quantity: localItem.quantity }] : [];
+      });
+      const notOnServerYet = prev.filter(item => {
+        const key = getItemKey(item);
+        return isPending(key) && !serverLinesRef.current.has(key);
+      });
+      return [...confirmed, ...notOnServerYet];
+    });
+    setEstimatedFee(data.estimatedDeliveryFee);
+    setPlatformFee(data.platformFee);
+    setFreeDeliveryThreshold(data.freeDeliveryThreshold);
+  };
+
+  // Run a cart request after the ones before it
+  const enqueue = (
+    key: string | null,
+    request: () => Promise<any>,
+    onError: (error: any) => void
+  ): Promise<void> => {
+    const clearCount = clearCountRef.current;
+    const isCurrent = () => clearCount === clearCountRef.current;
+    const settle = () => {
+      if (key && isCurrent()) {
+        pendingRef.current.set(key, Math.max(0, (pendingRef.current.get(key) || 0) - 1));
+      }
+    };
+    if (key) pendingRef.current.set(key, (pendingRef.current.get(key) || 0) + 1);
+
+    queueRef.current = queueRef.current.then(async () => {
+      if (!isCurrent()) return;
+      try {
+        const response = await request();
+        settle();
+        if (isCurrent()) applyServerCart(response?.data);
+      } catch (error) {
+        settle();
+        if (isCurrent()) onError(error);
+      }
+    });
+    return queueRef.current;
+  };
+
+  const findServerLine = (key: string) => {
+    const exact = serverLinesRef.current.get(key);
+    // Products loaded without their variants are stored under the first variant
+    if (exact || !key.endsWith('|')) return exact;
+    for (const [lineKey, line] of serverLinesRef.current) {
+      if (lineKey.startsWith(key)) return line;
+    }
+    return undefined;
+  };
+
   // Helper to sync cart from API
   const fetchCart = async (lat?: number, lng?: number) => {
     if (!isAuthenticated || user?.userType !== 'Customer') {
@@ -141,30 +226,23 @@ export function CartProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    try {
-      const response = await getCart({
-        latitude: lat ?? location?.latitude,
-        longitude: lng ?? location?.longitude
-      });
-      if (response && response.data && response.data.items) {
-        setItems(mapApiItemsToState(response.data.items));
-        setEstimatedFee(response.data.estimatedDeliveryFee);
-        setPlatformFee(response.data.platformFee);
-        setFreeDeliveryThreshold(response.data.freeDeliveryThreshold);
-      } else {
-        setItems([]);
-        setEstimatedFee(undefined);
-        setPlatformFee(undefined);
-        setFreeDeliveryThreshold(undefined);
-      }
-    } catch (error) {
-      console.error("Failed to fetch cart:", error);
-    } finally {
-      setLoading(false);
-    }
+    await enqueue(
+      null,
+      async () => {
+        const response = await getCart({
+          latitude: lat ?? location?.latitude,
+          longitude: lng ?? location?.longitude
+        });
+        return response?.data?.items ? response : { data: { items: [] } };
+      },
+      (error) => console.error("Failed to fetch cart:", error)
+    );
+    setLoading(false);
   };
 
   const refreshCart = async (latitude?: number, longitude?: number) => {
+    cartLocationRef.current =
+      latitude !== undefined && longitude !== undefined ? { latitude, longitude } : null;
     setLoading(true); // Optional: Set loading state if you want to show spinner
     await fetchCart(latitude, longitude);
   };
@@ -172,6 +250,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   // Load cart on auth change
   useEffect(() => {
     if (isAuthenticated) {
+      cartLocationRef.current = null;
       fetchCart();
     } else {
       // Guest cart is already in 'items' from localStorage if it existed
@@ -233,7 +312,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     if (!targetVariantId && product.variations && product.variations.length > 0) {
       selectedVariant = product.variations[0];
       targetVariantId = (selectedVariant as any)._id;
-      targetVariantTitle = (selectedVariant as any).title || (selectedVariant as any).name || (selectedVariant as any).value || product.pack || "Standard";
+      targetVariantTitle = (selectedVariant as any).title || (selectedVariant as any).value || (selectedVariant as any).name || product.pack || "Standard";
     }
 
     // Normalize product to always have 'id' property for consistency
@@ -248,24 +327,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
       maxOrderLimit: product.maxOrderLimit,
     } as any;
 
-    // Check max order limit before proceeding
-    const existingItemForLimitCheck = items.find((item) => {
-      if (!item?.product) return false;
-      const itemProductId = String(item.product.id || item.product._id);
-      if (itemProductId !== String(productId)) return false;
-      const itemProxy = item.product as any;
-      const targetVarId = String(targetVariantId || "");
-      const targetVarTitle = String(targetVariantTitle || "");
-      if (targetVarId || targetVarTitle) {
-        const itemVariantId = String(itemProxy.variantId || itemProxy.selectedVariant?._id || "");
-        const itemVariantTitle = String(itemProxy.variantTitle || itemProxy.pack || "");
-        return (targetVarId && itemVariantId === targetVarId) ||
-               (targetVarTitle && itemVariantTitle === targetVarTitle);
-      }
-      return true;
-    });
+    // Each variant is its own cart line with its own quantity
+    const lineKey = getLineKey(normalizedProduct, targetVariantId, targetVariantTitle);
+    const existingItem = itemsRef.current.find((item) => item?.product && getItemKey(item) === lineKey);
 
-    if (existingItemForLimitCheck && product.maxOrderLimit && existingItemForLimitCheck.quantity >= product.maxOrderLimit) {
+    // Check max order limit before proceeding
+    if (existingItem && product.maxOrderLimit && existingItem.quantity >= product.maxOrderLimit) {
       showToast(`Maximum order limit of ${product.maxOrderLimit} reached for this item`, 'error');
       return;
     }
@@ -283,109 +350,50 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setTimeout(() => setLastAddEvent(null), 800);
 
     // Optimistically update state IMMEDIATELY to keep UI responsive
-    const previousItems = [...items];
-    setItems((prevItems) => {
-      const validItems = prevItems.filter(item => item?.product);
-      
-      const variantId = targetVariantId;
-      const variantTitle = targetVariantTitle;
-
-      const existingItem = validItems.find((item) => {
-        const itemProductId = String(item.product.id || item.product._id);
-        if (itemProductId !== String(productId)) return false;
-        const itemProxy = item.product as any;
-        const targetVarId = String(variantId || "");
-        const targetVarTitle = String(variantTitle || "");
-        if (targetVarId || targetVarTitle) {
-          const itemVariantId = String(itemProxy.variantId || itemProxy.selectedVariant?._id || "");
-          const itemVariantTitle = String(itemProxy.variantTitle || itemProxy.pack || "");
-          return (targetVarId && itemVariantId === targetVarId) ||
-                 (targetVarTitle && itemVariantTitle === targetVarTitle);
-        }
-        return true;
-      });
-
-      if (existingItem) {
-        return validItems.map((item) => 
-          item === existingItem ? { ...item, quantity: item.quantity + 1 } : item
-        );
-      }
-      return [...validItems, { product: normalizedProduct, quantity: 1, variant: variantTitle || variantId }];
-    });
-
-    // Prevent concurrent API operations on the same product
-    if (pendingOperationsRef.current.has(productId)) {
-      // Mark that we need to sync the latest quantity once current op finishes
-      const currentQty = items.find(i => String(i.product.id || i.product._id) === String(productId))?.quantity || 0;
-      needsSyncRef.current.set(String(productId), currentQty + 1);
-      return;
-    }
-    pendingOperationsRef.current.add(productId);
+    commitItems((prev) =>
+      existingItem
+        ? prev.map((item) => getItemKey(item) === lineKey ? { ...item, quantity: item.quantity + 1 } : item)
+        : [...prev, { product: normalizedProduct, quantity: 1, variant: targetVariantId || targetVariantTitle }]
+    );
 
     // Only sync to API if user is authenticated
-    if (isAuthenticated && user?.userType === 'Customer') {
-      const performSync = async () => {
-        try {
-          // Pass variation info to API if available
-          const variation = targetVariantId || targetVariantTitle;
-          const response = await apiAddToCart(
-            productId,
-            1,
-            variation,
-            location?.latitude,
-            location?.longitude
-          );
-          if (response && response.data && response.data.items) {
-            const apiItems = mapApiItemsToState(response.data.items);
-            setItems(prevItems => {
-              // Smart merge: Preserve local quantities if they are higher than what API just returned
-              return apiItems.map(apiItem => {
-                const localItem = prevItems.find(p => 
-                  String(p.product.id || p.product._id) === String(apiItem.product.id || apiItem.product._id)
-                );
-                if (localItem && localItem.quantity > apiItem.quantity) {
-                  return { ...apiItem, quantity: localItem.quantity };
-                }
-                return apiItem;
-              });
-            });
-            setEstimatedFee(response.data.estimatedDeliveryFee);
-            setPlatformFee(response.data.platformFee);
-            setFreeDeliveryThreshold(response.data.freeDeliveryThreshold);
-          }
-        } catch (error: any) {
-          console.error("Add to cart failed", error);
-          
-          // Handle Store Mismatch
-          if (error.response?.status === 409 && error.response?.data?.code === 'STORE_MISMATCH') {
-            setMismatchData({
-              isOpen: true,
-              product: product,
-              existingStoreName: error.response.data.existingStore,
-              newStoreName: (product as any).seller?.storeName || (product as any).storeName || 'this store'
-            });
-            showToast("Multiple store ordering restricted", 'info');
-          } else {
-            showToast(error.response?.data?.message || "Failed to add to cart", 'error');
-            setItems(previousItems);
-          }
-        } finally {
-          pendingOperationsRef.current.delete(productId);
-          
-          // If we had more clicks while this one was pending, sync the FINAL quantity now
-          if (needsSyncRef.current.has(String(productId))) {
-            const finalQty = needsSyncRef.current.get(String(productId))!;
-            needsSyncRef.current.delete(String(productId));
-            updateQuantity(String(productId), finalQty);
-          }
-        }
-      };
+    if (!isAuthenticated || user?.userType !== 'Customer') return;
 
-      performSync();
-    } else {
-      // For guest users, just clean up
-      pendingOperationsRef.current.delete(productId);
-    }
+    // Adding happens while browsing, so availability follows the browsing location again
+    cartLocationRef.current = null;
+
+    enqueue(
+      lineKey,
+      () => apiAddToCart(
+        productId,
+        1,
+        targetVariantId || targetVariantTitle,
+        location?.latitude,
+        location?.longitude
+      ),
+      (error) => {
+        console.error("Add to cart failed", error);
+
+        // Undo only this click; other variants stay in the cart
+        commitItems((prev) => prev
+          .map((item) => getItemKey(item) === lineKey ? { ...item, quantity: item.quantity - 1 } : item)
+          .filter((item) => item.quantity > 0)
+        );
+
+        // Handle Store Mismatch
+        if (error.response?.status === 409 && error.response?.data?.code === 'STORE_MISMATCH') {
+          setMismatchData({
+            isOpen: true,
+            product: product,
+            existingStoreName: error.response.data.existingStore,
+            newStoreName: (product as any).seller?.storeName || (product as any).storeName || 'this store'
+          });
+          showToast("Multiple store ordering restricted", 'info');
+        } else {
+          showToast(error.response?.data?.message || "Failed to add to cart", 'error');
+        }
+      }
+    );
   };
 
   const handleConfirmClearAndAdd = async () => {
@@ -396,8 +404,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     
     try {
       setLoading(true);
-      await apiClearCart();
-      setItems([]); // Clear local items
+      await clearCart();
       await addToCart(productToAdd); // Add the new item
       showToast("Cart updated with new store items", 'success');
     } catch (err) {
@@ -408,249 +415,126 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // Find the cart line of a product + variant (the first line if no variant is given)
+  const findCartLine = (productId: string, variantId?: string, variantTitle?: string) => {
+    const lines = getProductLines(itemsRef.current, productId);
+    if (!variantId && !variantTitle) return lines[0];
+    return lines.find((item) =>
+      getItemKey(item) === getLineKey(item.product, variantId, variantTitle)
+    );
+  };
+
   const removeFromCart = async (productId: string, variantId?: string, variantTitle?: string) => {
-    // Create a unique operation key
-    const operationKey = variantId ? `${productId}-${variantId}` : (variantTitle ? `${productId}-${variantTitle}` : productId);
+    const itemToRemove = findCartLine(productId, variantId, variantTitle);
+    if (!itemToRemove) return;
 
-    // Prevent concurrent operations on the same product/variant
-    if (pendingOperationsRef.current.has(operationKey)) {
-      return;
-    }
-    pendingOperationsRef.current.add(operationKey);
+    const lineKey = getItemKey(itemToRemove);
+    commitItems((prev) => prev.filter((item) => getItemKey(item) !== lineKey));
 
-    // Find item matching product ID and variant
-    const itemToRemove = items.find(item => {
-      if (!item?.product) return false;
-      const itemProductId = String(item.product.id || item.product._id);
-      const targetProductId = String(productId);
-      if (itemProductId !== targetProductId) return false;
+    if (!isAuthenticated || user?.userType !== 'Customer') return;
 
-      const itemProxy = item.product as any;
-      const targetVariantId = String(variantId || "");
-      const targetVariantTitle = String(variantTitle || "");
-
-      if (targetVariantId || targetVariantTitle) {
-        const itemVariantId = String(itemProxy.variantId || itemProxy.selectedVariant?._id || "");
-        const itemVariantTitle = String(itemProxy.variantTitle || itemProxy.pack || "");
-        return (targetVariantId && itemVariantId === targetVariantId) ||
-               (targetVariantTitle && itemVariantTitle === targetVariantTitle);
-      }
-      return true;
-    });
-
-    if (!itemToRemove) {
-      pendingOperationsRef.current.delete(operationKey);
-      return;
-    }
-
-    const previousItems = [...items];
-    setItems((prevItems) => prevItems.filter((item) => item !== itemToRemove));
-
-    // Only sync to API if user is authenticated and item has CartItemID
-    if (isAuthenticated && user?.userType === 'Customer' && itemToRemove?.id) {
-      try {
-        const response = await apiRemoveFromCart(
-          itemToRemove.id,
-          location?.latitude,
-          location?.longitude
-        );
-        if (response && response.data && response.data.items) {
-          setItems(mapApiItemsToState(response.data.items));
-          setEstimatedFee(response.data.estimatedDeliveryFee);
-          setPlatformFee(response.data.platformFee);
-          setFreeDeliveryThreshold(response.data.freeDeliveryThreshold);
-        }
-      } catch (error) {
+    await enqueue(
+      lineKey,
+      async () => {
+        // Looked up now, as the line may only just have been saved
+        const lineId = findServerLine(lineKey)?.id || itemToRemove.id;
+        if (!lineId) return undefined;
+        const place = cartLocationRef.current || location;
+        return apiRemoveFromCart(lineId, place?.latitude, place?.longitude);
+      },
+      (error) => {
         console.error("Remove from cart failed", error);
-        setItems(previousItems);
-      } finally {
-        // Remove from pending operations
-        pendingOperationsRef.current.delete(operationKey);
+        commitItems((prev) =>
+          prev.some((item) => getItemKey(item) === lineKey) ? prev : [...prev, itemToRemove]
+        );
       }
-    } else {
-      // For unregistered users, remove from pending operations immediately
-      pendingOperationsRef.current.delete(operationKey);
-    }
+    );
   };
 
   const updateQuantity = async (productId: string, quantity: number, variantId?: string, variantTitle?: string) => {
     if (quantity <= 0) {
-      removeFromCart(productId, variantId, variantTitle);
+      await removeFromCart(productId, variantId, variantTitle);
       return;
     }
 
-    // Find the item to check maxOrderLimit before doing anything
-    const itemToUpdate = items.find(item => {
-      if (!item?.product) return false;
-      const itemProductId = String(item.product.id || item.product._id);
-      const targetProductId = String(productId);
-      if (itemProductId !== targetProductId) return false;
+    const itemToUpdate = findCartLine(productId, variantId, variantTitle);
+    if (!itemToUpdate) return;
 
-      const itemProxy = item.product as any;
-      const targetVariantId = String(variantId || "");
-      const targetVariantTitle = String(variantTitle || "");
-
-      if (targetVariantId || targetVariantTitle) {
-        const itemVariantId = String(itemProxy.variantId || itemProxy.selectedVariant?._id || item.variant || "");
-        const itemVariantTitle = String(itemProxy.variantTitle || itemProxy.pack || item.variant || "");
-        return (targetVariantId && itemVariantId === targetVariantId) ||
-               (targetVariantTitle && itemVariantTitle === targetVariantTitle);
-      }
-
-      return true;
-    });
-
-    if (itemToUpdate) {
-      if (itemToUpdate.product.maxOrderLimit && quantity > itemToUpdate.product.maxOrderLimit) {
-        showToast(`Maximum order limit of ${itemToUpdate.product.maxOrderLimit} reached for this item`, 'error');
-        return;
-      }
-
-      let availableStock = itemToUpdate.product.stock;
-      const productVariations = itemToUpdate.product.variations || [];
-      const itemProxy = itemToUpdate.product as any;
-      const targetVariantId = String(variantId || itemProxy.variantId || itemProxy.selectedVariant?._id || itemToUpdate.variant || "");
-      const targetVariantTitle = String(variantTitle || itemProxy.variantTitle || itemProxy.pack || "");
-      
-      let matchedVariant = null;
-      if (productVariations.length > 0 && (targetVariantId || targetVariantTitle)) {
-          matchedVariant = productVariations.find((v: any) => 
-            String(v._id) === targetVariantId || String(v.value || v.title || v.name || v.pack) === targetVariantTitle
-          );
-      } else if (itemProxy.selectedVariant) {
-          matchedVariant = itemProxy.selectedVariant;
-      }
-      
-      if (matchedVariant && typeof matchedVariant.stock === 'number') {
-          availableStock = matchedVariant.stock;
-      }
-
-      if (typeof availableStock === 'number' && quantity > availableStock) {
-        showToast(`Only ${availableStock} items left in stock`, 'error');
-        return;
-      }
+    const { product } = itemToUpdate;
+    if (product.maxOrderLimit && quantity > product.maxOrderLimit) {
+      showToast(`Maximum order limit of ${product.maxOrderLimit} reached for this item`, 'error');
+      return;
     }
 
-    // Create a unique operation key for this product/variant combination
-    const operationKey = variantId ? `${productId}-${variantId}` : (variantTitle ? `${productId}-${variantTitle}` : productId);
+    const lineKey = getItemKey(itemToUpdate);
+    const variant = (product.variations || []).find((v) => getLineKey(product, v._id, v.title || v.value) === lineKey)
+      || (product as any).selectedVariant;
+    const availableStock = typeof variant?.stock === 'number' ? variant.stock : product.stock;
+    if (typeof availableStock === 'number' && quantity > availableStock && quantity > itemToUpdate.quantity) {
+      showToast(`Only ${availableStock} items left in stock`, 'error');
+      return;
+    }
 
     // Optimistically update state IMMEDIATELY to keep UI responsive
-    const previousItems = [...items];
-    setItems((prevItems) =>
-      prevItems.filter(item => item?.product).map((item) => {
-        const itemProxy = item.product as any;
-        const itemVariantId = String(
-          itemProxy.variantId || itemProxy.selectedVariant?._id || item.variant || ""
-        );
-        const itemVariantTitle = String(
-          itemProxy.variantTitle || itemProxy.pack || item.variant || ""
-        );
-        // `variant` holds the id on API-loaded items but the title on locally
-        // added ones, so treat a match on either as the same line item.
-        const isTarget =
-          String(item.product.id || item.product._id) === String(productId) &&
-          ((!variantId && !variantTitle) ||
-            (!!variantId && itemVariantId === String(variantId)) ||
-            (!!variantTitle && itemVariantTitle === String(variantTitle)));
-
-        if (isTarget) {
-          return { ...item, quantity };
-        }
-        return item;
-      })
+    commitItems((prev) =>
+      prev.map((item) => getItemKey(item) === lineKey ? { ...item, quantity } : item)
     );
 
-    // Prevent concurrent API operations on the same product
-    if (pendingOperationsRef.current.has(operationKey)) {
-      // Mark that we need to sync the latest quantity once current op finishes
-      needsSyncRef.current.set(operationKey, quantity);
-      return;
-    }
-    pendingOperationsRef.current.add(operationKey);
+    if (!isAuthenticated || user?.userType !== 'Customer') return;
 
-    // Find the item to get its CartItemID (needed for API call)
-    const apiItemToUpdate = items.find(item => {
-      if (!item?.product) return false;
-      const itemProductId = String(item.product.id || item.product._id);
-      const targetProductId = String(productId);
-      if (itemProductId !== targetProductId) return false;
+    const updateNumber = ++updateCounterRef.current;
+    latestUpdateRef.current.set(lineKey, updateNumber);
 
-      const itemProxy = item.product as any;
-      const targetVariantId = String(variantId || "");
-      const targetVariantTitle = String(variantTitle || "");
-
-      if (targetVariantId || targetVariantTitle) {
-        const itemVariantId = String(itemProxy.variantId || itemProxy.selectedVariant?._id || item.variant || "");
-        const itemVariantTitle = String(itemProxy.variantTitle || itemProxy.pack || item.variant || "");
-        return (targetVariantId && itemVariantId === targetVariantId) ||
-               (targetVariantTitle && itemVariantTitle === targetVariantTitle);
-      }
-
-      return true;
-    });
-
-    // Only sync to API if user is authenticated and item has CartItemID
-    if (isAuthenticated && user?.userType === 'Customer' && apiItemToUpdate?.id) {
-      try {
-        const response = await apiUpdateCartItem(
-          apiItemToUpdate.id,
+    await enqueue(
+      lineKey,
+      async () => {
+        // A newer quantity for this line is already waiting: skip this one
+        if (latestUpdateRef.current.get(lineKey) !== updateNumber) return undefined;
+        const lineId = findServerLine(lineKey)?.id || itemToUpdate.id;
+        if (lineId) {
+          const place = cartLocationRef.current || location;
+          return apiUpdateCartItem(lineId, quantity, place?.latitude, place?.longitude);
+        }
+        // Not on the server yet: save the line with its full quantity
+        return apiAddToCart(
+          productId,
           quantity,
+          (product as any).variantId || (product as any).variantTitle,
           location?.latitude,
           location?.longitude
         );
-        if (response && response.data && response.data.items) {
-          const apiItems = mapApiItemsToState(response.data.items);
-          setItems(prevItems => {
-            // Smart merge: Preserve local quantities if they are higher than what API just returned
-            return apiItems.map(apiItem => {
-              const localItem = prevItems.find(p => 
-                String(p.product.id || p.product._id) === String(apiItem.product.id || apiItem.product._id)
-              );
-              if (localItem && localItem.quantity > apiItem.quantity) {
-                return { ...apiItem, quantity: localItem.quantity };
-              }
-              return apiItem;
-            });
-          });
-          setEstimatedFee(response.data.estimatedDeliveryFee);
-          setPlatformFee(response.data.platformFee);
-          setFreeDeliveryThreshold(response.data.freeDeliveryThreshold);
-        }
-      } catch (error) {
+      },
+      (error) => {
         console.error("Update quantity failed", error);
-        setItems(previousItems);
-      } finally {
-        pendingOperationsRef.current.delete(operationKey);
-        
-        // If we had more clicks while this one was pending, sync the FINAL quantity now
-        if (needsSyncRef.current.has(operationKey)) {
-          const finalQty = needsSyncRef.current.get(operationKey)!;
-          needsSyncRef.current.delete(operationKey);
-          updateQuantity(productId, finalQty, variantId, variantTitle);
-        }
+        if (latestUpdateRef.current.get(lineKey) !== updateNumber) return;
+        showToast(error.response?.data?.message || "Failed to update quantity", 'error');
+        // Go back to what the server has
+        const saved = findServerLine(lineKey);
+        commitItems((prev) => prev.flatMap((item) => {
+          if (getItemKey(item) !== lineKey) return [item];
+          return saved ? [{ ...item, quantity: saved.quantity }] : [];
+        }));
       }
-    } else {
-      // For guest users, just clean up
-      pendingOperationsRef.current.delete(operationKey);
-      
-      // Still handle the "needs sync" case for local consistency
-      if (needsSyncRef.current.has(operationKey)) {
-        const finalQty = needsSyncRef.current.get(operationKey)!;
-        needsSyncRef.current.delete(operationKey);
-        updateQuantity(productId, finalQty, variantId, variantTitle);
-      }
-    }
+    );
   };
 
 
   const clearCart = async () => {
-    setItems([]);
-    try {
-      await apiClearCart();
-    } catch (error) {
-      console.error("Clear cart failed", error);
-      await fetchCart();
-    }
+    clearCountRef.current += 1;
+    pendingRef.current.clear();
+    serverLinesRef.current.clear();
+    commitItems(() => []);
+
+    let failed = false;
+    await enqueue(
+      null,
+      async () => { await apiClearCart(); },
+      (error) => {
+        console.error("Clear cart failed", error);
+        failed = true;
+      }
+    );
+    if (failed) await fetchCart();
   };
 
   return (

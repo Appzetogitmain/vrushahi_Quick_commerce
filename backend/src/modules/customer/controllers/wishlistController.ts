@@ -2,7 +2,7 @@
 import { Request, Response } from 'express';
 import Wishlist from '../../../models/Wishlist';
 import Product from '../../../models/Product';
-import { findSellersWithinRange } from '../../../utils/locationHelper';
+import { findSellersWithinRange, getApprovedSellerIds } from '../../../utils/locationHelper';
 
 export const getWishlist = async (req: Request, res: Response) => {
     try {
@@ -133,7 +133,10 @@ export const removeFromWishlist = async (req: Request, res: Response) => {
         if (wishlist) {
             wishlist.products = wishlist.products.filter(p => p.toString() !== productId);
             await wishlist.save();
-            await wishlist.populate('products');
+            await wishlist.populate({
+                path: 'products',
+                match: { seller: { $in: await getApprovedSellerIds() } }
+            });
         }
 
         return res.status(200).json({

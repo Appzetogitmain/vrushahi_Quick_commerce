@@ -6,6 +6,17 @@ import mongoose from "mongoose";
 import HeaderCategory from "../../../models/HeaderCategory";
 import HomeSection from "../../../models/HomeSection";
 import { cache } from "../../../utils/cache";
+import { getApprovedSellerIds } from "../../../utils/locationHelper";
+
+// Cached category lists depend on which sellers are approved, so they are
+// stored with that set and ignored as soon as it changes.
+type SellerScopedCache = { sellersKey: string; data: any };
+const sellersKeyOf = (ids: mongoose.Types.ObjectId[]) =>
+  ids.map((id) => id.toString()).sort().join(",");
+const getSellerScoped = (cacheKey: string, sellersKey: string) => {
+  const cached = cache.get<SellerScopedCache>(cacheKey);
+  return cached && cached.sellersKey === sellersKey ? cached.data : null;
+};
 
 // Get all categories (public) - with caching
 export const getCategories = async (_req: Request, res: Response) => {
@@ -13,7 +24,9 @@ export const getCategories = async (_req: Request, res: Response) => {
     const cacheKey = "customer-categories-list";
 
     // Try cache first
-    let categories = cache.get(cacheKey);
+    const approvedSellerIds = await getApprovedSellerIds();
+    const sellersKey = sellersKeyOf(approvedSellerIds);
+    let categories = getSellerScoped(cacheKey, sellersKey);
 
     if (!categories) {
       // Fetch all active root categories
@@ -26,7 +39,7 @@ export const getCategories = async (_req: Request, res: Response) => {
         .lean();
 
       // Get count of products per category
-      const activeProductMatch = { status: "Active", publish: true };
+      const activeProductMatch = { status: "Active", publish: true, seller: { $in: approvedSellerIds } };
       
       const categoryCounts = await Product.aggregate([
         { $match: activeProductMatch },
@@ -74,7 +87,7 @@ export const getCategories = async (_req: Request, res: Response) => {
       categories = filteredCategories.filter(Boolean);
 
       // Cache for 10 minutes
-      cache.set(cacheKey, categories, 10 * 60 * 1000);
+      cache.set(cacheKey, { sellersKey, data: categories }, 10 * 60 * 1000);
     }
 
     return res.status(200).json({
@@ -96,7 +109,9 @@ export const getCategoriesWithSubs = async (_req: Request, res: Response) => {
     const cacheKey = "customer-categories-tree";
 
     // Try cache first
-    let categoriesWithSubs = cache.get(cacheKey);
+    const approvedSellerIds = await getApprovedSellerIds();
+    const sellersKey = sellersKeyOf(approvedSellerIds);
+    let categoriesWithSubs = getSellerScoped(cacheKey, sellersKey);
 
     if (categoriesWithSubs) {
       return res.status(200).json({
@@ -110,7 +125,7 @@ export const getCategoriesWithSubs = async (_req: Request, res: Response) => {
       .lean();
 
     // Build product count maps to filter categories/subcategories that actually have products
-    const activeProductMatch = { status: "Active", publish: true };
+    const activeProductMatch = { status: "Active", publish: true, seller: { $in: approvedSellerIds } };
 
     const [categoryCounts, subcategoryCounts] = await Promise.all([
       Product.aggregate([
@@ -173,7 +188,7 @@ export const getCategoriesWithSubs = async (_req: Request, res: Response) => {
     ).then((list) => list.filter(Boolean));
 
     // Cache for 10 minutes
-    cache.set(cacheKey, categoriesWithSubs, 10 * 60 * 1000);
+    cache.set(cacheKey, { sellersKey, data: categoriesWithSubs }, 10 * 60 * 1000);
 
     return res.status(200).json({
       success: true,

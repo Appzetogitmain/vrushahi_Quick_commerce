@@ -13,11 +13,12 @@ import Banner from "../../../models/Banner";
 import AppSettings from "../../../models/AppSettings";
 import mongoose from "mongoose";
 import { cache } from "../../../utils/cache";
-import { findSellersWithinRange } from "../../../utils/locationHelper";
+import { findSellersWithinRange, getApprovedSellerIds } from "../../../utils/locationHelper";
 
 // Helper function to fetch data for a home section based on its configuration
 async function fetchSectionData(
   section: any,
+  approvedSellerIds: mongoose.Types.ObjectId[],
   nearbySellerIds?: mongoose.Types.ObjectId[],
 ): Promise<any[]> {
   try {
@@ -95,6 +96,7 @@ async function fetchSectionData(
       const query: any = {
         status: "Active",
         publish: true,
+        seller: { $in: approvedSellerIds },
         // Exclude shop-by-store-only products from home sections
         $or: [
           { isShopByStoreOnly: { $ne: true } },
@@ -220,6 +222,9 @@ export const getHomeContent = async (req: Request, res: Response) => {
     const userLat = latitude ? parseFloat(latitude as string) : null;
     const userLng = longitude ? parseFloat(longitude as string) : null;
 
+    // Only products of approved sellers may appear anywhere on the home page
+    const approvedSellerIds = await getApprovedSellerIds();
+
     let nearbySellerIds: mongoose.Types.ObjectId[] = [];
     if (userLat !== null && userLng !== null) {
       nearbySellerIds = await findSellersWithinRange(userLat, userLng);
@@ -247,6 +252,7 @@ export const getHomeContent = async (req: Request, res: Response) => {
           category: categoryId,
           status: "Active",
           publish: true,
+          seller: { $in: approvedSellerIds },
         };
 
         // Fetch 4 active products from the category for preview images
@@ -381,6 +387,7 @@ export const getHomeContent = async (req: Request, res: Response) => {
           match: {
             status: "Active",
             publish: true,
+            seller: { $in: approvedSellerIds },
             // Removed location filter to show preview images irrespective of radius
           },
         })
@@ -403,7 +410,7 @@ export const getHomeContent = async (req: Request, res: Response) => {
         );
 
         const discountedProducts = await Product.aggregate([
-          { $match: { status: "Active", publish: true } },
+          { $match: { status: "Active", publish: true, seller: { $in: approvedSellerIds } } },
           {
             $addFields: {
               _variationDiscount: {
@@ -589,6 +596,7 @@ export const getHomeContent = async (req: Request, res: Response) => {
     const foodProductsQuery: any = {
       status: "Active",
       publish: true,
+      seller: { $in: approvedSellerIds },
     };
 
     const foodProducts = await Product.find(foodProductsQuery)
@@ -738,7 +746,7 @@ export const getHomeContent = async (req: Request, res: Response) => {
     // Fetch data for each section
     const dynamicSections = await Promise.all(
       homeSections.map(async (section: any) => {
-        const sectionData = await fetchSectionData(section, nearbySellerIds);
+        const sectionData = await fetchSectionData(section, approvedSellerIds, nearbySellerIds);
         return {
           id: section._id.toString(),
           title: section.title,
@@ -801,6 +809,17 @@ export const getHomeContent = async (req: Request, res: Response) => {
         // Cache null result for 1 minute to prevent repeated DB queries
         cache.set(promoStripCacheKey, null, 60 * 1000);
       }
+    }
+
+    // Checked after the cache so a seller's status change applies immediately
+    if (promoStrip?.featuredProducts) {
+      const approvedIds = new Set(approvedSellerIds.map((id) => id.toString()));
+      promoStrip = {
+        ...promoStrip,
+        featuredProducts: promoStrip.featuredProducts.filter(
+          (p: any) => p?.seller && approvedIds.has(p.seller.toString()),
+        ),
+      };
     }
 
     // Fetch banners from database
@@ -912,6 +931,7 @@ export const getGlobalSearch = async (req: Request, res: Response) => {
     const productSearchQuery: any = {
       status: "Active",
       publish: true,
+      seller: { $in: await getApprovedSellerIds() },
       $or: [
         { productName: { $regex: query, $options: "i" } },
         { tags: { $in: [new RegExp(query, "i")] } }

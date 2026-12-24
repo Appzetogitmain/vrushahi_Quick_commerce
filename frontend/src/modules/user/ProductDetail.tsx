@@ -19,6 +19,7 @@ import { getAddresses, Address } from "../../services/api/customerAddressService
 import WishlistButton from "../../components/WishlistButton";
 import StarRating from "../../components/ui/StarRating";
 import { calculateProductPrice } from "../../utils/priceUtils";
+import { getItemKey, getLineKey } from "../../utils/cartLines";
 import ProductCard from "./components/ProductCard";
 import { Search, ShoppingCart, ArrowLeft, Heart, Truck, MapPin, ChevronRight, Share2, Info, Package, Home, Store, Star, DoorOpen, RotateCcw, Banknote, ShieldCheck, X, Check } from "lucide-react";
 import CartIconButton from "../../components/CartIconButton";
@@ -257,37 +258,10 @@ export default function ProductDetail() {
     }
   };
 
-  // Get quantity in cart - check by product ID and variant if available
+  // Get quantity in cart of the selected variant only
+  const selectedLineKey = getLineKey(product, selectedVariant?._id, variantTitle);
   const cartItem = product
-    ? cart.items.find((item) => {
-      if (!item?.product) return false;
-      const itemProductId = item.product.id || item.product._id;
-      const productId = product.id || product._id;
-
-      if (itemProductId !== productId) return false;
-
-      // If product has variations, we need to match the selected one
-      if (product.variations && product.variations.length > 0) {
-        if (selectedVariant) {
-          const itemVariantId =
-            (item.product as any).variantId ||
-            (item.product as any).selectedVariant?._id;
-          const itemVariantTitle =
-            (item.product as any).variantTitle || (item.product as any).pack;
-
-          return (
-            itemVariantId === selectedVariant._id ||
-            itemVariantTitle === variantTitle ||
-            (itemVariantId && itemVariantId === variantTitle)
-          );
-        }
-        // If product has variations but none selected (shouldn't happen), don't match
-        return false;
-      }
-
-      // If product has NO variations, any item with this product ID in cart is a match
-      return true;
-    })
+    ? cart.items.find((item) => item?.product && getItemKey(item) === selectedLineKey)
     : null;
   const inCartQty = cartItem?.quantity || 0;
 
@@ -1186,7 +1160,8 @@ export default function ProductDetail() {
               }
               // Prepare item for direct checkout (Buy Now)
               const buyNowItem = {
-                product: product,
+                // Label it with the chosen variant (product.pack is always the first one)
+                product: { ...product, pack: variantTitle, variantId: selectedVariant?._id, variantTitle },
                 quantity: 1,
                 variant: selectedVariant ? (selectedVariant._id || selectedVariant.value || selectedVariant.title) : undefined
               };

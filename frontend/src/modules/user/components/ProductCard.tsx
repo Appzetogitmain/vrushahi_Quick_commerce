@@ -11,6 +11,7 @@ import Button from '../../../components/ui/button';
 import Badge from '../../../components/ui/badge';
 import StarRating from '../../../components/ui/StarRating';
 import { calculateProductPrice } from '../../../utils/priceUtils';
+import { getProductLines } from '../../../utils/cartLines';
 import { getImageUrl, getSquareImageUrl } from '../../../services/api/uploadService';
 
 
@@ -123,13 +124,11 @@ function ProductCardInner({
     }
   };
 
-  const cartItem = cart?.items?.find((item) => {
-    if (!item?.product) return false;
-    const itemProductId = String(item.product.id || item.product._id);
-    const componentProductId = String((product as any).id || product._id);
-    return itemProductId === componentProductId;
-  });
-  const inCartQty = cartItem?.quantity || 0;
+  // A product can be in the cart several times, once per variant
+  const cartLines = getProductLines(cart?.items || [], (product as any).id || product._id);
+  const cartItem = cartLines[0];
+  const inCartQty = cartLines.reduce((sum, item) => sum + (item.quantity || 0), 0);
+  const hasMultipleVariants = (product.variations?.length || 0) > 1;
 
   // Get Price and MRP using utility
   const { displayPrice, mrp, discount } = calculateProductPrice(product);
@@ -242,6 +241,13 @@ function ProductCardInner({
       return;
     }
 
+    // Several variants in the cart: let the user pick which one to reduce
+    if (cartLines.length > 1) {
+      navigate(`/product/${String((product as any).id || product._id)}`);
+      showToast('Please select the variant to change', 'info');
+      return;
+    }
+
     try {
       const productId = String((product as any).id || product._id);
       const variantId = (cartItem?.product as any)?.variantId || (cartItem?.product as any)?.selectedVariant?._id || cartItem?.variant;
@@ -258,6 +264,13 @@ function ProductCardInner({
 
     // Check if product is available in user's location
     if (product.isAvailable === false) {
+      return;
+    }
+
+    // Let the user choose, so the other variants can be added too
+    if (hasMultipleVariants) {
+      navigate(`/product/${String((product as any).id || product._id)}`);
+      showToast('Please select a variant to add to cart', 'info');
       return;
     }
 
@@ -440,7 +453,9 @@ function ProductCardInner({
 
         {/* Selected / Default Variant Display */}
         <p className="text-[11px] text-gray-500 font-medium mb-0.5 h-[15px] truncate">
-          {inCartQty > 0
+          {cartLines.length > 1
+            ? `${cartLines.length} variants in cart`
+            : inCartQty > 0
             ? (cartItem?.product as any)?.variantTitle || (cartItem?.product as any)?.netQuantity || (cartItem?.product as any)?.pack || ""
             : product.variations && product.variations.length > 0
               ? product.variations[0].title || product.variations[0].value || (product.variations[0].name === 'Variation' ? '' : product.variations[0].name) || (product as any).netQuantity || ""

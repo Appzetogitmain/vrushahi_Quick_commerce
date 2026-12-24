@@ -3,7 +3,7 @@ import { Request, Response } from 'express';
 import Cart from '../../../models/Cart';
 import CartItem from '../../../models/CartItem';
 import Product from '../../../models/Product';
-import { findSellersWithinRange } from '../../../utils/locationHelper';
+import { findSellersWithinRange, getApprovedSellerIds } from '../../../utils/locationHelper';
 import mongoose from 'mongoose';
 
 import Seller from '../../../models/Seller';
@@ -144,6 +144,21 @@ const calculateDeliveryStuff = async (total: number, items: any[], userLat: numb
     };
 };
 
+// Cart items as the app shows them. Items that cannot be delivered to the location
+// stay in the list, marked isDeliverable: false (null = location not known).
+const getCartItemsForResponse = async (updatedCart: any, nearbySellerIds: mongoose.Types.ObjectId[] | null) => {
+    const approvedSellerIds = new Set((await getApprovedSellerIds()).map(id => id.toString()));
+    const nearby = nearbySellerIds && new Set(nearbySellerIds.map(id => id.toString()));
+
+    return ((updatedCart?.items as any[]) || [])
+        .filter(({ product }) =>
+            product && product.status === 'Active' && product.publish && approvedSellerIds.has(product.seller?.toString()))
+        .map(item => {
+            const plain = item.toObject ? item.toObject() : item;
+            return nearby ? { ...plain, isDeliverable: nearby.has(item.product.seller.toString()) } : plain;
+        });
+};
+
 // Get current user's cart
 export const getCart = async (req: Request, res: Response) => {
     try {
@@ -164,6 +179,8 @@ export const getCart = async (req: Request, res: Response) => {
         }
 
         const nearbySellerIds = await findSellersWithinRange(userLat, userLng);
+
+        const approvedSellerIds = new Set((await getApprovedSellerIds()).map(id => id.toString()));
 
         let cart = await Cart.findOne({ customer: userId }).populate({
             path: 'items',
@@ -186,7 +203,8 @@ export const getCart = async (req: Request, res: Response) => {
 
         for (const item of (cart.items as any)) {
             const product = item.product;
-            if (product && product.status === 'Active' && product.publish) {
+            // Items of sellers who are not approved are hidden, like unpublished products
+            if (product && product.status === 'Active' && product.publish && approvedSellerIds.has(product.seller?.toString())) {
                 // ======== AUTO-FIX: null variation for products with variations ========
                 if ((!item.variation || item.variation === null) && product.variations && product.variations.length > 0) {
                     const firstVariant = product.variations[0] as any;
@@ -414,20 +432,17 @@ export const addToCart = async (req: Request, res: Response) => {
             }
         });
 
-        const filteredItems = (updatedCart?.items as any[] || []).filter(item => {
-            const prod = item.product;
-            return prod && nearbySellerIds.some(id => id.toString() === prod.seller.toString());
-        });
+        const cartItems = await getCartItemsForResponse(updatedCart, nearbySellerIds);
 
-        // Calculate fees
-        const fees = await calculateDeliveryStuff(cart.total, filteredItems, userLat, userLng);
+        // Calculate fees only for deliverable items
+        const fees = await calculateDeliveryStuff(cart.total, cartItems.filter(item => item.isDeliverable), userLat, userLng);
 
         return res.status(200).json({
             success: true,
             message: 'Item added to cart',
             data: {
                 ...updatedCart?.toObject(),
-                items: filteredItems,
+                items: cartItems,
                 total: cart.total,
                 ...fees
             }
@@ -477,14 +492,17 @@ export const updateCartItem = async (req: Request, res: Response) => {
             return res.status(404).json({ success: false, message: 'Item not found in cart' });
         }
 
-        // Verify item is still available at location
+        // The quantity can be changed for any location: undeliverable items are marked in
+        // the reply and refused when the order is placed. Only products no longer sold are refused here.
         const product = cartItem.product as any;
-        const isAvailable = product && nearbySellerIds.some(id => id.toString() === product.seller.toString());
+        const approvedSellerIds = await getApprovedSellerIds();
+        const isSold = product && product.status === 'Active' && product.publish &&
+            approvedSellerIds.some(id => id.toString() === product.seller?.toString());
 
-        if (!isAvailable) {
+        if (!isSold) {
             return res.status(403).json({
                 success: false,
-                message: 'This item is no longer available in your location'
+                message: 'This item is no longer available'
             });
         }
 
@@ -507,20 +525,17 @@ export const updateCartItem = async (req: Request, res: Response) => {
             }
         });
 
-        const filteredItems = (updatedCart?.items as any[] || []).filter(item => {
-            const prod = item.product;
-            return prod && nearbySellerIds.some(id => id.toString() === prod.seller.toString());
-        });
+        const cartItems = await getCartItemsForResponse(updatedCart, nearbySellerIds);
 
-        // Calculate fees
-        const fees = await calculateDeliveryStuff(cart.total, filteredItems, userLat, userLng);
+        // Calculate fees only for deliverable items
+        const fees = await calculateDeliveryStuff(cart.total, cartItems.filter(item => item.isDeliverable), userLat, userLng);
 
         return res.status(200).json({
             success: true,
             message: 'Cart updated',
             data: {
                 ...updatedCart?.toObject(),
-                items: filteredItems,
+                items: cartItems,
                 total: cart.total,
                 ...fees
             }
@@ -557,7 +572,8 @@ export const removeFromCart = async (req: Request, res: Response) => {
 
         // Calculate total with location if provided
         let nearbySellerIds: mongoose.Types.ObjectId[] = [];
-        if (userLat !== null && userLng !== null && !isNaN(userLat) && !isNaN(userLng)) {
+        const hasLocation = userLat !== null && userLng !== null && !isNaN(userLat) && !isNaN(userLng);
+        if (hasLocation) {
             nearbySellerIds = await findSellersWithinRange(userLat, userLng);
         }
 
@@ -573,23 +589,17 @@ export const removeFromCart = async (req: Request, res: Response) => {
             }
         });
 
-        const filteredItems = (updatedCart?.items as any[] || []).filter(item => {
-            const prod = item.product;
-            if (nearbySellerIds.length > 0) {
-                return prod && nearbySellerIds.some(id => id.toString() === prod.seller.toString());
-            }
-            return true; // If no location provided for removal, just return all (though getCart will filter)
-        });
+        const cartItems = await getCartItemsForResponse(updatedCart, hasLocation ? nearbySellerIds : null);
 
         // Calculate fees
-        const fees = await calculateDeliveryStuff(cart.total, filteredItems, userLat, userLng);
+        const fees = await calculateDeliveryStuff(cart.total, cartItems.filter(item => item.isDeliverable !== false), userLat, userLng);
 
         return res.status(200).json({
             success: true,
             message: 'Item removed from cart',
             data: {
                 ...updatedCart?.toObject(),
-                items: filteredItems,
+                items: cartItems,
                 total: cart.total,
                 ...fees
             }

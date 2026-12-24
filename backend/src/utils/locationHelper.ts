@@ -30,6 +30,15 @@ export function calculateDistance(
 }
 
 /**
+ * IDs of sellers whose stores and products customers may see.
+ * Pending, rejected, blocked, deleted and payment-pending sellers are left out.
+ */
+export async function getApprovedSellerIds(): Promise<mongoose.Types.ObjectId[]> {
+  const sellers = await Seller.find({ status: "Approved" }).select("_id").lean();
+  return sellers.map((seller) => seller._id as mongoose.Types.ObjectId);
+}
+
+/**
  * Find sellers whose service radius covers the user's location
  * @param userLat User's latitude
  * @param userLng User's longitude
