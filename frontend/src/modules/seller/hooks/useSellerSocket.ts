@@ -86,6 +86,11 @@ export const useSellerSocket = (onNotificationReceived?: (notification: SellerNo
             }
         });
 
+        // Account notifications, e.g. approved or rejected by the admin
+        newSocket.on('new-seller-notification', (notification) => {
+            window.dispatchEvent(new CustomEvent('seller_notification_received', { detail: notification }));
+        });
+
         // Listen for account deletion event
         newSocket.on('seller-account-deleted', (data) => {
             console.error('❌ Seller account deleted by admin:', data);

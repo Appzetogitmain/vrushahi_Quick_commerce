@@ -30,6 +30,23 @@ export default function AdminHeader({
     userType: "Admin" 
   });
 
+  // Show a browser alert once per notification
+  const showBrowserAlert = (notif: Notification) => {
+    if (notifiedIdsRef.current.has(notif._id)) return;
+    notifiedIdsRef.current.add(notif._id);
+    if (!("Notification" in window) || window.Notification.permission !== "granted") return;
+    try {
+      new window.Notification("Vrushahi Admin: " + notif.title, {
+        body: notif.message,
+        icon: vrushahiLogo,
+        tag: notif._id, // Same tag as the push message, so it is not shown twice
+      });
+    } catch (err) {
+      // Android Chrome does not allow this; the push message covers it there
+      console.warn("Could not show browser alert:", err);
+    }
+  };
+
   const isActive = (path: string) => location.pathname.includes(path);
 
   useEffect(() => {
@@ -50,27 +67,8 @@ export default function AdminHeader({
       try {
         const response = await getNotifications({ limit: 10 });
         if (response.success && response.data) {
-          const fetchedNotifs = response.data;
-          setNotifications(fetchedNotifs);
-          
-          // Check for new unread notifications to trigger push notifications
-          if ("Notification" in window && Notification.permission === "granted") {
-            fetchedNotifs.forEach(notif => {
-              if (!notif.isRead && !notifiedIdsRef.current.has(notif._id)) {
-                // Show native push notification
-                new window.Notification("Vrushahi Admin: " + notif.title, {
-                  body: notif.message,
-                  icon: vrushahiLogo
-                });
-                notifiedIdsRef.current.add(notif._id);
-              }
-            });
-          } else {
-             // Just track them so we don't spam if permission is granted later
-             fetchedNotifs.forEach(notif => {
-               if (!notif.isRead) notifiedIdsRef.current.add(notif._id);
-             });
-          }
+          setNotifications(response.data);
+          response.data.filter((n) => !n.isRead).forEach(showBrowserAlert);
         }
       } catch (err) {
         console.error("Failed to fetch notifications:", err);
@@ -79,8 +77,11 @@ export default function AdminHeader({
 
     document.addEventListener("mousedown", handleClickOutside);
     fetchRecentNotifications();
-    
+    // Socket events are instant; this catches anything missed while disconnected
+    const interval = setInterval(fetchRecentNotifications, 30000);
+
     return () => {
+      clearInterval(interval);
       document.removeEventListener("mousedown", handleClickOutside);
     };
   }, []);
@@ -101,13 +102,7 @@ export default function AdminHeader({
         return [notif, ...prev].slice(0, 10);
       });
 
-      // Trigger native browser push notification
-      if ("Notification" in window && window.Notification.permission === "granted") {
-        new window.Notification("Vrushahi Admin: " + notif.title, {
-          body: notif.message,
-          icon: vrushahiLogo,
-        });
-      }
+      showBrowserAlert(notif);
     };
 
     // In case socket is already connected when component mounts
@@ -276,7 +271,14 @@ export default function AdminHeader({
                 <div className="overflow-y-auto flex-1 max-h-64 divide-y divide-neutral-100">
                   {notifications.length > 0 ? (
                     notifications.map(notif => (
-                      <div key={notif._id} className={`p-3 text-sm ${!notif.isRead ? 'bg-teal-50/50' : 'bg-white'}`}>
+                      <div
+                        key={notif._id}
+                        onClick={() => {
+                          if (!notif.link?.startsWith("/")) return;
+                          navigate(notif.link);
+                          setShowNotificationsDropdown(false);
+                        }}
+                        className={`p-3 text-sm ${!notif.isRead ? 'bg-teal-50/50' : 'bg-white'} ${notif.link?.startsWith("/") ? 'cursor-pointer hover:bg-neutral-50' : ''}`}>
                         <div className="font-semibold text-neutral-800 mb-1">{notif.title}</div>
                         <div className="text-neutral-600 line-clamp-2">{notif.message}</div>
                         <div className="text-xs text-neutral-400 mt-1">

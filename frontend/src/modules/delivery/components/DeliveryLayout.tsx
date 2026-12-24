@@ -7,6 +7,7 @@ import { getDeliveryProfile } from '../../../services/api/delivery/deliveryServi
 import { useDeliveryOrderNotifications } from '../../../hooks/useDeliveryOrderNotifications';
 import OrderNotificationCard from './OrderNotificationCard';
 import { AnimatePresence } from 'framer-motion';
+import { useToast } from '../../../context/ToastContext';
 
 interface DeliveryLayoutContentProps {
   children: ReactNode;
@@ -16,6 +17,7 @@ function DeliveryLayoutContent({ children }: DeliveryLayoutContentProps) {
   const navigate = useNavigate();
   const { isOnline } = useDeliveryStatus();
   const { setUserName } = useDeliveryUser();
+  const { showToast } = useToast();
   const {
     currentNotification,
     acceptOrder,
@@ -36,6 +38,20 @@ function DeliveryLayoutContent({ children }: DeliveryLayoutContentProps) {
 
     fetchProfile();
   }, [setUserName]);
+
+  useEffect(() => {
+    const handleNotification = (event: Event) => {
+      const notification = (event as CustomEvent).detail;
+      if (!notification?.title) return;
+      showToast(
+        `${notification.title}: ${notification.message}`,
+        notification.type === 'Success' ? 'success' : notification.type === 'Error' ? 'error' : 'info',
+        6000
+      );
+    };
+    window.addEventListener('delivery_notification_received', handleNotification);
+    return () => window.removeEventListener('delivery_notification_received', handleNotification);
+  }, [showToast]);
 
   return (
     <div className={`flex flex-col min-h-screen bg-neutral-100 transition-all duration-300 ${!isOnline ? 'grayscale' : ''}`}>

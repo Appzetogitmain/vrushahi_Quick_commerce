@@ -5,7 +5,6 @@ import {
   verifyOTP,
 } from "../../../services/api/auth/deliveryAuthService";
 import OTPInput from "../../../components/OTPInput";
-import PolicyModal from "../../../components/PolicyModal";
 import { useAuth } from "../../../context/AuthContext";
 import { removeAuthToken } from "../../../services/api/config";
 import deliveryLogo from "@assets/vrumarket-logo/WhatsApp_Image_2026-07-29_at_16.30.56-removebg-preview (1).png";
@@ -19,8 +18,6 @@ export default function DeliveryLogin() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [isNotRegistered, setIsNotRegistered] = useState(false);
-  const [showPolicy, setShowPolicy] = useState(false);
-  const [policyType, setPolicyType] = useState<{ type: 'customer' | 'delivery' | 'seller', title?: string }>({ type: 'delivery' });
   const [resendTimer, setResendTimer] = useState(0);
 
   useEffect(() => {
@@ -239,10 +236,7 @@ export default function DeliveryLogin() {
             <p className="text-[11px] text-neutral-400 font-medium px-8 leading-relaxed">
               By logging in, you agree to our{" "}
               <button
-                onClick={() => {
-                  setPolicyType({ type: 'delivery', title: 'Terms' });
-                  setShowPolicy(true);
-                }}
+                onClick={() => navigate("/delivery/terms-and-conditions")}
                 className="text-green-600 hover:underline font-bold"
               >
                 Terms & Conditions
@@ -271,15 +265,6 @@ export default function DeliveryLogin() {
             </p>
           </div>
         </div>
-
-      <PolicyModal 
-        isOpen={showPolicy}
-        onClose={() => setShowPolicy(false)}
-        type={policyType.type}
-        titleSearch={policyType.title}
-      />
-
-
 
     </div>
   );

@@ -14,7 +14,6 @@ import {
 } from "../../../services/api/headerCategoryService";
 import LocationPickerMap from "../../../components/LocationPickerMap";
 import FileUpload from "../../../components/FileUpload";
-import PolicyModal from "../../../components/PolicyModal";
 import { useToast } from "../../../context/ToastContext";
 import { validateEmail } from "../../../utils/validation";
 const sellerLogo = "/assets/WhatsApp_Image_2026-07-29_at_16.30.58-removebg-preview.png";
@@ -23,49 +22,100 @@ import { getActiveSubscriptionPlans } from "../../../services/api/subscription/s
 
 type Step = 1 | 2 | 3 | 4 | 5 | 6 | 7; // 7 is success step
 
+const EMPTY_FORM = {
+  sellerName: "",
+  mobile: "",
+  email: "",
+  storeName: "",
+  categories: [] as string[],
+  address: "",
+  city: "",
+  searchLocation: "",
+  latitude: "",
+  longitude: "",
+  serviceRadiusKm: "10",
+  idProof: "",
+  profile: "",
+  storeImage: "",
+  businessLicense: "",
+  fssaiLicNo: "",
+  gstNumber: "",
+  workingHours: {
+    open: "09:00",
+    close: "21:00",
+    workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+  },
+  businessModel: "",
+  selectedPlanId: "",
+};
+
+// The sign up progress is kept in sessionStorage so that a page refresh (or a
+// visit to the Privacy Policy page) returns to the same step with the same
+// details. The browser deletes it when the tab is closed.
+const DRAFT_KEY = "sellerSignUpDraft";
+
+const loadDraft = () => {
+  const empty = {
+    currentStep: 1 as Step,
+    isOTPVerified: false,
+    showOTPFields: false,
+    currentPlanIndex: 0,
+    formData: EMPTY_FORM,
+  };
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "null");
+    if (!saved) return empty;
+    return {
+      ...empty,
+      ...saved,
+      formData: { ...EMPTY_FORM, ...saved.formData },
+    } as typeof empty;
+  } catch {
+    return empty;
+  }
+};
+
+const clearDraft = () => {
+  try {
+    sessionStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // Storage unavailable - nothing to clear
+  }
+};
+
 export default function SellerSignUp() {
   const navigate = useNavigate();
   const { login } = useAuth();
   const { showToast } = useToast();
   
-  const [currentStep, setCurrentStep] = useState<Step>(1);
-  const [isOTPVerified, setIsOTPVerified] = useState(false);
-  const [showOTPFields, setShowOTPFields] = useState(false);
+  const [savedDraft] = useState(loadDraft);
+  const [currentStep, setCurrentStep] = useState<Step>(savedDraft.currentStep);
+  const [isOTPVerified, setIsOTPVerified] = useState(savedDraft.isOTPVerified);
+  const [showOTPFields, setShowOTPFields] = useState(savedDraft.showOTPFields);
   const [fssaiError, setFssaiError] = useState<string | null>(null);
   const [gstError, setGstError] = useState<string | null>(null);
   
-  const [formData, setFormData] = useState({
-    sellerName: "",
-    mobile: "",
-    email: "",
-    storeName: "",
-    categories: [] as string[],
-    address: "",
-    city: "",
-    searchLocation: "",
-    latitude: "",
-    longitude: "",
-    serviceRadiusKm: "10",
-    idProof: "",
-    profile: "",
-    storeImage: "",
-    businessLicense: "",
-    fssaiLicNo: "",
-    gstNumber: "",
-    workingHours: {
-      open: "09:00",
-      close: "21:00",
-      workingDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-    },
-    businessModel: "",
-    selectedPlanId: "",
-  });
+  const [formData, setFormData] = useState(savedDraft.formData);
 
   const [subscriptionPlans, setSubscriptionPlans] = useState<any[]>([]);
-  const [currentPlanIndex, setCurrentPlanIndex] = useState(0);
+  const [currentPlanIndex, setCurrentPlanIndex] = useState(savedDraft.currentPlanIndex);
 
-  const [showPolicy, setShowPolicy] = useState(false);
-  const [policyType, setPolicyType] = useState<{ type: 'customer' | 'delivery' | 'seller', title?: string }>({ type: 'seller' });
+  // Save progress on every change; step 7 means registration is complete
+  useEffect(() => {
+    if (currentStep === 7) {
+      clearDraft();
+      return;
+    }
+    try {
+      sessionStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({ currentStep, isOTPVerified, showOTPFields, currentPlanIndex, formData })
+      );
+    } catch {
+      // Storage unavailable - the form still works, it just won't survive a refresh
+    }
+  }, [currentStep, isOTPVerified, showOTPFields, currentPlanIndex, formData]);
+
 
   const [loading, setLoading] = useState(false);
   const [categories, setCategories] = useState<HeaderCategory[]>([]);
@@ -321,6 +371,7 @@ export default function SellerSignUp() {
     try {
       const response = await register(formData);
       if (response.success) {
+        clearDraft();
         showToast("Registration successful!", "success");
         
         // Log in automatically
@@ -341,7 +392,7 @@ export default function SellerSignUp() {
   };
 
   const StepIndicator = () => (
-    <div className="flex items-center justify-between mb-8 px-4">
+    <div className="shrink-0 flex items-center justify-between px-4 pt-1 pb-4 border-b border-neutral-100">
       {[1, 2, 3, 4, 5, 6].map((step) => (
         <div key={step} className="flex items-center flex-1 last:flex-none">
           <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold transition-all duration-300 ${
@@ -397,20 +448,20 @@ export default function SellerSignUp() {
   }
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-green-50 via-white to-teal-50 flex flex-col items-center justify-center px-4 py-8">
-      <div className="w-full max-w-md bg-white rounded-[2.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.08)] overflow-hidden border border-white/50 animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <div className="h-[100dvh] bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-green-50 via-white to-teal-50 flex flex-col items-center justify-center px-4 py-4 sm:py-8">
+      <div className="w-full max-w-md max-h-full flex flex-col bg-white rounded-[2.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.08)] overflow-hidden border border-white/50 animate-in fade-in slide-in-from-bottom-4 duration-500">
         
-        {/* Header */}
-        <div className="px-8 pt-10 pb-6 text-center">
-          <img src={sellerLogo} alt="vrushahi" className="h-32 w-auto mx-auto mb-4 object-contain" />
+        {/* Header and step indicator - stay fixed while the form below scrolls */}
+        <div className="shrink-0 px-8 pt-6 pb-4 text-center">
+          <img src={sellerLogo} alt="vrushahi" className="h-20 sm:h-28 w-auto mx-auto mb-3 object-contain" />
           <h1 className="text-2xl font-bold text-neutral-800">Explore New Opportunities</h1>
           <p className="text-neutral-500 text-sm mt-1">Hyperlocal Multi-Vendor Onboarding</p>
         </div>
 
         <StepIndicator />
 
-        {/* Form Body */}
-        <div className="px-8 pb-10">
+        {/* Form Body - keyed by step so each step starts at the top */}
+        <div key={currentStep} className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-hide px-8 pt-6 pb-10">
           <div className="space-y-6">
             {/* Step 1: Basic Info */}
             {currentStep === 1 && (
@@ -492,10 +543,7 @@ export default function SellerSignUp() {
                   <p className="text-[11px] text-neutral-400 font-medium px-4 leading-relaxed">
                     By proceeding, you agree to our{" "}
                     <button
-                      onClick={() => {
-                        setPolicyType({ type: 'seller', title: 'Terms' });
-                        setShowPolicy(true);
-                      }}
+                      onClick={() => navigate("/seller/terms-and-conditions")}
                       className="text-green-600 hover:underline font-bold"
                     >
                       Terms & Conditions
@@ -933,12 +981,6 @@ export default function SellerSignUp() {
         </div>
       </div>
 
-      <PolicyModal 
-        isOpen={showPolicy}
-        onClose={() => setShowPolicy(false)}
-        type={policyType.type}
-        titleSearch={policyType.title}
-      />
     </div>
   );
 }

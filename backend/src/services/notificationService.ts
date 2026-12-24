@@ -66,9 +66,9 @@ export const sendNotification = async (
     } else if (recipientType === "Customer") {
       globalIO.to(`customer-notifications-${recipientId}`).emit("new-customer-notification", payload);
     } else if (recipientType === "Seller") {
-      globalIO.to(`seller-notifications-${recipientId}`).emit("new-seller-notification", payload);
+      globalIO.to(`seller-${recipientId}`).emit("new-seller-notification", payload);
     } else if (recipientType === "Delivery") {
-      globalIO.to(`delivery-notifications-${recipientId}`).emit("new-delivery-notification", payload);
+      globalIO.to(`delivery-${recipientId}`).emit("new-delivery-notification", payload);
     }
   }
 
@@ -136,6 +136,13 @@ export const sendBroadcastNotification = async (
       break;
   }
 
+  // Each admin gets their own saved notification, socket event and push
+  if (recipientType === "Admin") {
+    return Promise.all(
+      userIds.map((userId) => sendNotification("Admin", userId, title, message, options))
+    );
+  }
+
   // Create notifications for all users
   const notifications = await Promise.all(
     userIds.map((userId) =>
@@ -157,9 +164,7 @@ export const sendBroadcastNotification = async (
   // Emit broadcast socket event
   if (notifications.length > 0 && globalIO) {
     const payload = formatNotificationForSocket(notifications[0]);
-    if (recipientType === "Admin") {
-      globalIO.to("admin-notifications-all").emit("new-admin-notification", payload);
-    } else if (recipientType === "Customer") {
+    if (recipientType === "Customer") {
       globalIO.emit("new-customer-notification", payload);
     }
   }
@@ -254,4 +259,108 @@ export const sendProductApprovalNotification = async (
     link: `/products/${productId}`,
     priority: "Medium",
   });
+};
+
+/**
+ * Tell all admins that a seller or delivery partner is waiting for approval.
+ * Never throws, so a notification problem cannot break the registration.
+ */
+export const notifyAdminsOfApprovalRequest = async (
+  applicantType: "Seller" | "Delivery",
+  applicantName: string,
+  isResubmission = false
+) => {
+  const label = applicantType === "Seller" ? "Seller" : "Delivery Partner";
+  try {
+    await sendBroadcastNotification(
+      "Admin",
+      isResubmission ? `${label} Resubmitted for Approval` : `New ${label} Registration`,
+      `${label} "${applicantName}" has ${isResubmission ? "resubmitted their profile" : "registered"} and is pending approval.`,
+      {
+        type: "System",
+        link: applicantType === "Seller" ? "/admin/manage-seller/list" : "/admin/delivery-boy/manage",
+        priority: "High",
+      }
+    );
+  } catch (err) {
+    console.error(`Error notifying admins of ${label} approval request:`, err);
+  }
+};
+
+/**
+ * Tell a delivery partner that the admin approved or rejected their account.
+ * Only sends when the status really changed. Never throws, so a notification
+ * problem cannot break the status update.
+ */
+export const notifyDeliveryAccountStatus = async (
+  deliveryId: string,
+  previousStatus: string | undefined,
+  newStatus: string,
+  rejectionReason?: string
+) => {
+  if (previousStatus === newStatus) return;
+  try {
+    if (newStatus === "Active") {
+      await sendNotification(
+        "Delivery",
+        deliveryId,
+        "Account Approved",
+        "Your delivery partner account has been approved. You can now go online and start accepting orders.",
+        { type: "Success", link: "/delivery", priority: "High" }
+      );
+    } else if (newStatus === "Rejected") {
+      await sendNotification(
+        "Delivery",
+        deliveryId,
+        "Account Rejected",
+        rejectionReason || "Your application was rejected. Please check your documents and try again.",
+        { type: "Error", link: "/delivery/profile", priority: "High" }
+      );
+    }
+  } catch (err) {
+    console.error(`Error notifying delivery partner ${deliveryId} of status change:`, err);
+  }
+};
+
+/**
+ * Tell a seller that the admin approved or rejected their account.
+ * Only sends when the status really changed. Never throws, so a notification
+ * problem cannot break the status update.
+ */
+export const notifySellerAccountStatus = async (
+  sellerId: string,
+  previousStatus: string | undefined,
+  newStatus: string,
+  rejectionReason?: string
+) => {
+  if (previousStatus === newStatus) return;
+  try {
+    if (newStatus === "Approved") {
+      await sendNotification(
+        "Seller",
+        sellerId,
+        "Store Approved",
+        "Your store has been approved. Your products can now be seen by customers when your shop is open.",
+        { type: "Success", link: "/seller", priority: "High" }
+      );
+    } else if (newStatus === "Payment Pending") {
+      await sendNotification(
+        "Seller",
+        sellerId,
+        "Store Approved - Payment Required",
+        "Your store has been approved. Please pay for your subscription plan to activate it.",
+        { type: "Payment", link: "/seller/subscription", priority: "High" }
+      );
+    } else if (newStatus === "Rejected") {
+      await sendNotification(
+        "Seller",
+        sellerId,
+        "Store Rejected",
+        rejectionReason || "Your application was rejected. Please check your details and documents, then resubmit.",
+        { type: "Error", link: "/seller", priority: "High" }
+      );
+    }
+  } catch (err) {
+    console.error(`Error notifying seller ${sellerId} of status change:`, err);
+  }
 };

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 
 import { useNavigate } from "react-router-dom";
 import {
@@ -10,49 +10,63 @@ import { getPolicies } from "../../../services/api/delivery/deliveryService";
 import { uploadDocumentPublic } from "../../../services/api/uploadService";
 import { validateDocumentFile, compressImage } from "../../../utils/imageUpload";
 import OTPInput from "../../../components/OTPInput";
-import PolicyModal from "../../../components/PolicyModal";
 import { useAuth } from "../../../context/AuthContext";
 import { useToast } from "../../../context/ToastContext";
 import { validateEmail } from "../../../utils/validation";
 import deliveryLogo from "@assets/vrumarket-logo/WhatsApp_Image_2026-07-29_at_16.30.56-removebg-preview (1).png";
 
+const EMPTY_FORM = {
+  name: "",
+  mobile: "",
+  email: "",
+  dateOfBirth: "",
+  address: "",
+  city: "",
+  pincode: "",
+  drivingLicenseUrl: "",
+  nationalIdentityCardUrl: "",
+  accountName: "",
+  bankName: "",
+  accountNumber: "",
+  ifscCode: "",
+  vehicleNumber: "",
+  vehicleType: "",
+  policeVerificationForm: "",
+};
+
+const createEmptyDraft = () => ({
+  formData: { ...EMPTY_FORM },
+  drivingLicenseFile: null as File | null,
+  nationalIdentityCardFile: null as File | null,
+  policeVerificationFile: null as File | null,
+  scrollTop: 0,
+});
+
+// Keeps the entered details while the user visits another page (e.g. Privacy
+// Policy) and comes back. Held in memory only, so bank details and documents
+// are never written to browser storage.
+let signUpDraft = createEmptyDraft();
+
 export default function DeliverySignUp() {
   const navigate = useNavigate();
   const { login } = useAuth();
   const { showToast } = useToast();
-  const [formData, setFormData] = useState({
-    name: "",
-    mobile: "",
-    email: "",
-    dateOfBirth: "",
-    address: "",
-    city: "",
-    pincode: "",
-    drivingLicenseUrl: "",
-    nationalIdentityCardUrl: "",
-    accountName: "",
-    bankName: "",
-    accountNumber: "",
-    ifscCode: "",
-    vehicleNumber: "",
-    vehicleType: "",
-    policeVerificationForm: "",
-  });
+  const [formData, setFormData] = useState(signUpDraft.formData);
 
 
   // File state for UI
   const [drivingLicenseFile, setDrivingLicenseFile] = useState<File | null>(
-    null
+    signUpDraft.drivingLicenseFile
   );
   const [nationalIdentityCardFile, setNationalIdentityCardFile] =
-    useState<File | null>(null);
+    useState<File | null>(signUpDraft.nationalIdentityCardFile);
   const [policeVerificationFile, setPoliceVerificationFile] =
-    useState<File | null>(null);
+    useState<File | null>(signUpDraft.policeVerificationFile);
   const [uploadingDocs, setUploadingDocs] = useState(false);
   const [showOTP, setShowOTP] = useState(false);
   const [sessionId, setSessionId] = useState("");
   const [loading, setLoading] = useState(false);
-  const [isCityLoading, setIsCityLoading] = useState(false);
+  const [isLocationLoading, setIsLocationLoading] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
 
   useEffect(() => {
@@ -64,10 +78,74 @@ export default function DeliverySignUp() {
     }
   }, [resendTimer]);
 
-  const [showPolicy, setShowPolicy] = useState(false);
-  const [policyType, setPolicyType] = useState<{ type: 'customer' | 'delivery' | 'seller', title?: string }>({ type: 'delivery' });
 
 
+
+  const scrollAreaRef = useRef<HTMLDivElement>(null);
+  const focusScrollTimer = useRef<number | undefined>(undefined);
+  // Visible height while the on-screen keyboard is open, otherwise null
+  const [keyboardHeight, setKeyboardHeight] = useState<number | null>(null);
+
+  // Save the draft on every change
+  useEffect(() => {
+    signUpDraft = {
+      ...signUpDraft,
+      formData,
+      drivingLicenseFile,
+      nationalIdentityCardFile,
+      policeVerificationFile,
+    };
+  }, [formData, drivingLicenseFile, nationalIdentityCardFile, policeVerificationFile]);
+
+  // Return to the same place in the form when coming back to this page
+  useEffect(() => {
+    if (scrollAreaRef.current) {
+      scrollAreaRef.current.scrollTop = signUpDraft.scrollTop;
+    }
+    return () => window.clearTimeout(focusScrollTimer.current);
+  }, []);
+
+  const scrollFieldIntoView = (field: Element) => {
+    const area = scrollAreaRef.current;
+    if (!area || !area.contains(field)) return;
+    const areaRect = area.getBoundingClientRect();
+    const fieldRect = field.getBoundingClientRect();
+    area.scrollTo({
+      top:
+        area.scrollTop +
+        (fieldRect.top - areaRect.top) -
+        (area.clientHeight - fieldRect.height) / 2,
+      behavior: "smooth",
+    });
+  };
+
+  // Shrink the page to the space above the on-screen keyboard
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const handleResize = () => {
+      const keyboardOpen =
+        viewport.scale === 1 && window.innerHeight - viewport.height > 120;
+      setKeyboardHeight(keyboardOpen ? viewport.height : null);
+    };
+    viewport.addEventListener("resize", handleResize);
+    return () => viewport.removeEventListener("resize", handleResize);
+  }, []);
+
+  useEffect(() => {
+    if (keyboardHeight !== null && document.activeElement) {
+      scrollFieldIntoView(document.activeElement);
+    }
+  }, [keyboardHeight]);
+
+  // Scroll the form automatically as the user moves from field to field
+  const handleFieldFocus = (e: React.FocusEvent<HTMLFormElement>) => {
+    const field = e.target as HTMLElement;
+    if (!field.matches("input:not([type=file]), select")) return;
+    window.clearTimeout(focusScrollTimer.current);
+    // Short delay so the scroll does not interfere with the tap itself
+    focusScrollTimer.current = window.setTimeout(() => scrollFieldIntoView(field), 250);
+  };
 
   const handleInputChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
@@ -137,13 +215,13 @@ export default function DeliverySignUp() {
     return age;
   };
 
-  const fetchCityFromLocation = () => {
+  const fetchAddressFromLocation = () => {
     if (!navigator.geolocation) {
       showToast("Geolocation is not supported by your browser", "error");
       return;
     }
 
-    setIsCityLoading(true);
+    setIsLocationLoading(true);
     navigator.geolocation.getCurrentPosition(
       async (position) => {
         const { latitude, longitude } = position.coords;
@@ -154,30 +232,48 @@ export default function DeliverySignUp() {
           );
           const data = await response.json();
           if (data.status === "OK") {
-            const addressComponents = data.results[0].address_components;
-            const cityComponent = addressComponents.find(
-              (c: any) =>
-                c.types.includes("locality") ||
-                c.types.includes("administrative_area_level_2")
-            );
-            if (cityComponent) {
-              setFormData((prev) => ({
-                ...prev,
-                city: cityComponent.long_name,
-              }));
+            const results: any[] = data.results;
+            const findComponent = (type: string): string => {
+              for (const result of results) {
+                const match = result.address_components.find((c: any) =>
+                  c.types.includes(type)
+                );
+                if (match) return match.long_name;
+              }
+              return "";
+            };
+            // Same character rules as typing into these fields
+            const city = (
+              findComponent("locality") ||
+              findComponent("administrative_area_level_2")
+            )
+              .normalize("NFD")
+              .replace(/[^a-zA-Z\s]/g, "");
+            const pincode = findComponent("postal_code")
+              .replace(/\D/g, "")
+              .slice(0, 6);
+
+            setFormData((prev) => ({
+              ...prev,
+              address: results[0].formatted_address || prev.address,
+              city: city || prev.city,
+              pincode: pincode || prev.pincode,
+            }));
+            if (!city || !pincode) {
+              showToast("Please check your city and pincode", "error");
             }
           } else {
-            showToast("Could not fetch city from your location", "error");
+            showToast("Could not fetch address from your location", "error");
           }
-        } catch (err) {
-          showToast("Failed to fetch city details", "error");
+        } catch {
+          showToast("Failed to fetch address details", "error");
         } finally {
-          setIsCityLoading(false);
+          setIsLocationLoading(false);
         }
       },
-      (err) => {
-        showToast("Location access denied. Please type your city manually.", "error");
-        setIsCityLoading(false);
+      () => {
+        showToast("Could not get your location. Please type your address manually.", "error");
+        setIsLocationLoading(false);
       },
       {
         enableHighAccuracy: true,
@@ -215,11 +311,6 @@ export default function DeliverySignUp() {
     } else if (name === "policeVerification") {
       setPoliceVerificationFile(file);
     }
-  };
-
-  const handleShowPolicy = (title: string) => {
-    setPolicyType({ type: 'delivery', title });
-    setShowPolicy(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -378,6 +469,7 @@ export default function DeliverySignUp() {
     try {
       const response = await verifyOTP(formData.mobile, otp, sessionId);
       if (response.success && response.data) {
+        signUpDraft = createEmptyDraft();
         // Update auth context
         login(response.data.token, {
           ...response.data.user,
@@ -397,18 +489,20 @@ export default function DeliverySignUp() {
   };
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-green-100 via-slate-50 to-teal-50 flex flex-col items-center justify-center px-4 py-8 relative">
+    <div
+      style={keyboardHeight !== null ? { height: keyboardHeight } : undefined}
+      className="h-[100dvh] bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-green-100 via-slate-50 to-teal-50 flex flex-col items-center justify-center px-4 py-4 sm:py-8 relative">
 
       {/* Sign Up Card */}
-      <div className="w-full max-w-md bg-white rounded-[2.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.08)] overflow-hidden border border-white/50 animate-in fade-in zoom-in duration-500">
-        {/* Header Section */}
-        <div className="px-8 pt-10 pb-6 text-center">
-          <div className="relative mb-6">
+      <div className="w-full max-w-md max-h-full flex flex-col bg-white rounded-[2.5rem] shadow-[0_20px_50px_rgba(0,0,0,0.08)] overflow-hidden border border-white/50 animate-in fade-in zoom-in duration-500">
+        {/* Header Section - stays fixed while the form below scrolls */}
+        <div className="shrink-0 px-8 pt-6 pb-4 text-center border-b border-neutral-100">
+          <div className={`relative mb-3 ${keyboardHeight !== null ? "hidden" : ""}`}>
             <div className="absolute inset-0 bg-green-500/10 blur-3xl rounded-full" />
             <img
               src={deliveryLogo}
               alt="vrushahi"
-              className="relative h-40 w-auto mx-auto object-contain"
+              className="relative h-20 sm:h-28 w-auto mx-auto object-contain"
             />
           </div>
           <h1 className="text-3xl font-bold text-green-600 mb-2 tracking-tight">
@@ -422,7 +516,11 @@ export default function DeliverySignUp() {
 
         {/* Sign Up Form */}
         <div
-          className="px-8 pb-8 space-y-6 delivery-signup-form"
+          ref={scrollAreaRef}
+          onScroll={(e) => {
+            signUpDraft.scrollTop = e.currentTarget.scrollTop;
+          }}
+          className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain px-8 pt-6 pb-8 space-y-6 delivery-signup-form"
           style={{
             scrollbarWidth: "none",
             msOverflowStyle: "none",
@@ -434,7 +532,7 @@ export default function DeliverySignUp() {
             }
           `}</style>
           {!showOTP ? (
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} onFocus={handleFieldFocus} className="space-y-4">
               {/* Personal Information */}
               <div className="space-y-4">
                 <h3 className="text-xs font-bold text-green-600 uppercase tracking-widest border-b border-green-100 pb-3 mb-2">
@@ -525,40 +623,25 @@ export default function DeliverySignUp() {
                   <label className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">
                     Address <span className="text-red-500">*</span>
                   </label>
-                  <input
-                    type="text"
-                    name="address"
-                    value={formData.address}
-                    onChange={handleInputChange}
-                    placeholder="Enter your address"
-                    required
-                    className="w-full px-4 py-3 text-sm bg-neutral-50/50 border border-green-600/20 rounded-xl focus:outline-none focus:bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all duration-300"
-                    disabled={loading}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">
-                    City <span className="text-red-500">*</span>
-                  </label>
                   <div className="relative">
                     <input
                       type="text"
-                      name="city"
-                      value={formData.city}
+                      name="address"
+                      value={formData.address}
                       onChange={handleInputChange}
-                      placeholder="Enter your city"
+                      placeholder="Enter your address"
                       required
-                      className="w-full px-4 py-3 text-sm bg-neutral-50/50 border border-green-600/20 rounded-xl focus:outline-none focus:bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all duration-300"
-                      disabled={loading || isCityLoading}
+                      className="w-full pl-4 pr-14 py-3 text-sm bg-neutral-50/50 border border-green-600/20 rounded-xl focus:outline-none focus:bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all duration-300"
+                      disabled={loading || isLocationLoading}
                     />
                     <button
                       type="button"
-                      onClick={fetchCityFromLocation}
-                      disabled={isCityLoading || loading}
+                      onClick={fetchAddressFromLocation}
+                      disabled={isLocationLoading || loading}
                       className="absolute right-3 top-1/2 -translate-y-1/2 p-2 text-green-600 hover:bg-green-50 rounded-lg transition-colors disabled:text-neutral-400"
-                      title="Fetch current location">
-                      {isCityLoading ? (
+                      title="Use current location"
+                      aria-label="Use current location">
+                      {isLocationLoading ? (
                         <div className="w-4 h-4 border-2 border-green-600 border-t-transparent rounded-full animate-spin"></div>
                       ) : (
                         <svg
@@ -578,6 +661,22 @@ export default function DeliverySignUp() {
 
                 <div>
                   <label className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">
+                    City <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    name="city"
+                    value={formData.city}
+                    onChange={handleInputChange}
+                    placeholder="Enter your city"
+                    required
+                    className="w-full px-4 py-3 text-sm bg-neutral-50/50 border border-green-600/20 rounded-xl focus:outline-none focus:bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all duration-300"
+                    disabled={loading || isLocationLoading}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-neutral-400 uppercase tracking-widest mb-2 ml-1">
                     Pincode
                   </label>
                   <input
@@ -587,7 +686,7 @@ export default function DeliverySignUp() {
                     onChange={handleInputChange}
                     placeholder="Enter pincode"
                     className="w-full px-4 py-3 text-sm bg-neutral-50/50 border border-green-600/20 rounded-xl focus:outline-none focus:bg-white focus:border-green-500 focus:ring-4 focus:ring-green-500/10 transition-all duration-300"
-                    disabled={loading}
+                    disabled={loading || isLocationLoading}
                   />
                 </div>
 
@@ -733,11 +832,11 @@ export default function DeliverySignUp() {
                       name="drivingLicense"
                       onChange={handleFileChange}
                       accept="image/*,.pdf"
-                      className="w-full px-3 py-2.5 text-sm border border-neutral-300 rounded-lg focus:outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-200"
+                      className="block w-full min-w-0 max-w-full overflow-hidden text-ellipsis px-3 py-2.5 text-sm border border-neutral-300 rounded-lg focus:outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-200"
                       disabled={loading || uploadingDocs}
                     />
                     {drivingLicenseFile && (
-                      <p className="text-xs text-neutral-600">
+                      <p className="text-xs text-neutral-600 break-all">
                         {drivingLicenseFile.name}
                       </p>
                     )}
@@ -754,11 +853,11 @@ export default function DeliverySignUp() {
                       name="nationalIdentityCard"
                       onChange={handleFileChange}
                       accept="image/*,.pdf"
-                      className="w-full px-3 py-2.5 text-sm border border-neutral-300 rounded-lg focus:outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-200"
+                      className="block w-full min-w-0 max-w-full overflow-hidden text-ellipsis px-3 py-2.5 text-sm border border-neutral-300 rounded-lg focus:outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-200"
                       disabled={loading || uploadingDocs}
                     />
                     {nationalIdentityCardFile && (
-                      <p className="text-xs text-neutral-600">
+                      <p className="text-xs text-neutral-600 break-all">
                         {nationalIdentityCardFile.name}
                       </p>
                     )}
@@ -775,14 +874,14 @@ export default function DeliverySignUp() {
                       name="policeVerification"
                       onChange={handleFileChange}
                       accept="image/*,.pdf"
-                      className="w-full px-3 py-2.5 text-sm border border-neutral-300 rounded-lg focus:outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-200"
+                      className="block w-full min-w-0 max-w-full overflow-hidden text-ellipsis px-3 py-2.5 text-sm border border-neutral-300 rounded-lg focus:outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-200"
                       disabled={loading || uploadingDocs}
                     />
                     <p className="text-[10px] text-neutral-500 font-medium">
                       Note: If not uploaded now, you must upload it within 30 days of registration to continue receiving new orders.
                     </p>
                     {policeVerificationFile && (
-                      <p className="text-xs text-neutral-600 font-bold">
+                      <p className="text-xs text-neutral-600 font-bold break-all">
                         {policeVerificationFile.name}
                       </p>
                     )}
@@ -796,7 +895,7 @@ export default function DeliverySignUp() {
                   By clicking Sign Up, you agree to our{" "}
                   <button 
                     type="button" 
-                    onClick={() => handleShowPolicy('Terms & Conditions')}
+                    onClick={() => navigate("/delivery/terms-and-conditions")}
                     className="text-green-600 hover:underline font-bold"
                   >
                     Terms & Conditions
@@ -903,15 +1002,6 @@ export default function DeliverySignUp() {
         </div>
       </div>
 
-      <PolicyModal 
-        isOpen={showPolicy}
-        onClose={() => setShowPolicy(false)}
-        type={policyType.type}
-        titleSearch={policyType.title}
-      />
-
-
-      {/* Policy Modal */}
     </div>
   );
 }

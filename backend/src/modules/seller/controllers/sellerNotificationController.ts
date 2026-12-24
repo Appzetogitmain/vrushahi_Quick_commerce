@@ -1,23 +1,15 @@
 import { Request, Response } from "express";
 import { asyncHandler } from "../../../utils/asyncHandler";
-import Notification from "../../../models/Notification";
+import * as notificationReader from "../../../services/recentNotificationService";
 
 /**
  * Get Notifications
  * Fetches notifications for the logged-in seller
  */
 export const getNotifications = asyncHandler(async (req: Request, res: Response) => {
-    const sellerId = req.user?.userId;
+    const sellerId = req.user!.userId;
 
-    const notifications = await Notification.find({
-        recipientType: { $in: ["Seller", "All"] },
-        $or: [
-            { recipientId: sellerId },
-            { recipientId: null } // Broadcasts to all sellers
-        ]
-    })
-        .sort({ createdAt: -1 })
-        .limit(50); // Limit to last 50 notifications
+    const notifications = await notificationReader.getRecentNotifications("Seller", sellerId);
 
     return res.status(200).json({
         success: true,
@@ -30,13 +22,9 @@ export const getNotifications = asyncHandler(async (req: Request, res: Response)
  */
 export const markNotificationRead = asyncHandler(async (req: Request, res: Response) => {
     const { id } = req.params;
-    const sellerId = req.user?.userId;
+    const sellerId = req.user!.userId;
 
-    const notification = await Notification.findOneAndUpdate(
-        { _id: id, recipientType: { $in: ["Seller", "All"] }, recipientId: { $in: [sellerId, null] } },
-        { isRead: true, readAt: new Date() },
-        { new: true }
-    );
+    const notification = await notificationReader.markNotificationRead("Seller", sellerId, id);
 
     if (!notification) {
         return res.status(404).json({
@@ -56,27 +44,15 @@ export const markNotificationRead = asyncHandler(async (req: Request, res: Respo
  * Mark Multiple Notifications as Read
  */
 export const markMultipleAsRead = asyncHandler(async (req: Request, res: Response) => {
-    const sellerId = req.user?.userId;
+    const sellerId = req.user!.userId;
     const { notificationIds } = req.body;
 
-    let filter: any = {
-        recipientType: { $in: ["Seller", "All"] },
-        recipientId: { $in: [sellerId, null] },
-        isRead: false
-    };
-
-    if (notificationIds && Array.isArray(notificationIds) && notificationIds.length > 0) {
-        filter._id = { $in: notificationIds };
-    }
-
-    const result = await Notification.updateMany(
-        filter,
-        { isRead: true, readAt: new Date() }
-    );
+    const ids = Array.isArray(notificationIds) ? notificationIds : undefined;
+    const modified = await notificationReader.markNotificationsRead("Seller", sellerId, ids);
 
     res.status(200).json({
         success: true,
-        message: `${result.modifiedCount} notifications marked as read`,
-        modified: result.modifiedCount
+        message: `${modified} notifications marked as read`,
+        modified: modified
     });
 });

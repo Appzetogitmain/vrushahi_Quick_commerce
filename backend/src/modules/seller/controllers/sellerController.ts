@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import Seller from "../../../models/Seller";
 import AppSettings from "../../../models/AppSettings";
 import { asyncHandler } from "../../../utils/asyncHandler";
+import { notifySellerAccountStatus } from "../../../services/notificationService";
 
 /**
  * Get all sellers (Admin only)
@@ -106,6 +107,8 @@ export const updateSellerStatus = asyncHandler(
       });
     }
 
+    await notifySellerAccountStatus(id, sellerToUpdate.status, seller.status, rejectionReason);
+
     return res.status(200).json({
       success: true,
       message: `Seller status updated to ${status}`,
@@ -202,6 +205,10 @@ export const updateSeller = asyncHandler(
       delete updateData.serviceRadiusKm;
     }
 
+    const previous = updateData.status
+      ? await Seller.findById(id).select("status")
+      : null;
+
     const seller = await Seller.findByIdAndUpdate(id, updateData, {
       new: true,
       runValidators: true,
@@ -212,6 +219,10 @@ export const updateSeller = asyncHandler(
         success: false,
         message: "Seller not found",
       });
+    }
+
+    if (previous) {
+      await notifySellerAccountStatus(id, previous.status, seller.status, seller.rejectionReason);
     }
 
     return res.status(200).json({

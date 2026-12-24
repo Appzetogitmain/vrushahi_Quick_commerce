@@ -3,6 +3,7 @@ import { asyncHandler } from "../../../utils/asyncHandler";
 import Delivery from "../../../models/Delivery";
 import DeliveryAssignment from "../../../models/DeliveryAssignment";
 import CashCollection from "../../../models/CashCollection";
+import { notifyDeliveryAccountStatus } from "../../../services/notificationService";
 
 /**
  * Create a new delivery boy
@@ -165,6 +166,10 @@ export const updateDeliveryBoy = asyncHandler(
     // Don't allow password update through this endpoint
     delete updateData.password;
 
+    const previous = updateData.status
+      ? await Delivery.findById(id).select("status")
+      : null;
+
     const deliveryBoy = await Delivery.findByIdAndUpdate(id, updateData, {
       new: true,
       runValidators: true,
@@ -175,6 +180,10 @@ export const updateDeliveryBoy = asyncHandler(
         success: false,
         message: "Delivery boy not found",
       });
+    }
+
+    if (previous) {
+      await notifyDeliveryAccountStatus(id, previous.status, deliveryBoy.status, deliveryBoy.rejectionReason);
     }
 
     return res.status(200).json({
@@ -245,6 +254,8 @@ export const updateDeliveryStatus = asyncHandler(
       });
     }
 
+    const existingRider = await Delivery.findById(id);
+
     const updateData: any = { status };
     if (status === 'Rejected') {
       updateData.rejectionReason = rejectionReason || 'Your application was rejected. Please check your documents and try again.';
@@ -254,7 +265,6 @@ export const updateDeliveryStatus = asyncHandler(
       updateData.rejectionReason = ""; // Clear reason on approval
       
       // If they are being activated but don't have a PV form or deadline yet, give them 15 days by default
-      const existingRider = await Delivery.findById(id);
       if (existingRider && !existingRider.policeVerificationForm && !existingRider.policeVerificationDeadline) {
           const defaultDeadline = new Date();
           defaultDeadline.setDate(defaultDeadline.getDate() + 15);
@@ -274,6 +284,8 @@ export const updateDeliveryStatus = asyncHandler(
         message: "Delivery boy not found",
       });
     }
+
+    await notifyDeliveryAccountStatus(id, existingRider?.status, status, updateData.rejectionReason);
 
     return res.status(200).json({
       success: true,

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { getAllSellers, updateSellerStatus, deleteSeller, Seller as SellerType, updateSeller, blockSeller, unblockSeller } from '../../../services/api/sellerService';
 import SellerServiceMap from '../components/SellerServiceMap';
+import SellerDetailModal from '../components/SellerDetailModal';
 
 interface Seller {
     _id: string;
@@ -125,6 +126,7 @@ export default function AdminManageSellerList() {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingSeller, setEditingSeller] = useState<Seller | null>(null);
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+    const [viewingSellerId, setViewingSellerId] = useState<string | null>(null);
     const [isUpdatingRadius, setIsUpdatingRadius] = useState(false);
     const [newRadius, setNewRadius] = useState<number>(10);
     const [isUpdatingCommission, setIsUpdatingCommission] = useState(false);
@@ -169,7 +171,7 @@ export default function AdminManageSellerList() {
 
     // Prevent background scroll when modal is open
     useEffect(() => {
-        if (isModalOpen || isEditModalOpen || isPreviewModalOpen) {
+        if (isModalOpen || isEditModalOpen || isPreviewModalOpen || viewingSellerId) {
             document.body.style.overflow = 'hidden';
         } else {
             document.body.style.overflow = '';
@@ -177,7 +179,7 @@ export default function AdminManageSellerList() {
         return () => {
             document.body.style.overflow = '';
         };
-    }, [isModalOpen, isEditModalOpen, isPreviewModalOpen]);
+    }, [isModalOpen, isEditModalOpen, isPreviewModalOpen, viewingSellerId]);
 
     const handleSort = (column: string) => {
         if (sortColumn === column) {
@@ -757,6 +759,17 @@ export default function AdminManageSellerList() {
                                             </td>
                                             <td className="p-4 align-middle">
                                                 <div className="flex items-center gap-2">
+                                                    <button
+                                                        onClick={() => setViewingSellerId(seller._id)}
+                                                        className="p-1.5 text-blue-600 hover:bg-blue-50 rounded transition-colors"
+                                                        title="View Details"
+                                                        aria-label="View Details"
+                                                    >
+                                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                                            <circle cx="12" cy="12" r="3"></circle>
+                                                        </svg>
+                                                    </button>
                                                     {seller.status === 'Blocked' ? (
                                                         <button
                                                             onClick={() => handleUnblock(seller._id)}
@@ -948,6 +961,19 @@ export default function AdminManageSellerList() {
                         </div>
                     </div>
                 </div>
+            )}
+
+            {/* Seller Details Modal (read-only) */}
+            {viewingSellerId && (
+                <SellerDetailModal
+                    sellerId={viewingSellerId}
+                    onClose={() => setViewingSellerId(null)}
+                    onEdit={() => {
+                        handleEdit(viewingSellerId);
+                        setViewingSellerId(null);
+                    }}
+                    onImagePreview={handleImagePreview}
+                />
             )}
 
             {/* Edit Seller Modal */}

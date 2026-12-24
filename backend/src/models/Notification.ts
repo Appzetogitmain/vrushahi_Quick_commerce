@@ -24,6 +24,7 @@ export interface INotification extends Document {
   // Status
   isRead: boolean;
   readAt?: Date;
+  readBy?: mongoose.Types.ObjectId[]; // Users who have read a broadcast
 
   // Priority
   priority: "Low" | "Medium" | "High" | "Urgent";
@@ -95,6 +96,13 @@ const NotificationSchema = new Schema<INotification>(
     },
     readAt: {
       type: Date,
+    },
+    // A broadcast is one document shared by many users, so its read state is
+    // kept per user here. isRead is only used for single-user notifications.
+    readBy: {
+      type: [Schema.Types.ObjectId],
+      default: undefined,
+      select: false,
     },
 
     // Priority

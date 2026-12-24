@@ -9,7 +9,7 @@ import {
 } from "../../../services/otpService";
 import { generateToken } from "../../../services/jwtService";
 import { asyncHandler } from "../../../utils/asyncHandler";
-import { sendBroadcastNotification } from "../../../services/notificationService";
+import { notifyAdminsOfApprovalRequest } from "../../../services/notificationService";
 
 /**
  * Send OTP to seller mobile number
@@ -272,20 +272,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
   const token = generateToken(seller._id.toString(), "Seller");
 
   // Notify admins about new seller onboarding
-  try {
-    await sendBroadcastNotification(
-      "Admin",
-      "New Seller Registration",
-      `Seller "${seller.storeName}" has registered and is pending approval.`,
-      {
-        type: "System",
-        link: "/admin/manage-seller/list",
-        priority: "High",
-      }
-    );
-  } catch (err) {
-    console.error("Error broadcasting new seller notification:", err);
-  }
+  await notifyAdminsOfApprovalRequest("Seller", seller.storeName);
 
   return res.status(201).json({
     success: true,
@@ -460,6 +447,7 @@ export const reSubmitApproval = asyncHandler(async (req: Request, res: Response)
   // seller.rejectionReason = undefined; 
   
   await seller.save();
+  await notifyAdminsOfApprovalRequest("Seller", seller.storeName, true);
 
   return res.status(200).json({
     success: true,

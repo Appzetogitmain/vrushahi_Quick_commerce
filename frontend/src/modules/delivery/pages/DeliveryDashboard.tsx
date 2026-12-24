@@ -52,6 +52,27 @@ export default function DeliveryDashboard() {
     fetchStats();
   }, []);
 
+  // While waiting for approval, move on as soon as the admin decides
+  const isAwaitingApproval = !!stats && stats.status !== 'Active';
+  useEffect(() => {
+    if (!isAwaitingApproval) return;
+    const refreshStatus = async () => {
+      try {
+        setStats(await getDashboardStats());
+      } catch (err) {
+        console.error('Failed to refresh account status:', err);
+      }
+    };
+    window.addEventListener('delivery_notification_received', refreshStatus);
+    window.addEventListener('vrushahi_notification_received', refreshStatus);
+    const interval = setInterval(refreshStatus, 30000);
+    return () => {
+      window.removeEventListener('delivery_notification_received', refreshStatus);
+      window.removeEventListener('vrushahi_notification_received', refreshStatus);
+      clearInterval(interval);
+    };
+  }, [isAwaitingApproval]);
+
   // Icons for dashboard cards (Keep existing SVGs)
   const pendingOrderIcon = (
     <svg width="32" height="32" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">

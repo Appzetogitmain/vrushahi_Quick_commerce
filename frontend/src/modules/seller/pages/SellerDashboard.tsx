@@ -59,6 +59,28 @@ export default function SellerDashboard() {
     fetchInitialData();
   }, []);
 
+  // While waiting for approval, update the status as soon as the admin decides
+  const isAwaitingApproval = !!profile && profile.status !== 'Approved';
+  useEffect(() => {
+    if (!isAwaitingApproval) return;
+    const refreshProfile = async () => {
+      try {
+        const response = await getSellerProfile();
+        if (response.success) setProfile(response.data);
+      } catch (err) {
+        console.error('Failed to refresh account status:', err);
+      }
+    };
+    window.addEventListener('seller_notification_received', refreshProfile);
+    window.addEventListener('vrushahi_notification_received', refreshProfile);
+    const interval = setInterval(refreshProfile, 30000);
+    return () => {
+      window.removeEventListener('seller_notification_received', refreshProfile);
+      window.removeEventListener('vrushahi_notification_received', refreshProfile);
+      clearInterval(interval);
+    };
+  }, [isAwaitingApproval]);
+
   // Fetch only table data when pagination changes
   useEffect(() => {
     // Skip the first run to avoid duplicate calls on mount

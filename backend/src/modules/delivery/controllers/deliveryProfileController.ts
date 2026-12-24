@@ -3,6 +3,7 @@ import { Request, Response } from "express";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import Delivery from "../../../models/Delivery";
 import AuditLog from "../../../models/AuditLog";
+import { notifyAdminsOfApprovalRequest } from "../../../services/notificationService";
 import { sendSmsOtp, verifySmsOtp } from "../../../services/otpService";
 
 /**
@@ -174,6 +175,7 @@ export const resubmitForApproval = asyncHandler(async (req: Request, res: Respon
     delivery.rejectionReason = '';
 
     await delivery.save();
+    await notifyAdminsOfApprovalRequest("Delivery", delivery.name, true);
 
     return res.status(200).json({
         success: true,

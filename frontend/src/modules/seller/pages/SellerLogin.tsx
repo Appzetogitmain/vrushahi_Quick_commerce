@@ -5,7 +5,6 @@ import {
   verifyOTP,
 } from "../../../services/api/auth/sellerAuthService";
 import OTPInput from "../../../components/OTPInput";
-import PolicyModal from "../../../components/PolicyModal";
 import { useAuth } from "../../../context/AuthContext";
 const sellerLogo = "/assets/WhatsApp_Image_2026-07-29_at_16.30.58-removebg-preview.png";
 
@@ -16,8 +15,6 @@ export default function SellerLogin() {
   const [showOTP, setShowOTP] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [showPolicy, setShowPolicy] = useState(false);
-  const [policyType, setPolicyType] = useState<{ type: 'customer' | 'delivery' | 'seller', title?: string }>({ type: 'seller' });
 
   const handleMobileLogin = async () => {
     if (mobileNumber.length !== 10) return;
@@ -241,10 +238,7 @@ export default function SellerLogin() {
             <p className="text-[11px] text-neutral-400 font-medium px-8 leading-relaxed">
               By logging in, you agree to our{" "}
               <button
-                onClick={() => {
-                  setPolicyType({ type: 'seller', title: 'Terms' });
-                  setShowPolicy(true);
-                }}
+                onClick={() => navigate("/seller/terms-and-conditions")}
                 className="text-green-600 hover:underline font-bold"
               >
                 Terms & Conditions
@@ -262,15 +256,6 @@ export default function SellerLogin() {
           </div>
         </div>
       </div>
-
-      <PolicyModal 
-        isOpen={showPolicy}
-        onClose={() => setShowPolicy(false)}
-        type={policyType.type}
-        titleSearch={policyType.title}
-      />
-
-
 
     </div>
   );

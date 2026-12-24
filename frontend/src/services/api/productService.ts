@@ -122,7 +122,7 @@ export interface CreateProductData {
   variations: ProductVariation[];
   variationType?: string;
   // New Fields
-  costPrice?: number;
+  costPrice?: number | null;
   minOrderQuantity?: number;
   maxOrderLimit?: number;
   sku?: string;

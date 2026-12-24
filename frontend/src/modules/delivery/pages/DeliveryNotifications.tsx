@@ -26,6 +26,7 @@ export default function DeliveryNotifications() {
       await markNotificationRead(id);
       // Update local state to show as read
       setNotifications(prev => prev.map(n => n._id === id ? { ...n, isRead: true } : n));
+      window.dispatchEvent(new Event("delivery_notification_read"));
     } catch (error) {
       console.error("Failed to mark as read", error);
     }

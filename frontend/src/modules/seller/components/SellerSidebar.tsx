@@ -151,7 +151,7 @@ const menuItems: MenuItem[] = [
   { label: "FAQs", path: "/seller/faqs" },
   { label: "Settings", path: "/seller/account-settings" },
   { label: "Privacy Policy", path: "/seller/privacy-policy" },
-  { label: "Terms and Conditions", path: "/policy?type=seller&title=Terms of Service" },
+  { label: "Terms and Conditions", path: "/seller/terms-and-conditions" },
   { label: "Support", path: "/seller/support" },
 ];
 

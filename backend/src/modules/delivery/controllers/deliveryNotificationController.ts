@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import { asyncHandler } from "../../../utils/asyncHandler";
-import Notification from "../../../models/Notification";
+import * as notificationReader from "../../../services/recentNotificationService";
 // import mongoose from "mongoose";
 
 /**
@@ -8,17 +8,9 @@ import Notification from "../../../models/Notification";
  * Fetches notifications for the logged-in delivery partner
  */
 export const getNotifications = asyncHandler(async (req: Request, res: Response) => {
-    const deliveryId = req.user?.userId;
+    const deliveryId = req.user!.userId;
 
-    const notifications = await Notification.find({
-        recipientType: { $in: ["Delivery", "All"] },
-        $or: [
-            { recipientId: deliveryId },
-            { recipientId: null } // Broadcasts to all delivery partners
-        ]
-    })
-        .sort({ createdAt: -1 })
-        .limit(50); // Limit to last 50 notifications
+    const notifications = await notificationReader.getRecentNotifications("Delivery", deliveryId);
 
     return res.status(200).json({
         success: true,
@@ -31,13 +23,9 @@ export const getNotifications = asyncHandler(async (req: Request, res: Response)
  */
 export const markNotificationRead = asyncHandler(async (req: Request, res: Response) => {
     const { id } = req.params;
-    const deliveryId = req.user?.userId;
+    const deliveryId = req.user!.userId;
 
-    const notification = await Notification.findOneAndUpdate(
-        { _id: id, recipientType: { $in: ["Delivery", "All"] }, recipientId: { $in: [deliveryId, null] } },
-        { isRead: true, readAt: new Date() },
-        { new: true }
-    );
+    const notification = await notificationReader.markNotificationRead("Delivery", deliveryId, id);
 
     if (!notification) {
         return res.status(404).json({

@@ -19,7 +19,11 @@ export default function SellerNotificationDropdown() {
     fetchNotifications();
     // Fetch notifications periodically (e.g., every 1 minute)
     const interval = setInterval(fetchNotifications, 60000);
-    return () => clearInterval(interval);
+    window.addEventListener("seller_notification_received", fetchNotifications);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("seller_notification_received", fetchNotifications);
+    };
   }, []);
 
   useEffect(() => {

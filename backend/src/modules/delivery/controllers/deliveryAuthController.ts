@@ -7,6 +7,7 @@ import {
 import { generateToken } from "../../../services/jwtService";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import AppSettings from "../../../models/AppSettings";
+import { notifyAdminsOfApprovalRequest } from "../../../services/notificationService";
 import Order from "../../../models/Order";
 // import { uploadDocument } from "../../../services/uploadService"; // File does not exist
 
@@ -240,6 +241,8 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
       coordinates: [0, 0]
     }
   } as any);
+
+  await notifyAdminsOfApprovalRequest("Delivery", name);
 
   // Generate token (Optional: usually registration doesn't login immediately if approval needed, but for seamless UX we can)
   // However, FE Flow: Register -> OTP -> Login. So we return success, then FE calls sendSmsOtp.

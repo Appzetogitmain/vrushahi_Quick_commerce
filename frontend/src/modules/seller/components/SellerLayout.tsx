@@ -77,6 +77,20 @@ export default function SellerLayout({ children }: SellerLayoutProps) {
     checkProfileStatus();
   }, []);
 
+  useEffect(() => {
+    const handleAccountNotification = (event: Event) => {
+      const notification = (event as CustomEvent).detail;
+      if (!notification?.title) return;
+      showToast(
+        `${notification.title}: ${notification.message}`,
+        notification.type === 'Success' ? 'success' : notification.type === 'Error' ? 'error' : 'info',
+        6000
+      );
+    };
+    window.addEventListener('seller_notification_received', handleAccountNotification);
+    return () => window.removeEventListener('seller_notification_received', handleAccountNotification);
+  }, [showToast]);
+
   const handleNotificationReceived = useCallback((notification: SellerNotification) => {
     setActiveNotification(notification);
   }, []);

@@ -496,6 +496,33 @@ export default function SellerAddProduct() {
       return;
     }
 
+    // If MRP / Selling Price were edited in the Pricing step, apply them to the
+    // first variation (the product's displayed/charged price comes from variations)
+    const pricingChanged =
+      !!loadedPricing &&
+      (formData.price !== loadedPricing.price ||
+      formData.compareAtPrice !== loadedPricing.compareAtPrice);
+    const mrp = parseFloat(formData.compareAtPrice);
+    const selling = parseFloat(formData.price);
+    const applyPricing = pricingChanged && mrp > 0;
+    if (applyPricing && selling > mrp) {
+      showToast("Selling price cannot be greater than MRP", "error");
+      return;
+    }
+
+    // Cost price must not be above the price the customer actually pays
+    const mainVariation = variations[0];
+    const finalSellingPrice = applyPricing
+      ? (selling > 0 ? selling : mrp)
+      : (Number(mainVariation.discPrice) > 0 ? Number(mainVariation.discPrice) : Number(mainVariation.price));
+    if (parseFloat(formData.costPrice) > finalSellingPrice) {
+      showToast(
+        `Cost price (₹${formData.costPrice}) must be less than or equal to the selling price (₹${finalSellingPrice}) of "${mainVariation.title || "the first variation"}"`,
+        "error"
+      );
+      return;
+    }
+
     setUploading(true);
     try {
       let mainImageUrl = formData.mainImageUrl;
@@ -533,20 +560,7 @@ export default function SellerAddProduct() {
         })
       );
 
-      // If MRP / Selling Price were edited in the Pricing step, apply them to the
-      // first variation (the product's displayed/charged price comes from variations)
-      const pricingChanged =
-        !!loadedPricing &&
-        (formData.price !== loadedPricing.price ||
-        formData.compareAtPrice !== loadedPricing.compareAtPrice);
-      const mrp = parseFloat(formData.compareAtPrice);
-      const selling = parseFloat(formData.price);
-      if (pricingChanged && mrp > 0 && updatedVariations.length > 0) {
-        if (selling > mrp) {
-          showToast("Selling price cannot be greater than MRP", "error");
-          setUploading(false);
-          return;
-        }
+      if (applyPricing) {
         updatedVariations[0] = {
           ...updatedVariations[0],
           price: mrp,
@@ -586,7 +600,7 @@ export default function SellerAddProduct() {
         madeIn: formData.madeIn || undefined,
         fssaiLicNo: formData.fssaiLicNo || undefined,
         // Modern Dashboard fields
-        costPrice: formData.costPrice ? parseFloat(formData.costPrice) : undefined,
+        costPrice: formData.costPrice ? parseFloat(formData.costPrice) : (id ? null : undefined), // null clears a saved cost price
         minOrderQuantity: parseInt(formData.minOrderQuantity || "1"),
         maxOrderLimit: parseInt(formData.maxOrderLimit || "0"),
         sku: formData.sku || undefined,

@@ -1,8 +1,8 @@
 import { useDeliveryStatus } from '../context/DeliveryStatusContext';
 import { useDeliveryUser } from '../context/DeliveryUserContext';
 import { useNavigate } from 'react-router-dom';
-import { useState, useEffect, useRef } from 'react';
-import { getNotifications, markNotificationRead } from '../../../services/api/delivery/deliveryService';
+import { useState, useEffect } from 'react';
+import { getNotifications } from '../../../services/api/delivery/deliveryService';
 import vrushahiLogo from '@assets/vrumarket-logo/WhatsApp_Image_2026-07-29_at_16.30.56-removebg-preview (1).png';
 
 interface DeliveryHeaderProps {
@@ -17,10 +17,7 @@ export default function DeliveryHeader({ userName, hideProfile, hideToggle }: De
   const navigate = useNavigate();
   const displayName = userName || contextUserName;
 
-  const [showNotificationsDropdown, setShowNotificationsDropdown] = useState(false);
-  const [notifications, setNotifications] = useState<any[]>([]);
-  const notificationsRef = useRef<HTMLDivElement>(null);
-  const notifiedIdsRef = useRef<Set<string>>(new Set());
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
     // Request push notification permission
@@ -28,60 +25,33 @@ export default function DeliveryHeader({ userName, hideProfile, hideToggle }: De
       Notification.requestPermission();
     }
 
-    const handleClickOutside = (event: MouseEvent) => {
-      if (
-        notificationsRef.current &&
-        !notificationsRef.current.contains(event.target as Node)
-      ) {
-        setShowNotificationsDropdown(false);
-      }
-    };
-
-    const fetchRecentNotifications = async () => {
+    let cancelled = false;
+    const refreshUnreadCount = async () => {
       try {
-        const response: any = await getNotifications();
-        if (response.success && response.data) {
-          // Just take the first 10 for display
-          const fetchedNotifs = response.data.slice(0, 10);
-          setNotifications(fetchedNotifs);
-          
-          // Check for new unread notifications to trigger push notifications
-          if ("Notification" in window && Notification.permission === "granted") {
-            fetchedNotifs.forEach((notif: any) => {
-              if (!notif.isRead && !notifiedIdsRef.current.has(notif._id)) {
-                // Show native push notification
-                new window.Notification("Vrushahi Delivery: " + notif.title, {
-                  body: notif.message,
-                  icon: vrushahiLogo
-                });
-                notifiedIdsRef.current.add(notif._id);
-              }
-            });
-          } else {
-             // Track them so we don't spam later
-             fetchedNotifs.forEach((notif: any) => {
-               if (!notif.isRead) notifiedIdsRef.current.add(notif._id);
-             });
-          }
+        const notifications = await getNotifications();
+        if (!cancelled && Array.isArray(notifications)) {
+          setUnreadCount(notifications.filter((n: any) => !n.isRead).length);
         }
       } catch (err) {
         console.error("Failed to fetch notifications:", err);
       }
     };
 
-    document.addEventListener("mousedown", handleClickOutside);
-    fetchRecentNotifications();
-    
-    // Poll every 3 seconds for instant updates
-    const interval = setInterval(fetchRecentNotifications, 3000);
-    
+    refreshUnreadCount();
+    // Refresh at once on a push message or when one is read, otherwise every 30 seconds
+    window.addEventListener("vrushahi_notification_received", refreshUnreadCount);
+    window.addEventListener("delivery_notification_read", refreshUnreadCount);
+    window.addEventListener("delivery_notification_received", refreshUnreadCount);
+    const interval = setInterval(refreshUnreadCount, 30000);
+
     return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
+      cancelled = true;
+      window.removeEventListener("vrushahi_notification_received", refreshUnreadCount);
+      window.removeEventListener("delivery_notification_read", refreshUnreadCount);
+      window.removeEventListener("delivery_notification_received", refreshUnreadCount);
       clearInterval(interval);
     };
   }, []);
-
-  const unreadCount = notifications.filter(n => !n.isRead).length;
 
   return (
     <div className="bg-white shadow-sm">
@@ -93,7 +63,7 @@ export default function DeliveryHeader({ userName, hideProfile, hideToggle }: De
       )}
       
       {/* Header Content */}
-      <div className="px-4 py-3">
+      <div className="relative px-4 py-3">
         {/* App Title with Logo */}
         <div className="flex items-center justify-center gap-2 mb-3 cursor-pointer" onClick={() => navigate('/delivery')}>
           <img
@@ -107,6 +77,22 @@ export default function DeliveryHeader({ userName, hideProfile, hideToggle }: De
             Vrumarket Delivery
           </h1>
         </div>
+        <button
+          type="button"
+          onClick={() => navigate('/delivery/notifications')}
+          className="absolute right-3 top-3 p-1.5 text-neutral-600 hover:text-green-600 transition-colors"
+          aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+        >
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
+          {unreadCount > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold">
+              {unreadCount}
+            </span>
+          )}
+        </button>
         
         {/* User Info Bar */}
         <div className={`flex items-center ${

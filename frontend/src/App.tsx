@@ -103,6 +103,9 @@ const DeliveryAbout = lazyWithRetry(
 const DeliveryPrivacyPolicy = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliveryPrivacyPolicy"),
 );
+const DeliveryTermsConditions = lazyWithRetry(
+  () => import("./modules/delivery/pages/DeliveryTermsConditions"),
+);
 const DeliverySellersInRange = lazyWithRetry(
   () => import("./modules/delivery/pages/DeliverySellersInRange"),
 );
@@ -156,6 +159,7 @@ const SellerSignUp = lazyWithRetry(() => import("./modules/seller/pages/SellerSi
 const SellerFAQ = lazyWithRetry(() => import("./modules/seller/pages/SellerFAQ"));
 const SellerSupport = lazyWithRetry(() => import("./modules/seller/pages/SellerSupport"));
 const SellerPrivacyPolicy = lazyWithRetry(() => import("./modules/seller/pages/SellerPrivacyPolicy"));
+const SellerTermsConditions = lazyWithRetry(() => import("./modules/seller/pages/SellerTermsConditions"));
 const SellerCustomers = lazyWithRetry(() => import("./modules/seller/pages/SellerCustomers"));
 
 // Lazy load admin routes
@@ -404,6 +408,14 @@ function AppContent() {
                             </Suspense>
                           }
                         />
+                        <Route
+                          path="/delivery/terms-and-conditions"
+                          element={
+                            <Suspense fallback={<IconLoader forceShow />}>
+                              <DeliveryTermsConditions />
+                            </Suspense>
+                          }
+                        />
 
                         <Route
                           path="/seller/support"
@@ -418,6 +430,14 @@ function AppContent() {
                           element={
                             <Suspense fallback={<IconLoader forceShow />}>
                               <SellerPrivacyPolicy />
+                            </Suspense>
+                          }
+                        />
+                        <Route
+                          path="/seller/terms-and-conditions"
+                          element={
+                            <Suspense fallback={<IconLoader forceShow />}>
+                              <SellerTermsConditions />
                             </Suspense>
                           }
                         />

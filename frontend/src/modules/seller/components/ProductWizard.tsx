@@ -139,6 +139,9 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
     setShowNewSubcategory(false);
   };
 
+  const isCostAboveSelling =
+    Number(formData.price) > 0 && Number(formData.costPrice) > Number(formData.price);
+
   const nextStep = () => {
     if (currentStep === 1) {
       if (!formData.productName.trim() || !formData.headerCategory || !formData.category) {
@@ -160,6 +163,10 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
     } else if (currentStep === 2) {
       if (!formData.price || !formData.compareAtPrice) {
         showToast("Please fill in Pricing details (MRP, Selling Price)", "error");
+        return;
+      }
+      if (isCostAboveSelling) {
+        showToast("Cost price must be less than or equal to the selling price", "error");
         return;
       }
     } else if (currentStep === 3) {
@@ -494,10 +501,17 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
                         e.preventDefault();
                       }
                     }}
-                    className="w-full pl-8 pr-4 py-3 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-teal-500 outline-none bg-neutral-50"
+                    className={`w-full pl-8 pr-4 py-3 border rounded-xl focus:ring-2 outline-none bg-neutral-50 ${
+                      isCostAboveSelling ? 'border-rose-500 focus:ring-rose-500' : 'border-neutral-200 focus:ring-teal-500'
+                    }`}
                     placeholder="0.00"
                   />
                 </div>
+                {isCostAboveSelling && (
+                  <p className="text-xs text-rose-500 mt-1.5 font-medium">
+                    Cost price must be less than or equal to the selling price (₹{formData.price})
+                  </p>
+                )}
               </div>
 
               <div>
@@ -1139,8 +1153,8 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
             {renderStepContent(currentStep)}
           </div>
 
-          <div className="p-4 sm:p-8 bg-neutral-50 flex justify-between items-center border-t border-neutral-100 gap-2 sm:gap-0">
-             <div className="flex space-x-2">
+          <div className="p-4 sm:p-8 bg-neutral-50 flex flex-col-reverse md:flex-row md:justify-between md:items-center border-t border-neutral-100 gap-3">
+             <div className="flex justify-between md:justify-start md:space-x-2">
                <button
                  type="button"
                  onClick={() => navigate('/seller/product/list')}
@@ -1161,13 +1175,13 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
                </button>
              </div>
              
-             <div className="flex space-x-2 sm:space-x-4 flex-shrink-0">
+             <div className="flex space-x-2 sm:space-x-4 md:flex-shrink-0">
                {currentStep < totalSteps && (
                  <button
                    type="button"
                    onClick={nextStep}
                    title="Next Step"
-                   className="flex items-center justify-center py-2 sm:py-3 px-4 sm:px-6 bg-neutral-800 hover:bg-neutral-900 text-white rounded-xl font-bold transition-all shadow-lg"
+                   className="flex items-center justify-center py-3 px-4 sm:px-6 bg-neutral-800 hover:bg-neutral-900 text-white rounded-xl font-bold transition-all shadow-lg"
                  >
                    <ChevronRight size={20} />
                  </button>
@@ -1176,7 +1190,7 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
                  type="submit"
                  disabled={uploading}
                  onClick={(e) => onSubmit(e, "No")}
-                 className="flex items-center justify-center py-2 sm:py-3 px-3 sm:px-6 bg-neutral-200 hover:bg-neutral-300 text-neutral-800 rounded-xl font-bold transition-all shadow-lg text-sm whitespace-nowrap"
+                 className="flex-1 md:flex-none flex items-center justify-center py-3 px-3 sm:px-6 bg-neutral-200 hover:bg-neutral-300 text-neutral-800 rounded-xl font-bold transition-all shadow-lg text-sm whitespace-nowrap"
                >
                  Draft
                </button>
@@ -1184,7 +1198,7 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
                  type="submit"
                  disabled={uploading}
                  onClick={(e) => onSubmit(e, "Yes")}
-                 className="flex items-center justify-center space-x-1 sm:space-x-2 py-2 sm:py-3 px-4 sm:px-8 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-teal-100 group text-sm whitespace-nowrap"
+                 className="flex-1 md:flex-none flex items-center justify-center space-x-1 sm:space-x-2 py-3 px-4 sm:px-8 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-teal-100 group text-sm whitespace-nowrap"
                >
                  {uploading ? <RefreshCw className="animate-spin w-4 h-4 sm:w-5 sm:h-5" /> : <Zap className="group-hover:scale-110 transition-transform w-4 h-4 sm:w-5 sm:h-5" fill="currentColor" />}
                  <span className="hidden sm:inline">{isEdit ? "Update & Publish" : "Publish"}</span>

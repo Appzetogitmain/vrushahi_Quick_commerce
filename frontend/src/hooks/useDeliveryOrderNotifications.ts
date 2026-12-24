@@ -247,6 +247,11 @@ export const useDeliveryOrderNotifications = () => {
             });
         });
 
+        // Account notifications, e.g. approved or rejected by the admin
+        socket.on('new-delivery-notification', (notification: any) => {
+            window.dispatchEvent(new CustomEvent('delivery_notification_received', { detail: notification }));
+        });
+
         socket.on('error', (error: any) => {
             console.error('Socket error:', error);
             setState(prev => ({

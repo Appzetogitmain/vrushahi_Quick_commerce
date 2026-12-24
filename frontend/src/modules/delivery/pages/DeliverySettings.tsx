@@ -47,7 +47,7 @@ export default function DeliverySettings() {
     if (title === 'Privacy Policy') {
       navigate('/delivery/privacy-policy');
     } else {
-      navigate(`/policy?type=delivery&title=${encodeURIComponent(title)}`);
+      navigate('/delivery/terms-and-conditions');
     }
   };
 

@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import Product from "../../../models/Product";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import { populateProductsSubcategory } from "../../../utils/productHelper";
+import { getCostPriceError } from "../../../utils/costPriceValidation";
 import xlsx from "xlsx";
 import HeaderCategory from "../../../models/HeaderCategory";
 import Category from "../../../models/Category";
@@ -120,6 +121,14 @@ export const createProduct = asyncHandler(
           });
         }
       }
+    }
+
+    const costPriceError = getCostPriceError(
+      productData.costPrice,
+      newProductData.variations?.[0] || newProductData
+    );
+    if (costPriceError) {
+      return res.status(400).json({ success: false, message: costPriceError });
     }
 
     // 6. Set product status
@@ -445,6 +454,20 @@ export const updateProduct = asyncHandler(
       }
     }
 
+    // Validate cost price against the resulting selling price
+    if (["costPrice", "variations", "price", "discPrice"].some((key) => updateData[key] !== undefined)) {
+      const costPriceError = getCostPriceError(
+        updateData.costPrice !== undefined ? updateData.costPrice : product.costPrice,
+        updateData.variations?.[0] || product.variations?.[0] || {
+          price: updateData.price ?? product.price,
+          discPrice: updateData.discPrice ?? product.discPrice,
+        }
+      );
+      if (costPriceError) {
+        return res.status(400).json({ success: false, message: costPriceError });
+      }
+    }
+
     // Apply updates
     Object.assign(product, updateData);
 
@@ -727,6 +750,12 @@ export const bulkUploadProducts = asyncHandler(async (req: Request, res: Respons
           if (vRow["Variant Selling Price"] === undefined) throw new Error(`Variant Selling Price is required (Row ${vRowNum})`);
           if (vRow["Variant Stock"] === undefined) throw new Error(`Variant Stock is required (Row ${vRowNum})`);
 
+          const costPriceError = getCostPriceError(vRow["Variant Cost Price"], {
+            price: vRow["Variant MRP"],
+            discPrice: vRow["Variant Selling Price"],
+          });
+          if (costPriceError) throw new Error(`${costPriceError} (Row ${vRowNum})`);
+
           variations.push({
             name: "Variation",
             value: vRow["Variant Title"].toString(),
@@ -769,6 +798,7 @@ export const bulkUploadProducts = asyncHandler(async (req: Request, res: Respons
           price: variations[0].price,
           discPrice: variations[0].discPrice,
           stock: variations.reduce((acc, curr) => acc + curr.stock, 0),
+          costPrice: firstRow["Variant Cost Price"],
           compareAtPrice: variations[0].price
         };
 
@@ -805,6 +835,8 @@ export const bulkUploadProducts = asyncHandler(async (req: Request, res: Respons
         const price = Number(row["MRP"]);
         const discPrice = Number(row["Selling Price"]);
         const stock = Number(row["Stock"]);
+        const costPriceError = getCostPriceError(row["Cost Price"], { price, discPrice });
+        if (costPriceError) throw new Error(costPriceError);
         const mainImage = row["Image URL"]?.toString() || "";
 
         const variations = [{
@@ -849,6 +881,7 @@ export const bulkUploadProducts = asyncHandler(async (req: Request, res: Respons
           price,
           discPrice,
           stock,
+          costPrice: row["Cost Price"],
           compareAtPrice: price
         };
 

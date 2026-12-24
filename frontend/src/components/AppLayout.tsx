@@ -66,13 +66,15 @@ export default function AppLayout({ children }: AppLayoutProps) {
       '/admin/login', 
       '/policy',
       '/delivery/privacy-policy',
+      '/delivery/terms-and-conditions',
       '/delivery/support',
       '/support',
       '/about-us',
       '/faq',
       '/privacy-policy',
       '/seller/support',
-      '/seller/privacy-policy'
+      '/seller/privacy-policy',
+      '/seller/terms-and-conditions'
     ];
     if (publicRoutes.includes(location.pathname)) {
       return false;
@@ -178,7 +180,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
               )}
 
               {/* Main Content */}
-              <main ref={mainRef} className="flex-1 overflow-y-auto overflow-x-hidden scrollbar-hide pb-24 md:pb-12">
+              <main ref={mainRef} className={`flex-1 overflow-y-auto overflow-x-hidden scrollbar-hide pb-24 md:flex md:flex-col ${showFooter ? 'md:pb-0' : 'md:pb-12'}`}>
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={location.pathname}
@@ -186,12 +188,12 @@ export default function AppLayout({ children }: AppLayoutProps) {
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.2 }}
-                    className="w-full"
+                    className="w-full md:grow md:shrink-0"
                   >
                     {children}
                   </motion.div>
                 </AnimatePresence>
-                {/* Website footer (desktop only) */}
+                {/* Website footer (desktop only) - always at the bottom, even on short pages */}
                 {showFooter && <SiteFooter />}
               </main>
 
