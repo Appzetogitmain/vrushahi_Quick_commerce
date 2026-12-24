@@ -7,6 +7,21 @@ import HeaderCategory from "../../../models/HeaderCategory";
 import HomeSection from "../../../models/HomeSection";
 import { findSellersWithinRange, getApprovedSellerIds } from "../../../utils/locationHelper";
 import { populateProductsSubcategory } from "../../../utils/productHelper";
+import { getClosedShopProducts } from "../../../utils/shopStatus";
+
+// Which of the products in ?ids=a,b belong to a shop that is closed right now (public)
+export const getClosedShops = async (req: Request, res: Response) => {
+  try {
+    const ids = String(req.query.ids || "").split(",").filter(Boolean);
+    return res.status(200).json({ success: true, data: await getClosedShopProducts(ids) });
+  } catch (error: any) {
+    return res.status(500).json({
+      success: false,
+      message: "Error checking shop status",
+      error: error.message,
+    });
+  }
+};
 
 // Get products with filtering options (public)
 export const getProducts = async (req: Request, res: Response) => {

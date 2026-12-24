@@ -151,7 +151,8 @@ export default function AdminCoupon() {
         minimumPurchase: parseFloat(formData.couponMinOrderAmount),
         startDate: today,
         endDate: formData.couponExpiryDate,
-        usageLimit:
+        // Each customer can use it once
+        usageLimitPerUser:
           formData.numberOfTimes === "Single Time Valid" ? 1 : undefined,
         applicableTo:
           formData.userType === "All Users"
@@ -323,8 +324,8 @@ export default function AdminCoupon() {
                   required
                   className="w-full px-3 py-2 border border-neutral-300 rounded focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none bg-white"
                   disabled={uploading}>
-                  <option value="Single Time Valid">Single Time Valid</option>
-                  <option value="Multi Time Valid">Multi Time Valid</option>
+                  <option value="Single Time Valid">Single Time Valid (once per customer)</option>
+                  <option value="Multi Time Valid">Multi Time Valid (no limit)</option>
                 </select>
               </div>
 

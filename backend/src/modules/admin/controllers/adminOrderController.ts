@@ -1,3 +1,4 @@
+import { releaseCouponUse } from "../../../services/couponService";
 import { Request, Response } from "express";
 import mongoose from "mongoose";
 import { asyncHandler } from "../../../utils/asyncHandler";
@@ -243,6 +244,7 @@ export const updateOrderStatus = asyncHandler(
       } catch (err) {
         console.error("Error restoring stock on admin cancellation:", err);
       }
+      await releaseCouponUse(order._id).catch((err) => console.error("Error releasing coupon use:", err));
     }
 
     if (isFirstDelivery) {

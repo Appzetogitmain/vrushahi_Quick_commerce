@@ -1,6 +1,7 @@
 import Razorpay from "razorpay";
 import Order from "../models/Order";
 import { restoreProductStock } from "./orderService";
+import { releaseCouponUse } from "./couponService";
 
 const UNPAID_TIMEOUT_MINUTES = 30;
 
@@ -68,6 +69,7 @@ export const cancelUnpaidOnlineOrders = async () => {
 
             // Parent keeps the full item list, so restoring on it covers all stores once
             await restoreProductStock(orderId);
+            await releaseCouponUse(orderId);
             console.log(`[UnpaidCleanup] Cancelled unpaid order ${order.orderNumber} and restored stock`);
         } catch (err: any) {
             console.error(`[UnpaidCleanup] Failed for order ${order.orderNumber}:`, err?.error?.description || err?.message);

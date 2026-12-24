@@ -92,7 +92,7 @@ export default function SellerStockManagement() {
                     // Convert products to stock items
                     const items: StockItem[] = [];
                     response.data.forEach((product: Product) => {
-                        product.variations.forEach((variation, index) => {
+                        (product.variations || []).forEach((variation, index) => {
                             items.push({
                                 variationId: variation._id || `${product._id}-${index}`,
                                 productId: product._id,
