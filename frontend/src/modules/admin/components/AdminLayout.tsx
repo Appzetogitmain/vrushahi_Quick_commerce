@@ -1,6 +1,7 @@
 import { useState, ReactNode, useEffect } from 'react';
 import AdminSidebar from './AdminSidebar';
 import AdminHeader from './AdminHeader';
+import RouteErrorBoundary from '../../../components/RouteErrorBoundary';
 
 interface AdminLayoutProps {
   children: ReactNode;
@@ -98,7 +99,9 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
         <AdminHeader onMenuClick={toggleSidebar} isSidebarOpen={isSidebarOpen} />
 
         {/* Page Content */}
-        <main className="flex-1 overflow-y-auto p-3 sm:p-4 md:p-6 bg-neutral-50">{children}</main>
+        <main className="flex-1 overflow-y-auto p-3 sm:p-4 md:p-6 bg-neutral-50">
+          <RouteErrorBoundary>{children}</RouteErrorBoundary>
+        </main>
       </div>
     </div>
   );

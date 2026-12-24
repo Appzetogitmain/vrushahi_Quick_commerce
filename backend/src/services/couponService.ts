@@ -9,6 +9,37 @@ export interface CouponLine {
     total: number;
 }
 
+/**
+ * Give back the coupon use of an order that was cancelled or never paid. Safe to call
+ * more than once. Store orders of a split order share the parent's use, so they are skipped.
+ */
+export const releaseCouponUse = async (orderId: any): Promise<void> => {
+    const order: any = await Order.findOneAndUpdate(
+        { _id: orderId, couponCode: { $nin: [null, ""] }, parentOrder: null, couponUseReleased: { $ne: true } },
+        { $set: { couponUseReleased: true } }
+    ).select("couponCode");
+    if (order) {
+        await Coupon.updateOne({ code: order.couponCode, usageCount: { $gt: 0 } }, { $inc: { usageCount: -1 } });
+    }
+};
+
+/**
+ * A customer who closed the payment page and is checking out again must not be blocked
+ * by the coupon use of their own unpaid order.
+ */
+const releaseUnpaidCouponUses = async (code: string, customerId: string): Promise<void> => {
+    const unpaidOrders = await Order.find({
+        customer: new mongoose.Types.ObjectId(customerId),
+        couponCode: code,
+        parentOrder: null,
+        paymentMethod: "Online",
+        paymentStatus: "Pending",
+        status: "Pending",
+        couponUseReleased: { $ne: true },
+    }).select("_id").lean();
+    for (const order of unpaidOrders) await releaseCouponUse(order._id);
+};
+
 type CouponCheck = { success: boolean; coupon?: any; message?: string };
 
 /**
@@ -18,7 +49,10 @@ type CouponCheck = { success: boolean; coupon?: any; message?: string };
 export const checkCouponEligibility = async (code: string, customerId?: string): Promise<CouponCheck> => {
     if (!code || typeof code !== "string") return { success: false, message: "Coupon code is required" };
 
-    const coupon: any = await Coupon.findOne({ code: code.trim().toUpperCase(), isActive: true });
+    const couponCode = code.trim().toUpperCase();
+    if (customerId) await releaseUnpaidCouponUses(couponCode, customerId);
+
+    const coupon: any = await Coupon.findOne({ code: couponCode, isActive: true });
     if (!coupon) return { success: false, message: "Invalid coupon code" };
 
     const now = new Date();
@@ -36,6 +70,7 @@ export const checkCouponEligibility = async (code: string, customerId?: string):
             couponCode: coupon.code,
             parentOrder: null, // top-level orders only (child store orders share the parent's coupon)
             status: { $nin: ["Cancelled", "Rejected", "Failed"] },
+            couponUseReleased: { $ne: true },
         });
         if (used >= coupon.usageLimitPerUser) {
             return { success: false, message: "You have already used this coupon the maximum number of times" };

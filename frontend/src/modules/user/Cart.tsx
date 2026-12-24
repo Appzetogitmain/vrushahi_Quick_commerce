@@ -4,10 +4,25 @@ import { getImageUrl } from '../../services/api/uploadService';
 import Button from '../../components/ui/button';
 import { appConfig, getFallbackDeliveryFee } from '../../services/configService';
 import { calculateProductPrice } from '../../utils/priceUtils';
+import { useClosedShops } from '../../hooks/useClosedShops';
+import ClosedShopNotice from './components/ClosedShopNotice';
 
 export default function Cart() {
   const { cart, updateQuantity, removeFromCart, clearCart } = useCart();
   const navigate = useNavigate();
+  const { closedShops } = useClosedShops(cart.items.map((item) => item.product.id));
+  const closedItems = cart.items.filter((item) => closedShops[item.product.id]);
+
+  const removeClosedItems = () => {
+    closedItems.forEach((item) => {
+      const product = item.product as any;
+      removeFromCart(
+        product.id,
+        product.variantId || product.selectedVariant?._id || item.variant,
+        product.variantTitle || product.pack || item.variant
+      );
+    });
+  };
 
   const threshold = cart.freeDeliveryThreshold ?? appConfig.freeDeliveryThreshold;
   const deliveryFee = cart.estimatedDeliveryFee ?? (threshold > 0 && cart.total >= threshold ? 0 : getFallbackDeliveryFee(appConfig));
@@ -120,6 +135,10 @@ export default function Cart() {
           
           {/* Cart Items Column */}
           <div className="lg:col-span-2 space-y-4">
+            <ClosedShopNotice
+              storeNames={closedItems.map((item) => closedShops[item.product.id])}
+              onRemoveItems={removeClosedItems}
+            />
             {cart.items.map((item) => {
               const { displayPrice, mrp, hasDiscount } = calculateProductPrice(item.product, item.variant);
               // `item.variant` holds the variation id for API-loaded items but the
@@ -174,6 +193,9 @@ export default function Cart() {
                         <p className="text-xs md:text-sm font-medium text-neutral-400 uppercase tracking-wide mb-3">
                           {(item.product as any).variantTitle || (item.product as any).pack}
                         </p>
+                        {closedShops[item.product.id] && (
+                          <p className="text-[10px] font-bold text-red-600 uppercase tracking-wider mb-3">Shop closed</p>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -235,18 +257,13 @@ export default function Cart() {
               <h2 className="text-lg md:text-xl font-bold text-neutral-800 mb-6 relative">Bill Summary</h2>
               
               <div className="space-y-4 mb-8 relative">
-                {cart.totalBasePrice !== undefined && (
-                  <div className="flex justify-between items-center text-neutral-500 text-sm md:text-base">
-                    <span className="font-medium">Total Base Price</span>
-                    <span className="font-semibold text-neutral-800">₹{cart.totalBasePrice.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
-                  </div>
-                )}
-                {cart.totalTax !== undefined && cart.totalTax > 0 && (
-                  <div className="flex justify-between items-center text-neutral-500 text-sm md:text-base">
-                    <span className="font-medium">Total Tax</span>
-                    <span className="font-semibold text-neutral-800">₹{cart.totalTax.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
-                  </div>
-                )}
+                {/* Same prices the products show: GST is already inside them */}
+                <div className="flex justify-between items-center text-neutral-500 text-sm md:text-base">
+                  <span className="font-medium">
+                    Item total{(cart.totalTax || 0) > 0 && <span className="text-xs text-neutral-400"> (incl. GST)</span>}
+                  </span>
+                  <span className="font-semibold text-neutral-800">₹{cart.total.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                </div>
                 <div className="flex justify-between items-center text-neutral-500 text-sm md:text-base">
                   <div className="flex items-center gap-1.5">
                     <span className="font-medium">Platform Fee</span>
@@ -267,6 +284,11 @@ export default function Cart() {
                   <span className="font-bold">Total Payable</span>
                   <span className="font-black">₹{(cart.total + platformFee + deliveryFee).toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                 </div>
+                {(cart.totalTax || 0) > 0 && (
+                  <p className="text-xs text-neutral-500">
+                    Includes ₹{(cart.totalTax || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} GST. No extra tax is added.
+                  </p>
+                )}
 
             {cart.total < threshold && (
                   <div className="mt-4 p-4 bg-sky-50 rounded-2xl border border-sky-100">
@@ -303,9 +325,10 @@ export default function Cart() {
                 variant="pinkOutline"
                 size="lg"
                 onClick={handleCheckout}
+                disabled={closedItems.length > 0}
                 className="w-full h-12 md:h-14 text-base md:text-lg font-black uppercase tracking-widest rounded-xl active:scale-95 transition-all shadow-md hover:shadow-pink-100 border-2"
               >
-                Proceed to Checkout
+                {closedItems.length > 0 ? 'Shop is closed' : 'Proceed to Checkout'}
               </Button>
               
               <div className="mt-6 flex items-center justify-center gap-2 text-neutral-400">

@@ -414,19 +414,13 @@ const OrderSummaryCard = ({
 
         {/* Bill Details */}
         <div className="space-y-2">
-          {order.items && order.items.some((item: any) => item.basePrice !== undefined) ? (
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-500">Total Base Price</span>
-              <span className="font-medium text-gray-900">
-                ₹{order.items.reduce((sum: number, item: any) => sum + (item.total || 0) - (item.taxAmount || 0), 0).toFixed(2)}
-              </span>
-            </div>
-          ) : (
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-500">Items total</span>
-              <span className="font-medium text-gray-900">₹{order.subtotal?.toFixed(2)}</span>
-            </div>
-          )}
+          {/* Same prices the products show: GST is already inside them */}
+          <div className="flex justify-between text-sm">
+            <span className="text-gray-500">
+              Item total{order.tax > 0 && <span className="text-xs text-gray-400"> (incl. GST)</span>}
+            </span>
+            <span className="font-medium text-gray-900">₹{(order.subtotal || 0).toFixed(2)}</span>
+          </div>
 
           {order.fees?.deliveryFee > 0 && (
             <div className="flex justify-between text-sm">
@@ -440,10 +434,10 @@ const OrderSummaryCard = ({
               <span className="font-medium text-gray-900">₹{order.fees.platformFee.toFixed(2)}</span>
             </div>
           )}
-          {order.tax > 0 && (
+          {order.discount > 0 && (
             <div className="flex justify-between text-sm">
-              <span className="text-gray-500">Total Tax</span>
-              <span className="font-medium text-gray-900">₹{order.tax.toFixed(2)}</span>
+              <span className="text-gray-500">Coupon discount</span>
+              <span className="font-medium text-green-600">-₹{order.discount.toFixed(2)}</span>
             </div>
           )}
           <div className="pt-2 mt-2 border-t border-gray-100 flex justify-between items-center">
@@ -452,6 +446,11 @@ const OrderSummaryCard = ({
               ₹{order.totalAmount?.toFixed(2) || order.total?.toFixed(2)}
             </span>
           </div>
+          {order.tax > 0 && (
+            <p className="text-xs text-gray-500">
+              Includes ₹{order.tax.toFixed(2)} GST. No extra tax is added.
+            </p>
+          )}
         </div>
       </div>
     </motion.div>

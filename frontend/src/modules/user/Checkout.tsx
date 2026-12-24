@@ -39,6 +39,8 @@ import { addToWishlist } from "../../services/api/customerWishlistService";
 import { updateProfile } from "../../services/api/customerService";
 import { calculateProductPrice } from "../../utils/priceUtils";
 import { getItemKey } from "../../utils/cartLines";
+import { useClosedShops } from "../../hooks/useClosedShops";
+import ClosedShopNotice from "./components/ClosedShopNotice";
 
 // const STORAGE_KEY = 'saved_address'; // Removed
 
@@ -72,6 +74,11 @@ export default function Checkout() {
   const navigate = useNavigate();
   const location = useLocation();
   const buyNowItem = location.state?.buyNowItem;
+  const { closedShops, recheck: recheckShops } = useClosedShops(
+    (buyNowItem ? [buyNowItem] : cart?.items || []).map(
+      (item: any) => item?.product?._id || item?.product?.id
+    )
+  );
 
   // Set when the customer returns from the bank's page (see getPaymentCallbackUrl)
   const [paymentReturn] = useState(() => {
@@ -336,6 +343,22 @@ export default function Checkout() {
 
   const hasUndeliverableItems = displayItems.some(item => item.isDeliverable === false);
 
+  const getClosedStoreName = (item: any): string | undefined =>
+    closedShops[item.product?._id || item.product?.id];
+  const closedItems = displayItems.filter(getClosedStoreName);
+  const hasClosedShopItems = closedItems.length > 0;
+  const canPlaceOrder = displayItems.length > 0 && !hasUndeliverableItems && !hasClosedShopItems;
+
+  const removeClosedItems = () => {
+    closedItems.forEach((item: any) =>
+      removeFromCart(
+        item.product._id || item.product.id,
+        item.product.variantId || item.product.selectedVariant?._id || item.variant,
+        item.product.variantTitle || item.product.pack
+      )
+    );
+  };
+
   // The bill covers exactly the items listed on this page, including ones that cannot be
   // delivered to the selected address (the order stays blocked until that is resolved)
   const displayTotal = displayItems.reduce((sum, item) => {
@@ -528,7 +551,7 @@ export default function Checkout() {
     // Only bypass if explicitly passed true (handles event objects from onClick)
     const bypassProfileCheck = arg === true;
 
-    if (!selectedAddress || displayItems.length === 0) {
+    if (!selectedAddress || displayItems.length === 0 || hasClosedShopItems) {
       return;
     }
 
@@ -590,7 +613,8 @@ export default function Checkout() {
       paymentMethod: paymentMethod,
       status: "Placed",
       createdAt: new Date().toISOString(),
-      couponCode: selectedCoupon?.code || undefined,
+      // Only when it still gives a discount (the cart may have dropped below its minimum)
+      couponCode: currentCouponDiscount > 0 ? selectedCoupon?.code : undefined,
     };
 
     // Set multi-seller checkout status before clearing the cart
@@ -625,6 +649,8 @@ export default function Checkout() {
         error.message ||
         error.response?.data?.message ||
         "Failed to place order. Please try again.";
+      // The shop may have closed a moment ago: show it on the page as well
+      recheckShops();
       alert(errorMessage);
     }
   };
@@ -1082,6 +1108,15 @@ export default function Checkout() {
         </div>
       )}
 
+      {hasClosedShopItems && (
+        <div className="px-4 md:px-6 lg:px-8 py-3 bg-white">
+          <ClosedShopNotice
+            storeNames={closedItems.map((item) => getClosedStoreName(item)!)}
+            onRemoveItems={buyNowItem ? undefined : removeClosedItems}
+          />
+        </div>
+      )}
+
       {/* Saved Address Section */}
       <div className="px-4 md:px-6 lg:px-8 py-3 border-b border-neutral-200 bg-white">
         <div className="mb-3 flex justify-between items-center">
@@ -1415,6 +1450,11 @@ export default function Checkout() {
                   Not Deliverable Here
                 </div>
               )}
+              {getClosedStoreName(item) && (
+                <div className="text-[10px] text-red-600 font-bold mb-1 uppercase tracking-wider">
+                  Shop Closed
+                </div>
+              )}
               <div className="text-[10px] text-neutral-500 mb-2">
                 {item.variant && typeof item.variant === 'object'
                   ? (item.variant as any).title || (item.variant as any).name || (item.variant as any).value || item.product?.pack
@@ -1627,32 +1667,15 @@ export default function Checkout() {
   </h2>
 
   <div className="space-y-2">
-    {/* Items total (Base Price) */}
-    {displayCart.totalBasePrice !== undefined && (
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5">
-          <span className="text-xs text-neutral-700">Total Base Price</span>
-        </div>
-        <span className="text-xs font-medium text-neutral-900">
-          ₹{displayCart.totalBasePrice.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-        </span>
-      </div>
-    )}
-
-    {/* Total Tax */}
-    {displayCart.totalTax !== undefined && displayCart.totalTax > 0 && (
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M6 3h12M6 8h12M6 13l8.5 8M6 13h3M9 13c6.667 0 6.667-10 0-10" />
-          </svg>
-          <span className="text-xs text-neutral-700">Total Tax</span>
-        </div>
-        <span className="text-xs font-medium text-neutral-900">
-          ₹{displayCart.totalTax.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
-        </span>
-      </div>
-    )}
+    {/* Item total: same prices the products show, GST is already inside them */}
+    <div className="flex items-center justify-between">
+      <span className="text-xs text-neutral-700">
+        Item total{displayCart.totalTax > 0 && <span className="text-[11px] text-neutral-500"> (incl. GST)</span>}
+      </span>
+      <span className="text-xs font-medium text-neutral-900">
+        ₹{displayCart.total.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+      </span>
+    </div>
 
     {/* Handling charge */}
     <div className="flex items-center justify-between">
@@ -1752,9 +1775,14 @@ export default function Checkout() {
         Grand total
       </span>
       <span className="text-sm font-bold text-neutral-900">
-        ₹{Math.max(0, grandTotal)}
+        ₹{Math.max(0, grandTotal).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
       </span>
     </div>
+    {displayCart.totalTax > 0 && (
+      <p className="text-[11px] text-neutral-500">
+        Includes ₹{displayCart.totalTax.toLocaleString('en-IN', { maximumFractionDigits: 2 })} GST. No extra tax is added.
+      </p>
+    )}
   </div>
 </div>
 
@@ -2087,12 +2115,12 @@ export default function Checkout() {
     <div className="p-3">
       <button
         onClick={handlePlaceOrder}
-        disabled={displayItems.length === 0 || hasUndeliverableItems}
-        className={`w-full py-3 px-4 font-bold text-base uppercase tracking-wider rounded-xl transition-all shadow-lg ${displayItems.length > 0 && !hasUndeliverableItems
+        disabled={!canPlaceOrder}
+        className={`w-full py-3 px-4 font-bold text-base uppercase tracking-wider rounded-xl transition-all shadow-lg ${canPlaceOrder
           ? "bg-[#ff3269] text-white hover:bg-[#ff1f5a] shadow-pink-100"
           : "bg-neutral-300 text-neutral-500 cursor-not-allowed"
           }`}>
-        Place Order
+        {hasClosedShopItems ? "Shop is closed" : "Place Order"}
       </button>
     </div>
   ) : (

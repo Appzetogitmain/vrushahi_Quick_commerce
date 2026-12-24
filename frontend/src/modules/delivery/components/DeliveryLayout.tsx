@@ -1,3 +1,4 @@
+import RouteErrorBoundary from "../../../components/RouteErrorBoundary";
 import { ReactNode, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import DeliveryBottomNav from './DeliveryBottomNav';
@@ -63,7 +64,7 @@ function DeliveryLayoutContent({ children }: DeliveryLayoutContentProps) {
   return (
     <div className={`flex flex-col min-h-screen bg-neutral-100 transition-all duration-300 ${!isOnline ? 'grayscale' : ''}`}>
       <main className="flex-1 overflow-y-auto scrollbar-hide pb-20">
-        {children}
+        <RouteErrorBoundary>{children}</RouteErrorBoundary>
       </main>
       <DeliveryBottomNav />
 

@@ -782,7 +782,7 @@ export default function SellerProductList() {
                   (p) => p._id === variation.productId
                 );
                 const hasMultipleVariations =
-                  product && product.variations.length > 1;
+                  product && (product.variations?.length || 0) > 1;
                 const isExpanded = expandedProducts.has(variation.productId);
 
                 return (

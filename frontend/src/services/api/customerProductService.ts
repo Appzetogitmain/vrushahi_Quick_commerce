@@ -81,6 +81,16 @@ export const getProductById = async (id: string, latitude?: number, longitude?: 
 };
 
 /**
+ * Which of these products belong to a shop that is closed right now (Public)
+ */
+export const getClosedShopProducts = async (
+    productIds: string[]
+): Promise<{ productId: string; storeName: string }[]> => {
+    const response = await api.get('/customer/products/closed-shops', { params: { ids: productIds.join(',') } });
+    return response.data?.data || [];
+};
+
+/**
  * Get category details by ID or slug (Public)
  */
 export const getCategoryById = async (id: string): Promise<any> => {

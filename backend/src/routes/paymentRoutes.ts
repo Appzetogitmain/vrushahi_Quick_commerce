@@ -46,6 +46,11 @@ router.post('/create-order', authenticate, requireUserType('Customer'), async (r
             return res.status(400).json({ success: false, message: 'Order is already paid' });
         }
 
+        // Its coupon has been given back, so the discounted total can no longer be paid
+        if (order.couponUseReleased) {
+            return res.status(400).json({ success: false, message: 'This order has expired. Please place your order again.' });
+        }
+
         const result = await createRazorpayOrder(orderId, order.total);
 
         if (!result.success) {

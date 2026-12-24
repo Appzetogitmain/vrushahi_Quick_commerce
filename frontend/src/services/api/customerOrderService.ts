@@ -34,6 +34,7 @@ export interface CreateOrderData {
         deliveryFee: number;
         platformFee: number;
     };
+    couponCode?: string;
 }
 
 export interface OrderResponse {

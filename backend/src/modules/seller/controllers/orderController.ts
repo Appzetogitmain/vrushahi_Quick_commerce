@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { releaseCouponUse } from "../../../services/couponService";
 import { Request, Response } from "express";
 import Order from "../../../models/Order";
 import OrderItem from "../../../models/OrderItem";
@@ -367,6 +368,7 @@ export const updateOrderStatus = asyncHandler(
       } catch (err) {
         console.error("Error restoring stock on seller cancellation:", err);
       }
+      await releaseCouponUse(order._id).catch((err) => console.error("Error releasing coupon use:", err));
     }
 
     // Trigger delivery notification if seller accepts the order

@@ -33,6 +33,7 @@ export interface IOrder extends Document {
   platformFee: number;
   discount: number;
   couponCode?: string;
+  couponUseReleased?: boolean;
   total: number;
 
   // Payment
@@ -251,6 +252,10 @@ const OrderSchema = new Schema<IOrder>(
     couponCode: {
       type: String,
       trim: true,
+    },
+    // This order no longer counts as a use of its coupon (cancelled or never paid)
+    couponUseReleased: {
+      type: Boolean,
     },
     total: {
       type: Number,

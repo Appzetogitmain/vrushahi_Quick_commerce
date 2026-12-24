@@ -1,3 +1,4 @@
+import RouteErrorBoundary from "./RouteErrorBoundary";
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -192,7 +193,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
                     transition={{ duration: 0.2 }}
                     className="w-full md:grow md:shrink-0"
                   >
-                    {children}
+                    <RouteErrorBoundary>{children}</RouteErrorBoundary>
                   </motion.div>
                 </AnimatePresence>
                 {/* Website footer (desktop only) - always at the bottom, even on short pages */}

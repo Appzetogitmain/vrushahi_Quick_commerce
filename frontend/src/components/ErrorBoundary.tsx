@@ -4,6 +4,8 @@ import { isChunkLoadError, reloadForNewVersion } from '../utils/chunkReload';
 interface Props {
   children: ReactNode;
   fallback?: ReactNode;
+  /** When this changes, a shown error is cleared and the children render again */
+  resetKey?: string;
 }
 
 interface State {
@@ -27,6 +29,12 @@ export default class ErrorBoundary extends Component<Props, State> {
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('Error caught by boundary:', error, errorInfo);
     if (isChunkLoadError(error)) reloadForNewVersion();
+  }
+
+  componentDidUpdate(prevProps: Props) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, error: null });
+    }
   }
 
   render() {

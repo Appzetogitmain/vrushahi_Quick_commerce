@@ -8,6 +8,7 @@ import Seller from "../../../models/Seller";
 import Return from "../../../models/Return";
 import mongoose from "mongoose";
 import { calculateDistance, getApprovedSellerIds } from "../../../utils/locationHelper";
+import { getClosedShopProducts } from "../../../utils/shopStatus";
 import { buildPickupSnapshot } from "../../../services/pickupLocationService";
 import { notifySellersOfOrderUpdate } from "../../../services/sellerNotificationService";
 import { sendOrderStatusNotification } from "../../../services/notificationService";
@@ -18,7 +19,7 @@ import { getRoadDistances, longestRoute, RouteDistance } from "../../../services
 import { getMaxSellerRadiusKm, getSellerRadiusKm } from "../../../services/radiusSettingsService";
 import { takeProductStock, returnOrderItemStock, getVariationName } from "../../../services/productStockService";
 import { getSellingPrice } from "../../../utils/productPrice";
-import { checkCouponEligibility, getEligibleSubtotal, calculateCouponDiscount, claimCouponUse } from "../../../services/couponService";
+import { checkCouponEligibility, getEligibleSubtotal, calculateCouponDiscount, claimCouponUse, releaseCouponUse } from "../../../services/couponService";
 
 // Create a new order
 export const createOrder = async (req: Request, res: Response) => {
@@ -155,6 +156,17 @@ export const createOrder = async (req: Request, res: Response) => {
             return res.status(403).json({
                 success: false,
                 message: `${unavailableProduct.productName} is no longer available. Please remove it from your cart.`,
+            });
+        }
+
+        // Refuse products of shops that have closed since they were added to the cart
+        const closedProducts = await getClosedShopProducts(orderedProductIds);
+        if (closedProducts.length > 0) {
+            if (session) await session.abortTransaction();
+            const storeNames = [...new Set(closedProducts.map((product) => product.storeName))];
+            return res.status(400).json({
+                success: false,
+                message: `${storeNames.join(", ")} ${storeNames.length === 1 ? "is" : "are"} closed right now, so your order was not placed.`,
             });
         }
 
@@ -881,6 +893,8 @@ export const cancelOrder = async (req: Request, res: Response) => {
         } else {
             await order.save();
         }
+
+        await releaseCouponUse(order._id).catch((err) => console.error("Error releasing coupon use:", err));
 
         // Notify
         try {

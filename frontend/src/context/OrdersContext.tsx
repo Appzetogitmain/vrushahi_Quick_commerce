@@ -122,6 +122,7 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
           deliveryFee: order.fees?.deliveryFee || 0,
           platformFee: order.fees?.platformFee || 0,
         },
+        couponCode: order.couponCode,
       };
 
       const response = await createOrder(payload);
