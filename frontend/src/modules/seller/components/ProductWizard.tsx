@@ -8,7 +8,7 @@ import {
   Zap, 
   Settings, 
   Image as ImageIcon, 
-  DollarSign, 
+  IndianRupee, 
   Package, 
   Layers, 
   TrendingUp,
@@ -106,7 +106,7 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
 
   const steps = [
     { id: 1, name: "Identity", icon: Package },
-    { id: 2, name: "Pricing", icon: DollarSign },
+    { id: 2, name: "Pricing", icon: IndianRupee },
     { id: 3, name: "Media & Variants", icon: Layers },
     { id: 4, name: "Specifics", icon: Settings },
     { id: 5, name: "Discovery", icon: TrendingUp },
@@ -576,7 +576,7 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
                 >
                   <option value="">Select Tax</option>
                   {taxes.map((tax) => (
-                    <option key={tax._id} value={tax._id}>{tax.name} ({tax.rate}%)</option>
+                    <option key={tax._id} value={tax._id}>{tax.name} ({tax.percentage}%)</option>
                   ))}
                 </select>
               </div>
@@ -1035,7 +1035,7 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
 
         <section>
           <div className="flex items-center space-x-2 mb-6 border-b border-neutral-100 pb-2">
-            <DollarSign className="text-teal-600" />
+            <IndianRupee className="text-teal-600" />
             <h2 className="text-xl font-bold text-neutral-800">2. Pricing & Financials</h2>
           </div>
           {renderStepContent(2)}

@@ -5,6 +5,7 @@ import Order from "../models/Order";
 import DeliveryTracking from "../models/DeliveryTracking";
 import mongoose from "mongoose";
 import { notifySellersOfOrderUpdate } from "./sellerNotificationService";
+import { removeDeadTokens } from "../utils/pushNotificationHelper";
 import { sendPushNotification } from "./firebaseAdmin";
 import { calculateDeliveryBoyEarning } from "./commissionService";
 import AppSettings from "../models/AppSettings";
@@ -272,31 +273,6 @@ export function withdrawRiderOffer(io: SocketIOServer, orderId: string, accepted
     io.to(room).emit("order-accepted", { orderId, acceptedBy });
   }
   notificationStates.delete(orderId);
-}
-
-/**
- * Remove push tokens Firebase says no longer exist (app uninstalled,
- * reinstalled or logged out), so they don't pile up.
- */
-async function removeDeadRiderTokens(riderId: string, tokens: string[], response: any) {
-  if (!response?.responses || !response.failureCount) return;
-  const dead = tokens.filter((_, i) => {
-    const code = response.responses[i]?.error?.code;
-    return (
-      code === "messaging/registration-token-not-registered" ||
-      code === "messaging/invalid-registration-token"
-    );
-  });
-  if (dead.length === 0) return;
-  try {
-    await Delivery.updateOne(
-      { _id: riderId },
-      { $pull: { fcmTokens: { $in: dead }, fcmTokenMobile: { $in: dead } } },
-    );
-    console.log(`🧹 Removed ${dead.length} dead push token(s) for rider ${riderId}`);
-  } catch (err) {
-    console.error(`Failed to remove dead push tokens for rider ${riderId}:`, err);
-  }
 }
 
 /**
@@ -624,7 +600,7 @@ async function offerOrderToRiders(
         },
       })
         .then((response: any) =>
-          removeDeadRiderTokens(idString, tokens, response),
+          removeDeadTokens("Delivery", idString, tokens, response),
         )
         .catch((err) =>
           console.error(`Failed to send FCM to delivery boy ${idString}:`, err),

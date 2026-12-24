@@ -16,6 +16,7 @@ import {
 } from "../../../services/deliveryOtpService";
 import { getIndiaToday } from "../../../services/riderEarningsService";
 import { processOrderStatusTransition } from "../../../services/orderService";
+import { canChangeOrderStatus, getStatusChangeError, saveIfStatusIs } from "../../../utils/orderStatus";
 import { requestPickupOtp } from "../../../services/riderTrackingService";
 import { sendNotification, sendOrderStatusNotification } from "../../../services/notificationService";
 import Return from "../../../models/Return";
@@ -278,9 +279,18 @@ export const updateOrderStatus = asyncHandler(async (req: Request, res: Response
         });
     }
 
-    if (status) order.status = status;
+    if (!status || !canChangeOrderStatus(order.status, status)) {
+        return res.status(400).json({
+            success: false,
+            message: status ? getStatusChangeError(order.status, status) : "Status is required"
+        });
+    }
 
-    await order.save();
+    const previousStatus = order.status;
+    order.status = status;
+    if (!(await saveIfStatusIs(order, previousStatus))) {
+        return res.status(409).json({ success: false, message: "Order was just updated. Please refresh and try again" });
+    }
 
     // Trigger customer notification for delivery status update
     if (order.customer && status) {
@@ -688,7 +698,7 @@ export const confirmSellerPickup = asyncHandler(async (req: Request, res: Respon
     const allPickedUp = allSellerIds.every(sellerId => pickedUpSellerIds.includes(sellerId));
 
     // If all sellers picked up, automatically change status to "Out for Delivery"
-    if (allPickedUp && order.status !== 'Out for Delivery' && order.status !== 'Delivered') {
+    if (allPickedUp && canChangeOrderStatus(order.status, 'Out for Delivery')) {
         order.status = 'Out for Delivery';
         order.deliveryBoyStatus = 'In Transit';
     }

@@ -8,6 +8,7 @@ import ComingSoonScreen from './ComingSoonScreen';
 import AddToCartAnimation from './AddToCartAnimation';
 import SiteFooter from './SiteFooter';
 import { useThemeContext } from '../context/ThemeContext';
+import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -141,6 +142,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
   const showSearchBar = false;
   const showFooter = !isCheckoutPage && !isProductPage;
   const showComingSoon = false;
+  const isKeyboardOpen = useKeyboardOpen();
 
   return (
     <div className="flex flex-col min-h-screen w-full overflow-x-hidden">
@@ -198,10 +200,10 @@ export default function AppLayout({ children }: AppLayoutProps) {
               </main>
 
               {/* Cart pill + fly-to-cart animation (sits just above the nav dock) */}
-              <AddToCartAnimation bottomOffset={showFooter ? 104 : 24} />
+              <AddToCartAnimation bottomOffset={showFooter && !isKeyboardOpen ? 104 : 24} />
 
               {/* Floating/Fixed Navigation Dock */}
-              {showFooter && (
+              {showFooter && !isKeyboardOpen && (
                 <nav className="md:hidden fixed bottom-0 left-0 right-0 z-[1001] w-full transition-all duration-500 active:scale-[0.98]">
                   <div 
                     className="relative bg-white md:bg-white/80 backdrop-blur-none md:backdrop-blur-3xl border-t border-neutral-100 md:border md:border-white/40 shadow-[0_-2px_12px_rgba(0,0,0,0.05)] md:shadow-[0_20px_50px_rgba(0,0,0,0.15)] rounded-none md:rounded-[3rem] px-3 md:px-10 py-1.5 pb-[calc(env(safe-area-inset-bottom)+8px)] md:py-3 flex items-center justify-center gap-1 md:gap-8 transition-all duration-300 w-full md:min-w-[420px]"

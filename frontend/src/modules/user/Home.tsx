@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import HomeHero from "./components/HomeHero";
 import HomeBannerCarousel from "./components/HomeBannerCarousel";
@@ -48,9 +48,9 @@ export default function Home() {
     cookingIdeas: [],
   });
 
-  const [products, setProducts] = useState<any[]>([]);
-
   useEffect(() => {
+    // Ignore a slow answer for a category the customer has already left
+    let isCurrent = true;
     const fetchData = async () => {
       try {
         startRouteLoading();
@@ -61,20 +61,17 @@ export default function Home() {
           location?.latitude,
           location?.longitude,
         );
+        if (!isCurrent) return;
         if (response.success && response.data) {
-          setHomeData(response.data);
-
-          if (response.data.bestsellers) {
-            setProducts(response.data.bestsellers);
-          }
+          setHomeData({ ...response.data, tab: activeTab });
         } else {
           setError("Failed to load content. Please try again.");
         }
       } catch (error) {
         console.error("Failed to fetch home content", error);
-        setError("Network error. Please check your connection.");
+        if (isCurrent) setError("Network error. Please check your connection.");
       } finally {
-        setLoading(false);
+        if (isCurrent) setLoading(false);
         stopRouteLoading();
       }
     };
@@ -126,27 +123,21 @@ export default function Home() {
     };
 
     preloadHeaderCategories();
+    return () => {
+      isCurrent = false;
+    };
   }, [location?.latitude, location?.longitude, activeTab]);
 
-  const getFilteredProducts = (tabId: string) => {
-    if (tabId === "all") {
-      return products;
-    }
-    return products.filter(
-      (p) =>
-        p.categoryId === tabId ||
-        (p.category && (p.category._id === tabId || p.category.slug === tabId)),
-    );
-  };
-
-  const filteredProducts = useMemo(
-    () => getFilteredProducts(activeTab),
-    [activeTab, products],
-  );
-
-  if (loading && !products.length) {
+  // Only the very first load replaces the page; switching category keeps the tabs in place
+  if (loading && !homeData.tab) {
     return <PageLoader />; // Let the global IconLoader handle the initial loading state
   }
+
+  // While another category loads, homeData still belongs to the previous one
+  const isTabLoaded = homeData.tab === activeTab;
+  const nearbyStores: any[] = isTabLoaded ? homeData.nearbyStores || [] : [];
+  const categoryProducts: any[] = isTabLoaded ? homeData.categoryProducts || [] : [];
+  const categoryName = (isTabLoaded && homeData.categoryName) || activeTab.replace(/-/g, " ");
 
   if (error && !loading) {
     return (
@@ -181,6 +172,7 @@ export default function Home() {
   // Out of range: user has set a location but no store serves it.
   const outOfRange =
     !!location?.latitude &&
+    activeTab === "all" && // a category without stores nearby says nothing about the area
     !loading &&
     !error &&
     Array.isArray(homeData?.nearbyStores) &&
@@ -200,13 +192,13 @@ export default function Home() {
           )}
 
         {/* STORES NEAR YOU - Swiggy/Zomato Style */}
-        {(homeData.nearbyStores && homeData.nearbyStores.length > 0) || activeTab !== "all" ? (
+        {nearbyStores.length > 0 || (activeTab !== "all" && isTabLoaded) ? (
           <div className="mt-4 mb-2 md:mt-12 md:mb-6 px-4 md:px-10 lg:px-16">
             <div className="flex items-center justify-between mb-4 md:mb-8">
               <h2 className="text-lg md:text-2xl font-bold text-neutral-800 tracking-tight capitalize">
-                {activeTab === "all" ? "Stores Near You" : `${activeTab} Stores Near You`}
+                {activeTab === "all" ? "Stores Near You" : `${categoryName} Stores Near You`}
               </h2>
-              {homeData.nearbyStores && homeData.nearbyStores.length > 0 && (
+              {nearbyStores.length > 0 && (
                 <button
                   type="button"
                   onClick={() => navigate("/stores")}
@@ -228,12 +220,12 @@ export default function Home() {
               )}
             </div>
             
-            {homeData.nearbyStores && homeData.nearbyStores.length > 0 ? (
+            {nearbyStores.length > 0 ? (
               <>
                 <div
                   ref={nearbyStoresRef}
                   className="grid grid-flow-col auto-cols-[140px] md:auto-cols-[210px] lg:auto-cols-[230px] gap-3 md:gap-5 pb-4 items-stretch overflow-x-auto hide-scrollbar -mx-4 px-4 md:mx-0 md:px-0 scroll-smooth">
-                  {homeData.nearbyStores.map((store: any) => (
+                  {nearbyStores.map((store: any) => (
                     <div key={store.id} className="h-full w-full">
                       <StoreCard store={store} />
                     </div>
@@ -242,14 +234,14 @@ export default function Home() {
                 {/* Tells people the row keeps going sideways. */}
                 <ScrollHintBar
                   targetRef={nearbyStoresRef}
-                  deps={[homeData.nearbyStores.length, activeTab]}
+                  deps={[nearbyStores.length, activeTab]}
                   className="mb-2"
                 />
               </>
             ) : (
               <div className="py-12 md:py-24 text-center bg-violet-50/20 rounded-[2.5rem] border-2 border-dashed border-violet-100/50 max-w-4xl mx-auto">
                 <div className="w-16 h-16 bg-white rounded-full flex items-center justify-center mx-auto mb-4 shadow-sm text-2xl">🏪</div>
-                <p className="text-base md:text-xl text-neutral-600 font-bold">No {activeTab} stores found nearby</p>
+                <p className="text-base md:text-xl text-neutral-600 font-bold">No {categoryName} stores found nearby</p>
                 <p className="text-[10px] md:text-sm text-neutral-400 mt-2 uppercase tracking-wider font-medium">Try switching to another category above!</p>
               </div>
             )}
@@ -257,7 +249,7 @@ export default function Home() {
         ) : null}
 
         {/* LOWEST PRICES EVER Section - hidden when admin disabled it or it has no products */}
-        {homeData.lowestPrices && homeData.lowestPrices.length > 0 ? (
+        {isTabLoaded && homeData.lowestPrices && homeData.lowestPrices.length > 0 ? (
           <div className="md:px-4 lg:px-8">
             <LowestPricesEver
               activeTab={activeTab}
@@ -270,40 +262,37 @@ export default function Home() {
           ref={contentRef}
           className="bg-white -mt-2 pt-1 space-y-6 md:space-y-16 md:pt-4">
           
-          {/* Filtered Products Section (from bestsellers) */}
-          {activeTab !== "all" && filteredProducts.length > 0 && (
+          {/* Products of the selected category */}
+          {activeTab !== "all" && isTabLoaded && (
             <div data-products-section className="mt-6 mb-6 md:mt-12 md:mb-12 px-4 md:px-10 lg:px-16">
               <h2 className="text-lg md:text-2xl font-bold text-neutral-800 mb-4 md:mb-6 tracking-tight capitalize">
-                {activeTab === "grocery" ? "Grocery Items" : activeTab}
+                {categoryName}
               </h2>
-              <div>
-                {filteredProducts.length > 0 ? (
-                  <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10 gap-2 md:gap-4 md:px-0">
-                    {filteredProducts.map((product) => (
-                      <div key={product.id} className="w-full">
-                        <ProductCard
-                          showShareIcon={false}
-                          product={product}
-                          categoryStyle={true}
-                          showBadge={true}
-                          showPackBadge={false}
-                          showStockInfo={true}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-center py-20 bg-neutral-50 rounded-[2.5rem]">
-                    <p className="text-xl md:text-2xl font-bold text-neutral-400">No products found</p>
-                    <p className="text-neutral-500 mt-2">Try selecting a different category from above</p>
-                  </div>
-                )}
-              </div>
+              {categoryProducts.length > 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-4">
+                  {categoryProducts.map((product) => (
+                    <ProductCard
+                      key={product.id}
+                      showShareIcon={false}
+                      product={product}
+                      categoryStyle={true}
+                      showBadge={true}
+                      showPackBadge={false}
+                      showStockInfo={true}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="text-center py-12 bg-neutral-50 rounded-3xl">
+                  <p className="text-base md:text-2xl font-bold text-neutral-500">No products found</p>
+                  <p className="text-sm text-neutral-500 mt-2">Try selecting a different category from above</p>
+                </div>
+              )}
             </div>
           )}
 
           {/* Dynamic Home Sections */}
-          {(activeTab === "all" || (homeData.homeSections && homeData.homeSections.length > 0)) && (
+          {isTabLoaded && (activeTab === "all" || (homeData.homeSections && homeData.homeSections.length > 0)) && (
             <div className="md:px-4 lg:px-8">
               {homeData.homeSections && homeData.homeSections.length > 0 && (
                 <div className="space-y-8 md:space-y-20">

@@ -1,3 +1,4 @@
+import { canChangeOrderStatus } from "../../../utils/orderStatus";
 import { useParams, useNavigate } from "react-router-dom";
 import { useState, useEffect } from "react";
 import {
@@ -71,6 +72,10 @@ export default function SellerOrderDetail() {
   // Handle status update
   const handleStatusUpdate = async (newStatus: string) => {
     if (!orderDetail) return;
+    if (
+      orderStatus !== "Received" &&
+      !window.confirm(`Change order status from ${orderStatus} to ${newStatus}? It cannot go back to an earlier status.`)
+    ) return;
 
     try {
       const response = await updateOrderStatus(orderDetail.id, {
@@ -392,6 +397,17 @@ export default function SellerOrderDetail() {
     window.print();
   };
 
+  // Only the current status and the ones it may still move to.
+  // With a rider, pickup and delivery are confirmed by OTP.
+  const statusOptions = [
+    orderStatus,
+    ...["Accepted", "Out for Delivery", "Delivered", "Cancelled"].filter(
+      (status) =>
+        canChangeOrderStatus(orderStatus, status) &&
+        (status === "Accepted" || status === "Cancelled" || orderStatus === "Returned" || !orderDetail.riderJourney)
+    ),
+  ];
+
   const getStatusBadgeClass = (status: string) => {
     switch (status) {
       case "Accepted":
@@ -491,26 +507,10 @@ export default function SellerOrderDetail() {
                   value={orderStatus}
                   onChange={(e) => handleStatusUpdate(e.target.value)}
                   className="w-full sm:w-64 px-4 py-2 border border-neutral-300 rounded-lg text-sm text-neutral-900 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
-                  disabled={
-                    orderStatus === "Rejected" ||
-                    orderStatus === "Cancelled" ||
-                    orderStatus === "Delivered"
-                  }>
-                  <option value="Accepted">Accepted</option>
-                  {/* With a rider, pickup and delivery are confirmed by OTP */}
-                  {(!orderDetail.riderJourney || orderStatus === "Out for Delivery") && (
-                    <option value="Out for Delivery">Out for Delivery</option>
-                  )}
-                  {(!orderDetail.riderJourney || orderStatus === "Delivered") && (
-                    <option value="Delivered">Delivered</option>
-                  )}
-                  {!["Accepted", "Out for Delivery", "Delivered", "Cancelled", "Rejected"].includes(orderStatus) && (
-                    <option value={orderStatus} disabled>{orderStatus}</option>
-                  )}
-                  <option value="Cancelled">Cancelled</option>
-                  {orderStatus === "Rejected" && (
-                    <option value="Rejected">Rejected</option>
-                  )}
+                  disabled={statusOptions.length === 1}>
+                  {statusOptions.map((status) => (
+                    <option key={status} value={status}>{status}</option>
+                  ))}
                 </select>
               )}
             </div>

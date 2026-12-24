@@ -38,7 +38,7 @@ if (messaging) {
             body: notificationBody,
             icon: '/favicon.png',
             badge: '/favicon.png',
-            tag: payload.data?.notificationId || payload.data?.type || 'vrushahi-notification',
+            tag: payload.data?.tag || payload.data?.notificationId || payload.data?.type || 'vrushahi-notification',
             data: payload.data || {},
             requireInteraction: true,
             vibrate: [200, 100, 200, 100, 200, 100, 200]
@@ -64,7 +64,7 @@ self.addEventListener('push', (event) => {
                 body: notificationBody || '',
                 icon: '/favicon.png',
                 badge: '/favicon.png',
-                tag: payload.data?.notificationId || payload.data?.type || 'vrushahi-notification',
+                tag: payload.data?.tag || payload.data?.notificationId || payload.data?.type || 'vrushahi-notification',
                 data: payload.data || {},
                 requireInteraction: true,
                 vibrate: [200, 100, 200, 100, 200, 100, 200]

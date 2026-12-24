@@ -259,7 +259,7 @@ export const getProducts = asyncHandler(async (req: Request, res: Response) => {
   const products = await Product.find(query)
     .populate("category", "name")
     .populate("brand", "name")
-    .populate("tax", "name rate")
+    .populate("tax", "name percentage")
     .sort(sort)
     .skip(skip)
     .limit(limitNum)
@@ -309,7 +309,7 @@ export const getProductById = asyncHandler(
       .populate("category", "name")
       .populate("headerCategoryId", "name slug")
       .populate("brand", "name")
-      .populate("tax", "name rate")
+      .populate("tax", "name percentage")
       .lean();
 
     if (!product) {
@@ -362,8 +362,8 @@ export const updateProduct = asyncHandler(
       updateData.brand = updateData.brandId;
       delete updateData.brandId;
     }
-    if (updateData.taxId) {
-      updateData.tax = updateData.taxId;
+    if (updateData.taxId !== undefined) {
+      updateData.tax = updateData.taxId || null; // null: the seller removed the tax
       delete updateData.taxId;
     }
     if (updateData.mainImageUrl) {
@@ -511,7 +511,7 @@ export const updateProduct = asyncHandler(
       .populate("subcategory", "subcategoryName")
       .populate("headerCategoryId", "name slug")
       .populate("brand", "name")
-      .populate("tax", "name rate");
+      .populate("tax", "name percentage");
 
     console.log("DEBUG updateProduct: product updated successfully");
 

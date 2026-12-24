@@ -88,7 +88,7 @@ export interface Product {
   categoryId?: string;
   subcategoryId?: string;
   brandId?: string;
-  taxId?: string;
+  taxId?: string | null;
   // Shop by Store fields (Removed)
 }
 
@@ -111,7 +111,7 @@ export interface CreateProductData {
   tags?: string[];
   manufacturer?: string;
   madeIn?: string;
-  taxId?: string;
+  taxId?: string | null;
   isReturnable: boolean;
   maxReturnDays?: number;
   totalAllowedQuantity: number;

@@ -7,115 +7,70 @@ dotenv.config();
 
 let isFirebaseInitialized = false;
 
-try {
-    let serviceAccount: any;
+/**
+ * Rebuild the private key with clean line breaks. Keys pasted into a file or
+ * .env often end up with literal \\n or wrapped lines.
+ */
+const cleanPrivateKey = (privateKey: string): string => {
+    const begin = '-----BEGIN PRIVATE KEY-----';
+    const end = '-----END PRIVATE KEY-----';
+    const key = privateKey.replace(/\\n/g, ' ').replace(/\\r/g, '');
+    if (!key.includes(begin) || !key.includes(end)) return privateKey;
 
-    // 1. Try config file from multiple possible paths
-    const possiblePaths: string[] = [];
+    const lines = key.split(begin)[1].split(end)[0].replace(/\s+/g, '').match(/.{1,64}/g);
+    return lines ? `${begin}\n${lines.join('\n')}\n${end}\n` : privateKey;
+};
 
-    // a) Explicit env path (highest priority)
-    const envPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH;
-    if (envPath) {
-        possiblePaths.push(path.resolve(process.cwd(), envPath));
+/** Start Firebase with one key. Returns false when the key cannot be used. */
+const initializeWith = (source: string, json: string): boolean => {
+    try {
+        const account = JSON.parse(json);
+        if (!account.project_id || !account.private_key || !account.client_email) {
+            console.error(`❌ Firebase key from ${source} is missing project_id, private_key or client_email`);
+            return false;
+        }
+        account.private_key = cleanPrivateKey(account.private_key);
+        admin.initializeApp({ credential: admin.credential.cert(account) });
+        console.log(`✅ Firebase Admin SDK initialized from ${source} (project: ${account.project_id})`);
+        return true;
+    } catch (err: any) {
+        console.error(`❌ Firebase key from ${source} cannot be used: ${err?.message}`);
+        return false;
     }
+};
 
-    // b) Relative to __dirname (works in both dev: src/services/ and prod: dist/services/)
-    possiblePaths.push(
-        path.resolve(__dirname, '../config/firebase-service-account.json'),  // src/services -> src/config
-        path.resolve(__dirname, '../../src/config/firebase-service-account.json'), // dist/services -> src/config
-        path.resolve(__dirname, '../../config/firebase-service-account.json'), // dist/services -> config/
-    );
+const initializeFirebase = (): boolean => {
+    if (admin.apps.length > 0) return true;
 
-    // c) Relative to project root (cwd)
-    possiblePaths.push(
+    // The path from .env first, then the usual places in dev (src) and production (dist)
+    const envPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH;
+    const paths = new Set([
+        ...(envPath ? [path.resolve(process.cwd(), envPath)] : []),
+        path.resolve(__dirname, '../config/firebase-service-account.json'),
+        path.resolve(__dirname, '../../src/config/firebase-service-account.json'),
+        path.resolve(__dirname, '../../config/firebase-service-account.json'),
         path.resolve(process.cwd(), 'src/config/firebase-service-account.json'),
         path.resolve(process.cwd(), 'config/firebase-service-account.json'),
-    );
+    ]);
 
-    for (const filePath of possiblePaths) {
-        if (fs.existsSync(filePath)) {
-            try {
-                // Use fs.readFileSync + JSON.parse instead of require() to avoid caching issues
-                const fileContent = fs.readFileSync(filePath, 'utf-8');
-                serviceAccount = JSON.parse(fileContent);
-                console.log('✅ Firebase service account loaded from file:', filePath);
-                break;
-            } catch (err) {
-                console.warn(`⚠️ Found but failed to parse service account file at ${filePath}:`, err);
-            }
-        }
+    // A broken key must not stop the next one from being tried
+    for (const filePath of Array.from(paths)) {
+        if (fs.existsSync(filePath) && initializeWith(filePath, fs.readFileSync(filePath, 'utf-8'))) return true;
     }
 
-    if (!serviceAccount) {
-        console.log('ℹ️ No service account JSON file found. Checked paths:', possiblePaths);
+    const envKey = process.env.FIREBASE_SERVICE_ACCOUNT?.trim();
+    if (envKey) {
+        // dotenv can leave the surrounding quotes in place
+        const json = envKey.replace(/^(['"])([\s\S]*)\1$/, '$2').replace(/\\\\n/g, '\\n');
+        if (initializeWith('FIREBASE_SERVICE_ACCOUNT', json)) return true;
     }
 
-    // 2. Fallback to Environment Variable (handles multi-line .env values)
-    if (!serviceAccount && process.env.FIREBASE_SERVICE_ACCOUNT) {
-        try {
-            // Clean the env value: remove surrounding quotes and fix escaped newlines
-            let rawValue = process.env.FIREBASE_SERVICE_ACCOUNT.trim();
-            // Remove wrapping single or double quotes that dotenv might leave
-            if ((rawValue.startsWith("'") && rawValue.endsWith("'")) ||
-                (rawValue.startsWith('"') && rawValue.endsWith('"'))) {
-                rawValue = rawValue.slice(1, -1);
-            }
-            // Replace literal \n with actual newlines in the private_key
-            rawValue = rawValue.replace(/\\\\n/g, '\\n');
+    console.error('❌ No working Firebase key found. Push notifications are DISABLED.');
+    return false;
+};
 
-            serviceAccount = JSON.parse(rawValue);
-            console.log('✅ Firebase service account loaded from FIREBASE_SERVICE_ACCOUNT env variable');
-        } catch (err) {
-            console.error('❌ Failed to parse FIREBASE_SERVICE_ACCOUNT env variable:', err);
-            console.error('   Raw value starts with:', process.env.FIREBASE_SERVICE_ACCOUNT?.substring(0, 50));
-        }
-    }
-
-    // 3. Initialize if credentials found
-    if (serviceAccount) {
-        // Validate required fields
-        if (!serviceAccount.project_id || !serviceAccount.private_key || !serviceAccount.client_email) {
-            console.error('❌ Service account JSON is missing required fields (project_id, private_key, client_email)');
-        } else if (admin.apps.length === 0) {
-            try {
-                // IMPORTANT: Rigorously reconstruct the private key to fix ASN.1 / DER parsing errors.
-                // This fixes issues if the key was copy-pasted incorrectly, wrapped, or has literal \n
-                let key = serviceAccount.private_key;
-                
-                // First, replace any literal \n with spaces temporarily, and replace \r
-                key = key.replace(/\\n/g, ' ').replace(/\\r/g, '');
-                
-                // Extract just the base64 content between the BEGIN and END markers
-                const beginMarker = '-----BEGIN PRIVATE KEY-----';
-                const endMarker = '-----END PRIVATE KEY-----';
-                
-                if (key.includes(beginMarker) && key.includes(endMarker)) {
-                    let base64Content = key.split(beginMarker)[1].split(endMarker)[0];
-                    // Remove ALL whitespace (spaces, newlines, tabs) from the base64 body
-                    base64Content = base64Content.replace(/\s+/g, '');
-                    
-                    // Reconstruct the key with standard 64-character lines
-                    const matched = base64Content.match(/.{1,64}/g);
-                    if (matched) {
-                        serviceAccount.private_key = `${beginMarker}\n${matched.join('\n')}\n${endMarker}\n`;
-                    }
-                }
-
-                admin.initializeApp({
-                    credential: admin.credential.cert(serviceAccount),
-                });
-                isFirebaseInitialized = true;
-                console.log(`✅ Firebase Admin SDK initialized successfully (project: ${serviceAccount.project_id})`);
-            } catch (initErr) {
-                console.error('❌ Failed to initialize admin SDK:', initErr);
-            }
-        } else {
-            isFirebaseInitialized = true;
-        }
-    } else {
-        console.warn('⚠️ Firebase service account not found via file OR env variable. Push notifications are DISABLED.');
-    }
-
+try {
+    isFirebaseInitialized = initializeFirebase();
 } catch (error) {
     console.error('CRITICAL: Error during Firebase initialization logic:', error);
 }
@@ -137,6 +92,9 @@ export async function sendPushNotification(tokens: string[], payload: PushNotifi
         return { successCount: 0, failureCount: tokens.length };
     }
 
+    const { notificationId, type, orderId } = payload.data || {};
+    const notificationTag = notificationId || [type, orderId, Date.now()].filter(Boolean).join('-');
+
     try {
         const message: any = {
             notification: {
@@ -147,6 +105,7 @@ export async function sendPushNotification(tokens: string[], payload: PushNotifi
                 title: payload.title || 'Notification',
                 body: payload.body || '',
                 ...(payload.data || {}),
+                tag: notificationTag,
             },
             tokens: tokens,
             // Mobile Specifics (Flutter / Android / iOS)
@@ -185,6 +144,9 @@ export async function sendPushNotification(tokens: string[], payload: PushNotifi
                     body: payload.body || '',
                     icon: '/favicon.png',
                     badge: '/favicon.png',
+                    // One notification per event: without its own tag a new order
+                    // silently replaces the previous one
+                    tag: notificationTag,
                 },
                 fcmOptions: {
                     link: payload.data?.link || '/',

@@ -3,8 +3,7 @@ import { Server as SocketIOServer } from "socket.io";
 import OrderItem from "../models/OrderItem";
 import mongoose from "mongoose";
 import Notification from "../models/Notification";
-import { sendPushNotification } from "./firebaseAdmin";
-import Seller from "../models/Seller";
+import { sendNotificationToUser } from "../utils/pushNotificationHelper";
 import Order from "../models/Order";
 import { SELLER_OFFER_WINDOW_MS } from "./orderOfferWindow";
 
@@ -186,10 +185,6 @@ export async function notifySellersOfOrderUpdate(
     );
     console.log(`🔍 [DEBUG] Extracted sellerIds:`, sellerIds);
 
-    // Fetch Seller details to get FCM tokens
-    const sellers = await Seller.find({ _id: { $in: sellerIds } }).select('_id fcmTokens fcmTokenMobile');
-    const sellerMap = new Map(sellers.map(s => [s._id.toString(), s]));
-
     // Debug: print all active seller rooms
     const activeRooms = Array.from(io.sockets.adapter.rooms.keys()).filter(
       (room) => room.startsWith("seller-"),
@@ -245,32 +240,22 @@ export async function notifySellersOfOrderUpdate(
         );
       }
 
-      // Send Push Notification (FCM)
-      const seller = sellerMap.get(sellerId);
-      if (seller) {
-        const tokens = [
-          ...(seller.fcmTokenMobile || []),
-          ...(seller.fcmTokens || []),
-        ];
-
-        if (tokens.length > 0) {
-          sendPushNotification(tokens, {
-            title,
-            body: message,
-            data: {
-              type: type === "NEW_ORDER" ? "new_order" : "order_update",
-              orderId: order._id.toString(),
-              orderNumber: order.orderNumber,
-              link: `/seller/orders/${order._id}`,
-              click_action: "FLUTTER_NOTIFICATION_CLICK",
-            },
-          }).catch(err => {
-            console.error(`Failed to send FCM to seller ${sellerId}:`, err);
-          });
-          
-          console.log(`📱 Sent FCM push notification to seller ${sellerId} (${tokens.length} tokens)`);
-        }
-      }
+      // Push reaches the seller when the app is in the background or closed
+      sendNotificationToUser(
+        sellerId,
+        {
+          title,
+          body: message,
+          data: {
+            type: type === "NEW_ORDER" ? "new_order" : "order_update",
+            orderId: order._id.toString(),
+            orderNumber: String(order.orderNumber),
+            link: `/seller/orders/${order._id}`,
+            click_action: "FLUTTER_NOTIFICATION_CLICK",
+          },
+        },
+        "Seller",
+      );
     }
   } catch (error) {
     console.error("Error in notifySellersOfOrderUpdate:", error);

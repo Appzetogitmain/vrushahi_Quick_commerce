@@ -106,7 +106,10 @@ export default function SellerWallet() {
         className="m-4 bg-gradient-to-r from-blue-500 to-blue-600 rounded-2xl p-6 text-white shadow-lg"
       >
         <p className="text-sm opacity-90 mb-1">Wallet Balance</p>
-        <h1 className="text-4xl font-bold mb-4">₹{balance.toFixed(2)}</h1>
+        <h1 className="text-4xl font-bold mb-4">{balance < 0 ? '-' : ''}₹{Math.abs(balance).toFixed(2)}</h1>
+          {balance < 0 && (
+            <p className="text-sm mb-4">Commission due on cash orders. It will be adjusted from your next earnings.</p>
+          )}
         <button
           onClick={() => setShowWithdrawModal(true)}
           className="bg-white text-blue-600 px-6 py-2.5 rounded-lg font-semibold hover:bg-blue-50 transition-all shadow-md"
@@ -253,6 +256,9 @@ export default function SellerWallet() {
           {/* Commissions Tab */}
           {activeTab === 'commissions' && (
             <div className="space-y-3">
+              <p className="text-xs text-gray-500">
+                Each order keeps the rate that applied when its commission was recorded. Later rate changes affect new orders only.
+              </p>
               {commissions.commissions?.length === 0 ? (
                 <p className="text-center text-gray-500 py-8">No commissions yet</p>
               ) : (
@@ -260,8 +266,10 @@ export default function SellerWallet() {
                   <div key={comm.id} className="p-3 bg-gray-50 rounded-lg">
                     <div className="flex justify-between items-start mb-2">
                       <div>
-                        <p className="font-medium text-gray-900">Order Commission</p>
-                        <p className="text-xs text-gray-600">Rate: {comm.rate}%</p>
+                        <p className="font-medium text-gray-900">Commission on {comm.orderId || 'order'}</p>
+                        <p className="text-xs text-gray-600">
+                          Rate: {comm.rate}%{comm.rateSource ? ` (${comm.rateSource})` : ''}
+                        </p>
                       </div>
                       <p className="font-bold text-green-600">₹{comm.amount.toFixed(2)}</p>
                     </div>

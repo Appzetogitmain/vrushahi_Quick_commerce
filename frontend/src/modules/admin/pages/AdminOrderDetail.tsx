@@ -1,5 +1,6 @@
 import { useParams, useNavigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
+import { canChangeOrderStatus } from '../../../utils/orderStatus';
 import { getOrderById, updateOrderStatus, processAdminRefund, Order } from '../../../services/api/admin/adminOrderService';
 import RiderJourneyPanel from '../../../components/RiderJourneyPanel';
 import AssignDeliveryBoyModal from '../components/AssignDeliveryBoyModal';
@@ -45,6 +46,7 @@ export default function AdminOrderDetail() {
   // Handle status update
   const handleStatusUpdate = async (newStatus: string) => {
     if (!order) return;
+    if (!window.confirm(`Change order status from ${order.status} to ${newStatus}? It cannot go back to an earlier status.`)) return;
 
     setUpdating(true);
     try {
@@ -176,21 +178,26 @@ export default function AdminOrderDetail() {
   const deliveryBoy = typeof order.deliveryBoy === 'object' ? order.deliveryBoy : null;
   const items = Array.isArray(order.items) ? order.items : [];
 
+  // Rider pay is stored with the commissions, but it is not a commission
+  const sellerCommissions = (order.commissions || []).filter((c: any) => c.type !== 'DELIVERY_BOY');
+  const riderPay = (order.commissions || []).find((c: any) => c.type === 'DELIVERY_BOY');
+
   // The seller accepted, but no rider has the order yet
   const needsRider = order.status === 'Accepted' && !order.deliveryBoy;
 
+  // Only the current status and the ones it may still move to (accepting is done by the seller)
   const statusOptions = [
-    'Received',
-    // Only sellers can accept, so show it just when it is the current status
-    ...(order.status === 'Accepted' ? ['Accepted'] : []),
-    'Pending',
-    'Processed',
-    'Shipped',
-    'Out for Delivery',
-    'Delivered',
-    'Cancelled',
-    'Rejected',
-    'Returned',
+    order.status,
+    ...[
+      'Received',
+      'Processed',
+      'Shipped',
+      'Out for Delivery',
+      'Delivered',
+      'Cancelled',
+      'Rejected',
+      'Returned',
+    ].filter((status) => canChangeOrderStatus(order.status, status)),
   ];
 
   return (
@@ -300,7 +307,7 @@ export default function AdminOrderDetail() {
               <select
                 value={order.status}
                 onChange={(e) => handleStatusUpdate(e.target.value)}
-                disabled={updating}
+                disabled={updating || statusOptions.length === 1}
                 className="w-full px-3 py-2 border border-neutral-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
               >
                 {statusOptions.map((status) => (
@@ -435,7 +442,7 @@ export default function AdminOrderDetail() {
                 <span className="font-medium">₹{order.subtotal?.toFixed(2) || '0.00'}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-neutral-600">Tax:</span>
+                <span className="text-neutral-600">Tax (included in subtotal):</span>
                 <span className="font-medium">₹{order.tax?.toFixed(2) || '0.00'}</span>
               </div>
               <div className="flex justify-between">
@@ -461,34 +468,59 @@ export default function AdminOrderDetail() {
             </div>
           </div>
 
-          {/* Commission Breakdown */}
-          {order.commissions && order.commissions.length > 0 && (
+          {/* Seller commission */}
+          {sellerCommissions.length > 0 && (
             <div className="bg-white rounded-lg shadow p-6 border-l-4 border-teal-500">
               <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M12 2v20M17 5H9.5a4.5 4.5 0 1 0 0 9h5a4.5 4.5 0 1 1 0 9H6" />
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M6 3h12M6 8h12M6 13l8.5 8M6 13h3M9 13c6.667 0 6.667-10 0-10" />
                 </svg>
-                Commission Breakdown
+                Seller Commission
               </h2>
               <div className="space-y-4">
-                {order.commissions.map((comm: any, idx: number) => (
-                  <div key={comm._id || idx} className="text-sm border-b pb-3 last:border-0 last:pb-0">
+                {sellerCommissions.map((comm: any, idx: number) => (
+                  <div key={comm._id || idx} className="text-sm border-b pb-3">
                     <div className="flex justify-between font-medium mb-1">
                       <span>{comm.seller?.storeName || 'Seller'}</span>
                       <span className="text-teal-600">₹{comm.commissionAmount?.toFixed(2)}</span>
                     </div>
-                    <div className="flex justify-between text-xs text-neutral-500">
-                      <span>Rate: {comm.commissionRate}%</span>
-                      <span>Source: <span className="bg-neutral-100 px-1.5 py-0.5 rounded font-medium text-neutral-700">{comm.commissionSourceLabel || 'Default'}</span></span>
-                    </div>
-                    <div className="mt-1 text-[10px] text-neutral-400">
-                      Status: {comm.releaseStatus}
-                    </div>
+                    <p className="text-xs text-neutral-500">
+                      {comm.commissionRate}% of ₹{comm.orderAmount?.toFixed(2)}
+                      {comm.commissionSourceLabel && ` (${comm.commissionSourceLabel})`}
+                    </p>
+                    <p className="mt-1 text-xs text-neutral-500">Seller earning: {comm.releaseStatus}</p>
                   </div>
                 ))}
-                <div className="pt-2 mt-2 border-t flex justify-between font-bold text-neutral-900">
+                <div className="flex justify-between font-bold text-neutral-900">
                   <span>Total Commission</span>
-                  <span>₹{order.commissions.reduce((acc: number, c: any) => acc + (c.commissionAmount || 0), 0).toFixed(2)}</span>
+                  <span>₹{sellerCommissions.reduce((acc: number, c: any) => acc + (c.commissionAmount || 0), 0).toFixed(2)}</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Rider pay */}
+          {riderPay && (
+            <div className="bg-white rounded-lg shadow p-6">
+              <h2 className="text-lg font-semibold mb-4">Rider Pay</h2>
+              <div className="space-y-2 text-sm">
+                {(riderPay.deliveryBasePay > 0 || riderPay.deliveryKmCommission > 0) && (
+                  <>
+                    <div className="flex justify-between">
+                      <span className="text-neutral-600">Base pay:</span>
+                      <span className="font-medium">₹{(riderPay.deliveryBasePay || 0).toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-neutral-600">
+                        Distance pay{order.deliveryDistanceKm ? ` (${order.deliveryDistanceKm.toFixed(2)} km)` : ''}:
+                      </span>
+                      <span className="font-medium">₹{(riderPay.deliveryKmCommission || 0).toFixed(2)}</span>
+                    </div>
+                  </>
+                )}
+                <div className="border-t pt-2 flex justify-between font-semibold">
+                  <span>Total:</span>
+                  <span>₹{riderPay.commissionAmount?.toFixed(2)}</span>
                 </div>
               </div>
             </div>

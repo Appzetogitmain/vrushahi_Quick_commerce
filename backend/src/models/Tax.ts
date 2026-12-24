@@ -1,5 +1,5 @@
 
-import { Schema, model, Document } from "mongoose";
+import { Schema, model, Document, isValidObjectId } from "mongoose";
 
 export interface ITax extends Document {
     name: string;
@@ -37,6 +37,15 @@ const taxSchema = new Schema<ITax>(
 // Index for faster queries
 taxSchema.index({ status: 1 });
 
+
+// Products keep their tax id as text. A few may hold something else ("" or "GST 5%"),
+// which must mean "no tax" instead of failing the whole cart, page or order.
+taxSchema.pre("find", function () {
+    const ids = this.getFilter()._id?.$in;
+    if (Array.isArray(ids)) {
+        this.where({ _id: { $in: ids.filter((id) => isValidObjectId(id)) } });
+    }
+});
 
 const Tax = model<ITax>("Tax", taxSchema);
 

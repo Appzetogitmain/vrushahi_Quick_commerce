@@ -27,7 +27,7 @@ export const createCategory = asyncHandler(
       parentId,
       headerCategoryId,
       status = "Active",
-      commissionRate = 0,
+      commissionRate,
     } = req.body;
 
     if (!name) {
@@ -587,7 +587,7 @@ export const createSubCategory = asyncHandler(
       category,
       image,
       order: order || 0,
-      commissionRate: commissionRate || 0,
+      commissionRate,
     });
 
     // Update category subcategory count

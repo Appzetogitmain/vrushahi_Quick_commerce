@@ -180,7 +180,7 @@ export default function SellerDetailModal({ sellerId, onClose, onEdit, onImagePr
                                     {seller.businessModel === 'Subscription' && (
                                         <Field label="Subscription Status" value={seller.subscriptionStatus || 'None'} />
                                     )}
-                                    <Field label="Commission" value={`${seller.commission || 0}%`} />
+                                    <Field label="Commission" value={seller.commission ? `${seller.commission}%` : seller.businessModel === 'Subscription' && seller.subscriptionStatus === 'Active' ? '0% (Subscription)' : 'Global rate'} />
                                     <Field label="Balance" value={formatMoney(seller.balance)} />
                                     <Field label="Locked Balance" value={formatMoney(seller.lockedBalance)} />
                                     <Field label="Lifetime Earnings" value={formatMoney(seller.lifetimeEarnings)} />

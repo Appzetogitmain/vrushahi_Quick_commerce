@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import Button from "../../components/ui/button";
 import { useOrders } from "../../hooks/useOrders";
+import { useAuth } from "../../context/AuthContext";
 import { getOrderNumber, getVariantName } from "../../utils/displayId";
 
 const ArrowLeftIcon = ({ className }: { className?: string }) => (
@@ -59,6 +60,7 @@ export default function Invoice() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { getOrderById, fetchOrderById } = useOrders();
+  const { user } = useAuth();
   const [order, setOrder] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
@@ -103,8 +105,8 @@ export default function Invoice() {
     return new Intl.NumberFormat("en-IN", {
       style: "currency",
       currency: "INR",
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
     }).format(amount);
   };
 
@@ -147,9 +149,14 @@ export default function Invoice() {
     subtotal - (order.items?.reduce((sum: number, item: any) => sum + (item.taxAmount || 0), 0) || 0);
   
   const totalTax = order.tax || 0;
+  const discount = order.discount || 0;
+
+  // The delivery address holds no name; the order itself does
+  const customerName = order.customerName || order.address?.name || user?.name || "Customer";
+  const customerPhone = order.customerPhone || order.address?.phone || user?.phone || "";
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gray-50 print:min-h-0 print:bg-white">
       {/* Header with actions - hidden when printing */}
       <div className="bg-white border-b border-gray-200 sticky top-0 z-10 print:hidden">
         <div className="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
@@ -175,14 +182,14 @@ export default function Invoice() {
       </div>
 
       {/* Invoice Content */}
-      <div className="max-w-4xl mx-auto px-4 py-8 print:py-4">
+      <div className="max-w-4xl mx-auto px-3 sm:px-4 py-4 sm:py-8 print:p-0 print:max-w-none">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-white rounded-lg shadow-sm print:shadow-none p-8 print:p-6">
+          className="bg-white rounded-lg shadow-sm print:shadow-none p-4 sm:p-8 print:p-0">
           {/* Invoice Header */}
           <div className="border-b border-gray-200 pb-6 mb-6">
-            <div className="flex justify-between items-start">
+            <div className="flex flex-wrap justify-between items-start gap-4">
               <div>
                 <h1 className="text-3xl font-bold text-gray-900 mb-2">
                   vrushahi
@@ -192,7 +199,7 @@ export default function Invoice() {
                 </p>
                 <p className="text-gray-600 mt-1">Invoice</p>
               </div>
-              <div className="text-right">
+              <div className="sm:text-right print:text-right">
                 <p className="text-sm text-gray-600 mb-1">Invoice Number</p>
                 <p className="text-lg font-semibold text-gray-900">
                   {getOrderNumber(order)}
@@ -206,16 +213,16 @@ export default function Invoice() {
           </div>
 
           {/* Customer & Order Info */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-6 mb-8">
             <div>
               <h2 className="text-sm font-semibold text-gray-900 uppercase tracking-wide mb-3">
                 Bill To
               </h2>
-              <div className="text-gray-700">
+              <div className="text-gray-700 break-words">
                 <p className="font-medium">
-                  {order.address?.name || "Customer"}
+                  {customerName}
                 </p>
-                <p className="mt-1">{order.address?.phone || ""}</p>
+                {customerPhone && <p className="mt-1">{customerPhone}</p>}
                 <p className="mt-2">
                   {order.address?.flat && 
                    (!order.address?.street?.startsWith(order.address.flat) && 
@@ -258,8 +265,8 @@ export default function Invoice() {
 
           {/* Order Items Table */}
           <div className="mb-8">
-            <table className="w-full">
-              <thead>
+            <table className="w-full block sm:table print:table">
+              <thead className="hidden sm:table-header-group print:table-header-group">
                 <tr className="border-b-2 border-gray-200">
                   <th className="text-left py-3 px-4 text-sm font-semibold text-gray-900">
                     Item
@@ -278,7 +285,7 @@ export default function Invoice() {
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="block sm:table-row-group print:table-row-group">
                 {order.items?.map((item: any, index: number) => {
                   const productName =
                     item.product?.name || item.productName || "Product";
@@ -288,8 +295,8 @@ export default function Invoice() {
                   const itemTotal = item.total || unitPrice * quantity;
 
                   return (
-                    <tr key={index} className="border-b border-gray-100">
-                      <td className="py-4 px-4">
+                    <tr key={index} className="block py-3 sm:py-0 sm:table-row print:table-row border-b border-gray-100">
+                      <td className="block sm:table-cell print:table-cell pb-2 sm:py-4 sm:px-4 print:py-3 print:px-2">
                         <div className="flex items-center gap-3">
                           {item.product?.image || item.product?.mainImage ? (
                             <img
@@ -310,13 +317,16 @@ export default function Invoice() {
                           </div>
                         </div>
                       </td>
-                      <td className="text-center py-4 px-4 text-gray-700">
+                      <td className="flex justify-between sm:table-cell print:table-cell py-1 sm:py-4 sm:px-4 print:py-3 print:px-2 sm:text-center print:text-center text-gray-700">
+                        <span className="sm:hidden print:hidden text-gray-500 font-normal">Quantity</span>
                         {quantity}
                       </td>
-                      <td className="text-right py-4 px-4 text-gray-700">
+                      <td className="flex justify-between sm:table-cell print:table-cell py-1 sm:py-4 sm:px-4 print:py-3 print:px-2 sm:text-right print:text-right text-gray-700">
+                        <span className="sm:hidden print:hidden text-gray-500 font-normal">Base Price</span>
                         {formatCurrency((itemTotal - (item.taxAmount || 0)) / quantity)}
                       </td>
-                      <td className="text-right py-4 px-4 text-gray-700">
+                      <td className="flex justify-between sm:table-cell print:table-cell py-1 sm:py-4 sm:px-4 print:py-3 print:px-2 sm:text-right print:text-right text-gray-700">
+                        <span className="sm:hidden print:hidden text-gray-500 font-normal">Tax</span>
                         {item.taxAmount !== undefined ? (
                           <div className="flex flex-col items-end">
                             <span>{formatCurrency(item.taxAmount)}</span>
@@ -328,7 +338,8 @@ export default function Invoice() {
                           "Inc."
                         )}
                       </td>
-                      <td className="text-right py-4 px-4 font-medium text-gray-900">
+                      <td className="flex justify-between sm:table-cell print:table-cell py-1 sm:py-4 sm:px-4 print:py-3 print:px-2 sm:text-right print:text-right font-medium text-gray-900">
+                        <span className="sm:hidden print:hidden text-gray-500 font-normal">Total</span>
                         {formatCurrency(itemTotal)}
                       </td>
                     </tr>
@@ -340,7 +351,7 @@ export default function Invoice() {
 
           {/* Summary */}
           <div className="flex justify-end mb-8">
-            <div className="w-full md:w-80 space-y-3">
+            <div className="w-full sm:w-80 print:w-80 space-y-3">
               <div className="flex justify-between text-gray-700">
                 <span>Subtotal (Base Price)</span>
                 <span className="font-medium">{formatCurrency(baseSubtotal)}</span>
@@ -359,6 +370,12 @@ export default function Invoice() {
                   <span className="font-medium">
                     {formatCurrency(platformFee)}
                   </span>
+                </div>
+              )}
+              {discount > 0 && (
+                <div className="flex justify-between text-green-700">
+                  <span>Discount{order.couponCode ? ` (${order.couponCode})` : ""}</span>
+                  <span className="font-medium">- {formatCurrency(discount)}</span>
                 </div>
               )}
               {totalTax > 0 && (
@@ -394,6 +411,11 @@ export default function Invoice() {
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
+          /* Only the invoice, on as many pages as it needs */
+          main ~ *, main footer { display: none !important; }
+          html, body, #root, #root * { overflow: visible !important; }
+          main { padding: 0 !important; }
+          tr { break-inside: avoid; }
         }
       `}</style>
     </div>

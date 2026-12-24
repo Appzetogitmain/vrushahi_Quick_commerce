@@ -4,9 +4,10 @@ import Seller from '../../../models/Seller';
 import WalletTransaction from '../../../models/WalletTransaction';
 import WithdrawRequest from '../../../models/WithdrawRequest';
 import OrderItem from '../../../models/OrderItem';
+import Commission from '../../../models/Commission';
 import { asyncHandler } from '../../../utils/asyncHandler';
 import mongoose from 'mongoose';
-import { withReadableDescriptions } from "../../../utils/orderNumber";
+import { getOrderNumber, withReadableDescriptions } from "../../../utils/orderNumber";
 
 /**
  * Get seller's wallet statistics
@@ -207,28 +208,27 @@ export const getOrderEarnings = asyncHandler(async (req: Request, res: Response)
     const sellerId = (req as any).user.userId;
     const { page = 1, limit = 10, status } = req.query;
 
-    const query: any = { sellerId };
-    if (status && status !== 'All') {
-        if (status === 'Settled') query.status = 'Delivered';
-        else query.status = { $in: ['Confirmed', 'Shipped', 'On the way'] };
-    }
+    const query: any = { seller: sellerId, type: 'SELLER' };
+    if (status && status !== 'All') query.status = status === 'Settled' ? 'Paid' : 'Pending';
 
-    const earnings = await OrderItem.find(query)
+    const earnings = await Commission.find(query)
+        .populate('order', 'orderNumber')
+        .populate('orderItem', 'productName')
         .sort({ createdAt: -1 })
         .skip((Number(page) - 1) * Number(limit))
         .limit(Number(limit));
 
-    const total = await OrderItem.countDocuments(query);
+    const total = await Commission.countDocuments(query);
 
-    const formattedEarnings = earnings.map(item => ({
-        id: item._id,
-        orderId: item.orderId,
-        source: item.productName,
-        amount: item.subtotal,
-        commission: (item.subtotal * 0.15), // Mock 15% commission if not stored
-        netEarning: item.subtotal * 0.85,
-        date: item.createdAt,
-        status: item.status === 'Delivered' ? 'Settled' : 'Pending'
+    const formattedEarnings = earnings.map(record => ({
+        id: record._id,
+        orderId: getOrderNumber(record.order),
+        source: record.orderItem?.productName,
+        amount: record.orderAmount,
+        commission: record.commissionAmount,
+        netEarning: record.orderAmount - record.commissionAmount,
+        date: record.createdAt,
+        status: record.status === 'Paid' ? 'Settled' : record.status
     }));
 
     return res.status(200).json({

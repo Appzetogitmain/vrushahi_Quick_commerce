@@ -213,6 +213,40 @@ async function fetchSectionData(
   }
 }
 
+const PRODUCTS_PER_CATEGORY_TAB = 40;
+
+/**
+ * What belongs to a category tab: the products under it, and the names a store
+ * may have picked at signup to say it sells them.
+ */
+async function getSelectedCategory(slug: string) {
+  const header: any = await HeaderCategory.findOne({ slug, status: "Published" }).lean();
+  if (!header) {
+    return { name: slug, storeLabels: new Set([slug.toLowerCase()]), productMatch: { _id: { $in: [] as any[] } } };
+  }
+  const categories: any[] = await Category.find({ headerCategoryId: header._id })
+    .select("name slug")
+    .lean();
+  const categoryIds = categories.map((c) => c._id);
+  const storeLabels = new Set<string>(
+    [header, ...categories]
+      .flatMap((c) => [c.name, c.slug, String(c._id)])
+      .filter(Boolean)
+      .map((label) => String(label).trim().toLowerCase()),
+  );
+  return {
+    name: header.name as string,
+    storeLabels,
+    productMatch: {
+      $or: [
+        { headerCategoryId: header._id },
+        { category: { $in: categoryIds } },
+        { subcategory: { $in: categoryIds } },
+      ],
+    },
+  };
+}
+
 // Get Home Page Content
 export const getHomeContent = async (req: Request, res: Response) => {
   const { headerCategorySlug, latitude, longitude } = req.query; // Get header category slug and location from query params
@@ -232,6 +266,11 @@ export const getHomeContent = async (req: Request, res: Response) => {
       // If no location provided, return empty sellers list to enforce filtering
       nearbySellerIds = [];
     }
+
+    // The category tab the customer picked, if any
+    const selectedSlug =
+      headerCategorySlug && headerCategorySlug !== "all" ? String(headerCategorySlug) : null;
+    const selectedCategory = selectedSlug ? await getSelectedCategory(selectedSlug) : null;
 
     // 1. Featured / Bestsellers - Get bestseller cards from admin configuration
     const bestsellerCards = await BestsellerCard.find({
@@ -388,6 +427,7 @@ export const getHomeContent = async (req: Request, res: Response) => {
             status: "Active",
             publish: true,
             seller: { $in: approvedSellerIds },
+            ...(selectedCategory?.productMatch || {}),
             // Removed location filter to show preview images irrespective of radius
           },
         })
@@ -410,7 +450,14 @@ export const getHomeContent = async (req: Request, res: Response) => {
         );
 
         const discountedProducts = await Product.aggregate([
-          { $match: { status: "Active", publish: true, seller: { $in: approvedSellerIds } } },
+          {
+            $match: {
+              status: "Active",
+              publish: true,
+              seller: { $in: approvedSellerIds },
+              ...(selectedCategory?.productMatch || {}),
+            },
+          },
           {
             $addFields: {
               _variationDiscount: {
@@ -502,6 +549,44 @@ export const getHomeContent = async (req: Request, res: Response) => {
       }
     }
 
+    // Products of the picked category: those the customer can get delivered, or
+    // (marked as unavailable) those of other stores if there are none
+    let categoryProducts: any[] = [];
+    let categorySellerIds = new Set<string>();
+    if (selectedCategory) {
+      const categoryProductQuery = {
+        status: "Active",
+        publish: true,
+        isShopByStoreOnly: { $ne: true },
+        ...selectedCategory.productMatch,
+      };
+      const findCategoryProducts = (sellerIds: mongoose.Types.ObjectId[]) =>
+        Product.find({ ...categoryProductQuery, seller: { $in: sellerIds } })
+          .select(`${LOWEST_PRICES_PRODUCT_FIELDS} pack stock maxOrderLimit rating reviewsCount`)
+          .sort({ createdAt: -1 })
+          .limit(PRODUCTS_PER_CATEGORY_TAB)
+          .lean();
+      const hasLocation = userLat !== null && userLng !== null;
+
+      const deliverable = await findCategoryProducts(hasLocation ? nearbySellerIds : approvedSellerIds);
+      const found = deliverable.length > 0 ? deliverable : await findCategoryProducts(approvedSellerIds);
+      categoryProducts = found.map((product: any) => ({
+        ...toLowestPricesCard(product),
+        pack: product.pack || product.netQuantity || "",
+        stock: product.stock,
+        maxOrderLimit: product.maxOrderLimit,
+        rating: product.rating || 0,
+        reviewsCount: product.reviewsCount || 0,
+        isAvailable: deliverable.length > 0,
+      }));
+
+      const sellerIds = await Product.distinct("seller", {
+        ...categoryProductQuery,
+        seller: { $in: nearbySellerIds },
+      });
+      categorySellerIds = new Set(sellerIds.map(String));
+    }
+
     // 3. Categories for Tiles (Grocery, Snacks, etc)
     const categories = await Category.find({
       status: "Active",
@@ -546,13 +631,12 @@ export const getHomeContent = async (req: Request, res: Response) => {
         const isNearby = distance !== null && distance <= getSellerRadiusKm(seller, maxRadiusKm);
         
         // Category filtering logic
-        let matchesCategory = true;
-        if (headerCategorySlug && headerCategorySlug !== "all") {
-          const slug = (headerCategorySlug as string).toLowerCase();
-          matchesCategory = seller.categories && seller.categories.some(
-            (c: string) => c.toLowerCase() === slug || c.toLowerCase().includes(slug)
+        const matchesCategory =
+          !selectedCategory ||
+          categorySellerIds.has(String(seller._id)) ||
+          (seller.categories || []).some((c: any) =>
+            selectedCategory.storeLabels.has(String(c).trim().toLowerCase()),
           );
-        }
 
         return {
           id: seller._id.toString(),
@@ -835,6 +919,8 @@ export const getHomeContent = async (req: Request, res: Response) => {
         categories,
         // Dynamic sections created by admin
         homeSections: dynamicSections,
+        categoryName: selectedCategory?.name,
+        categoryProducts,
         nearbyStores,
         promoBanners:
           banners.length > 0

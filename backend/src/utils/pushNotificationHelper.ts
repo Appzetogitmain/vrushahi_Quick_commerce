@@ -5,6 +5,35 @@ import Seller from '../models/Seller';
 import Admin from '../models/Admin';
 import { sendPushNotification, PushNotificationPayload } from '../services/firebaseAdmin';
 
+const MODELS = { Customer, Delivery, Seller, Admin };
+
+/**
+ * Remove push tokens Firebase says no longer exist (app uninstalled,
+ * reinstalled or logged out), so they don't pile up.
+ */
+export async function removeDeadTokens(
+    userType: 'Customer' | 'Delivery' | 'Seller' | 'Admin',
+    userId: string,
+    tokens: string[],
+    response: any
+) {
+    if (!response?.responses || !response.failureCount) return;
+    const dead = tokens.filter((_, i) => {
+        const code = response.responses[i]?.error?.code;
+        return code === 'messaging/registration-token-not-registered' || code === 'messaging/invalid-registration-token';
+    });
+    if (dead.length === 0) return;
+    try {
+        await (MODELS[userType] as any).updateOne(
+            { _id: userId },
+            { $pull: { fcmTokens: { $in: dead }, fcmTokenMobile: { $in: dead } } }
+        );
+        console.log(`🧹 Removed ${dead.length} dead push token(s) for ${userType} ${userId}`);
+    } catch (err) {
+        console.error(`Failed to remove dead push tokens for ${userType} ${userId}:`, err);
+    }
+}
+
 /**
  * Send notification to a specific user (Customer, Delivery, Seller, or Admin)
  * @param userId - The ID of the user to send to
@@ -68,7 +97,9 @@ export async function sendNotificationToUser(
         }
 
         console.log(`[PushNotificationHelper] Sending notification to ${userType} ${userId} (${uniqueTokens.length} token(s))`);
-        return await sendPushNotification(uniqueTokens, payload);
+        const response = await sendPushNotification(uniqueTokens, payload);
+        await removeDeadTokens(userType, userId, uniqueTokens, response);
+        return response;
     } catch (error) {
         console.error(`[PushNotificationHelper] Error sending notification to ${userType} ${userId}:`, error);
         return { successCount: 0, failureCount: 0 };

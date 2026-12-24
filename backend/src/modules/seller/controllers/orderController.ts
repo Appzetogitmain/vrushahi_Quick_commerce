@@ -4,13 +4,14 @@ import Order from "../../../models/Order";
 import OrderItem from "../../../models/OrderItem";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import Seller from "../../../models/Seller";
-import { creditWallet } from "../../../services/walletManagementService";
+import { settleSellerDeliveredOrder } from "../../../services/commissionService";
 import { notifyDeliveryBoysOfNewOrder } from "../../../services/orderNotificationService";
 import { getPendingSellerOrderAlerts } from "../../../services/sellerNotificationService";
 import { getRiderJourney } from "../../../services/riderTrackingService";
 import { sendOrderStatusNotification } from "../../../services/notificationService";
 import { Server as SocketIOServer } from "socket.io";
 import { getOrderNumber } from "../../../utils/orderNumber";
+import { canChangeOrderStatus, getStatusChangeError, saveIfStatusIs } from "../../../utils/orderStatus";
 
 /**
  * Get seller's orders with filters, sorting, and pagination
@@ -317,29 +318,47 @@ export const updateOrderStatus = asyncHandler(
       });
     }
 
-    // Check if status is already the same
-    if (order.status === status) {
+    const previousStatus = order.status;
+    if (!canChangeOrderStatus(previousStatus, status)) {
       return res.status(400).json({
         success: false,
-        message: `Order is already ${status}`,
+        message: getStatusChangeError(previousStatus, status),
       });
     }
+    // Back to delivered after a return: it was already delivered and settled once
+    const isFirstDelivery = status === "Delivered" && previousStatus !== "Returned";
 
     // Once a rider has the order, pickup and delivery are confirmed with OTPs
-    if (order.deliveryBoy && (status === "Out for Delivery" || status === "Delivered")) {
+    if (order.deliveryBoy && (status === "Out for Delivery" || isFirstDelivery)) {
       return res.status(400).json({
         success: false,
         message: "The rider confirms pickup and delivery with an OTP for this order",
       });
     }
 
-    const previousStatus = order.status;
     order.status = status;
-    if (status === "Accepted" && !order.sellerAcceptedAt) {
-      // Starts the window in which riders can still pick up the order
-      order.sellerAcceptedAt = new Date();
+    if (isFirstDelivery) {
+      // Single guarded write, so a double tap cannot settle the order twice
+      const deliveredAt = new Date();
+      const claimed = await Order.updateOne({ _id: id, status: previousStatus }, { $set: { status, deliveredAt } });
+      if (!claimed.modifiedCount) {
+        return res.status(409).json({
+          success: false,
+          message: "Order was just updated. Please refresh and try again",
+        });
+      }
+    } else {
+      if (status === "Accepted" && !order.sellerAcceptedAt) {
+        // Starts the window in which riders can still pick up the order
+        order.sellerAcceptedAt = new Date();
+      }
+      if (!(await saveIfStatusIs(order, previousStatus))) {
+        return res.status(409).json({
+          success: false,
+          message: "Order was just updated. Please refresh and try again",
+        });
+      }
     }
-    await order.save();
 
     if ((status === "Cancelled" || status === "Rejected") && previousStatus !== "Cancelled" && previousStatus !== "Rejected") {
       try {
@@ -377,30 +396,12 @@ export const updateOrderStatus = asyncHandler(
         }
     }
 
-    // If order is delivered, credit seller's balance
-    if (status === 'Delivered' && previousStatus !== 'Delivered') {
-      const seller = await Seller.findById(sellerId);
-      if (seller) {
-        // Calculate earnings ONLY for items belonging to this seller
-        const items = await OrderItem.find({ order: id, seller: sellerId });
-        const sellerSubtotal = items.reduce((sum, item) => sum + (item.total || 0), 0);
-        
-        if (sellerSubtotal > 0) {
-          // Calculate net earning (sale amount - commission)
-          const commissionRate = (seller.commission || 0) / 100;
-          const commissionAmount = sellerSubtotal * commissionRate;
-          const netEarning = sellerSubtotal - commissionAmount;
-
-          if (!isNaN(netEarning)) {
-            await creditWallet(
-              sellerId,
-              'SELLER',
-              netEarning,
-              `Earnings from Order #${getOrderNumber(order)}`,
-              order._id.toString()
-            );
-          }
-        }
+    // Settle the seller's earning (credits only what was not already credited at payment)
+    if (isFirstDelivery) {
+      try {
+        await settleSellerDeliveredOrder(order._id.toString());
+      } catch (err) {
+        console.error("Error settling order delivered by seller:", err);
       }
     }
 

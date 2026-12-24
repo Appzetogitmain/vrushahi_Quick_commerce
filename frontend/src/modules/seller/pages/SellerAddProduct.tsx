@@ -585,7 +585,7 @@ export default function SellerAddProduct() {
         price: updatedVariations[0].price,
         discPrice: updatedVariations[0].discPrice,
         stock: updatedVariations.reduce((acc, curr) => acc + (curr.stock || 0), 0),
-        taxId: formData.tax || undefined,
+        taxId: formData.tax || (id ? null : undefined), // null removes the tax when editing
         headerCategoryId: formData.headerCategory || undefined,
         categoryId: formData.category || undefined,
         subcategoryId: formData.subcategory || undefined,

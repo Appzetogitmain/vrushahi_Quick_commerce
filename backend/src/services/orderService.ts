@@ -101,39 +101,6 @@ export const restoreProductStock = async (orderId: string) => {
 };
 
 /**
- * Validate order can transition to new status
- */
-export const validateStatusTransition = (
-  currentStatus: string,
-  newStatus: string
-): { valid: boolean; message?: string } => {
-  const validTransitions: Record<string, string[]> = {
-    Received: ["Pending", "Cancelled", "Rejected"],
-    Pending: ["Processed", "Cancelled", "Rejected"],
-    Processed: ["Shipped", "Cancelled", "Rejected"],
-    Shipped: ["Out for Delivery", "Cancelled", "Rejected"],
-    "Out for Delivery": ["Delivered", "Cancelled", "Rejected"],
-    Delivered: ["Returned"],
-    Cancelled: [],
-    Rejected: [],
-    Returned: [],
-  };
-
-  const allowedStatuses = validTransitions[currentStatus] || [];
-
-  if (!allowedStatuses.includes(newStatus)) {
-    return {
-      valid: false,
-      message: `Cannot transition from ${currentStatus} to ${newStatus}. Valid transitions: ${allowedStatuses.join(
-        ", "
-      )}`,
-    };
-  }
-
-  return { valid: true };
-};
-
-/**
  * Calculate order totals
  */
 export const calculateOrderTotals = async (

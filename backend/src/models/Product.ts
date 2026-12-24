@@ -257,7 +257,8 @@ const ProductSchema = new Schema<IProduct>(
       trim: true,
     },
     tax: {
-      type: String,
+      type: String, // id of a Tax; without the ref its percentage can never be loaded
+      ref: "Tax",
       trim: true,
     },
     fssaiLicNo: {

@@ -4,18 +4,30 @@ import OrderItem from "../models/OrderItem";
 import Seller from "../models/Seller";
 import Delivery from "../models/Delivery";
 import AppSettings from "../models/AppSettings";
-import { creditWallet } from "./walletManagementService";
+import { creditWallet, debitWallet } from "./walletManagementService";
 import mongoose from "mongoose";
 import Category from "../models/Category";
-import SubCategory from "../models/SubCategory";
 import Product from "../models/Product";
 import WalletTransaction from "../models/WalletTransaction";
 import PlatformWallet from "../models/PlatformWallet";
 import { getOrderNumber } from "../utils/orderNumber";
 
+// Used only when the admin has never saved a global rate (the billing page shows the same value)
+const DEFAULT_GLOBAL_COMMISSION = 10;
+
+const getGlobalCommission = async () => {
+    const settings = await AppSettings.findOne();
+    return {
+        rate: settings?.defaultCommission ?? DEFAULT_GLOBAL_COMMISSION,
+        sourceType: "GLOBAL",
+        sourceId: settings?._id?.toString() || null,
+        sourceLabel: "Global Default"
+    };
+};
+
 /**
- * Get the effective commission rate for a product/item
- * Priority: 1. SubSubCategory -> 2. SubCategory -> 3. Category -> 4. Seller -> 5. Global
+ * Get the effective commission rate for a product/item. The first rate that is set wins:
+ * active subscription (0%) -> sub-subcategory -> subcategory -> category -> seller -> global
  */
 export const getOrderItemCommissionRate = async (
     productId: string,
@@ -28,85 +40,53 @@ export const getOrderItemCommissionRate = async (
 }> => {
     try {
         const product = await Product.findById(productId);
-        if (!product) return { rate: 10, sourceType: "GLOBAL", sourceId: null, sourceLabel: "Default Fallback" };
+        const finalSellerId = sellerId || product?.seller?.toString();
+        const seller = finalSellerId ? await Seller.findById(finalSellerId) : null;
 
-        // 1. Check SubSubCategory
-        if (product.subSubCategory) {
-            const subSubCat = await Category.findById(product.subSubCategory);
-            if (subSubCat && subSubCat.commissionRate !== undefined && subSubCat.commissionRate !== null) {
+        // An active subscription means zero commission, whatever the category rate is
+        if (seller && seller.businessModel === 'Subscription' && seller.subscriptionStatus === 'Active') {
+            return {
+                rate: 0,
+                sourceType: "SUBSCRIPTION",
+                sourceId: seller._id.toString(),
+                sourceLabel: `Subscription Plan — 0% Commission (Active)`
+            };
+        }
+
+        // All levels live in the Category collection. Rates on old SubCategory records are
+        // not used: the admin panel can no longer show or change them.
+        const levels = [
+            { id: product?.subSubCategory, sourceType: "SUBSUBCATEGORY", label: "Sub-SubCategory" },
+            { id: product?.subcategory, sourceType: "SUBCATEGORY", label: "SubCategory" },
+            { id: product?.category, sourceType: "CATEGORY", label: "Category" },
+        ];
+        for (const level of levels) {
+            if (!level.id) continue;
+            const category = await Category.findById(level.id);
+            if (category && category.commissionRate !== undefined && category.commissionRate !== null) {
                 return {
-                    rate: subSubCat.commissionRate,
-                    sourceType: "SUBSUBCATEGORY",
-                    sourceId: subSubCat._id.toString(),
-                    sourceLabel: `Sub-SubCategory: ${subSubCat.name}`
+                    rate: category.commissionRate,
+                    sourceType: level.sourceType,
+                    sourceId: category._id.toString(),
+                    sourceLabel: `${level.label}: ${category.name}`
                 };
             }
         }
 
-        // 2. Check SubCategory
-        if (product.subcategory) {
-            const subCat = await SubCategory.findById(product.subcategory);
-            if (subCat && subCat.commissionRate !== undefined && subCat.commissionRate !== null) {
-                return {
-                    rate: subCat.commissionRate,
-                    sourceType: "SUBCATEGORY",
-                    sourceId: subCat._id.toString(),
-                    sourceLabel: `SubCategory: ${subCat.name}`
-                };
-            }
+        // A seller rate of 0 means "not set": the global rate applies
+        if (seller && seller.commission > 0) {
+            return {
+                rate: seller.commission,
+                sourceType: "SELLER",
+                sourceId: seller._id.toString(),
+                sourceLabel: `Seller Override: ${seller.storeName || seller.sellerName}`
+            };
         }
 
-        // 3. Check Category
-        if (product.category) {
-            const cat = await Category.findById(product.category);
-            if (cat && cat.commissionRate !== undefined && cat.commissionRate !== null) {
-                return {
-                    rate: cat.commissionRate,
-                    sourceType: "CATEGORY",
-                    sourceId: cat._id.toString(),
-                    sourceLabel: `Category: ${cat.name}`
-                };
-            }
-        }
-
-        // 4. Check Seller — first check businessModel (Subscription = 0% commission)
-        const finalSellerId = sellerId || product.seller.toString();
-        const seller = await Seller.findById(finalSellerId);
-        if (seller) {
-            // ✅ Subscription model: ZERO commission on every order as long as subscription is active
-            if (seller.businessModel === 'Subscription' && seller.subscriptionStatus === 'Active') {
-                return {
-                    rate: 0,
-                    sourceType: "SUBSCRIPTION",
-                    sourceId: seller._id.toString(),
-                    sourceLabel: `Subscription Plan — 0% Commission (Active)`
-                };
-            }
-
-            // Commission model — use seller-specific override ONLY if it is explicitly set AND > 0
-            // A value of 0 on a Commission-based seller is treated as "not set" and falls through
-            // to the Global Default. Only Subscription sellers should ever have 0% commission.
-            if (seller.businessModel === 'Commission' && seller.commission !== undefined && seller.commission !== null && seller.commission > 0) {
-                return {
-                    rate: seller.commission,
-                    sourceType: "SELLER",
-                    sourceId: seller._id.toString(),
-                    sourceLabel: `Seller Override: ${seller.storeName || seller.sellerName}`
-                };
-            }
-        }
-
-        // 5. Global Default
-        const settings = await AppSettings.findOne();
-        return {
-            rate: settings?.defaultCommission ?? 20,
-            sourceType: "GLOBAL",
-            sourceId: settings?._id?.toString() || null,
-            sourceLabel: "Global Default"
-        };
+        return await getGlobalCommission();
     } catch (error) {
         console.error("Error calculating commission rate:", error);
-        return { rate: 20, sourceType: "GLOBAL", sourceId: null, sourceLabel: "Error Fallback" };
+        return getGlobalCommission();
     }
 };
 
@@ -698,6 +678,21 @@ export const processPendingCODPayouts = async (
 };
 
 /**
+ * Tells the seller which setting a recorded commission rate came from
+ */
+const getRateSourceText = (sourceType?: string, sourceLabel?: string): string => {
+    switch (sourceType) {
+        case "SUBSCRIPTION": return "Active subscription";
+        case "SELLER": return "Rate set for your store";
+        case "GLOBAL": return "Global rate";
+        case "CATEGORY":
+        case "SUBCATEGORY":
+        case "SUBSUBCATEGORY": return sourceLabel || "Category rate";
+        default: return "";
+    }
+};
+
+/**
  * Get commission summary for a user
  */
 export const getCommissionSummary = async (
@@ -723,6 +718,7 @@ export const getCommissionSummary = async (
                 orderId: getOrderNumber(c.order),
                 amount: c.commissionAmount,
                 rate: c.commissionRate,
+                rateSource: getRateSourceText(c.commissionSourceType, c.commissionSourceLabel),
                 orderAmount: c.orderAmount,
                 status: c.status,
                 paidAt: c.paidAt,
@@ -793,7 +789,6 @@ export const reverseCommissions = async (orderId: string) => {
                 const userType = commission.type;
 
                 if (userId) {
-                    const { debitWallet } = await import("./walletManagementService");
                     await debitWallet(
                         userId.toString(),
                         userType,
@@ -898,16 +893,11 @@ export const calculateOrderBreakdown = async (
             const product = await (Product as any).findById(item.product).session(session || null);
             if (!product) continue;
 
-            // ✅ Subscription check: seller on active subscription pays 0% commission
-            const sellerDoc = await (Seller as any).findById(item.seller).session(session || null);
-            const isSubscriptionSeller = sellerDoc?.businessModel === 'Subscription' && sellerDoc?.subscriptionStatus === 'Active';
-
-            const commissionInfo = await getOrderItemCommissionRate(
-                item.product.toString(),
-                item.seller.toString()
-            );
-            // For subscription sellers, always use 0 regardless of item.commissionRate
-            const commissionRate = isSubscriptionSeller ? 0 : (item.commissionRate || commissionInfo.rate);
+            // Once a commission is recorded its rate is final, even if the admin changes rates later
+            const recorded = await Commission.findOne({ orderItem: item._id, type: "SELLER" }).session(session || null);
+            const commissionRate = recorded
+                ? recorded.commissionRate
+                : (await getOrderItemCommissionRate(item.product.toString(), item.seller.toString())).rate;
 
             // Calculate commission and seller earning for this item
             const itemCommission = (item.total * commissionRate) / 100;
@@ -1052,19 +1042,12 @@ export const processCODOrderDelivery = async (orderId: string): Promise<void> =>
         }
 
         // 4. Create DELIVERY_BOY Commission Record
-        const deliveryCommissionRate = Math.min(
-            breakdown.deliveryDistanceKm && breakdown.deliveryDistanceKm > 0
-                ? (breakdown.deliveryBoyCommission / breakdown.deliveryDistanceKm)
-                : (breakdown.deliveryBoyCommission / (order.subtotal || breakdown.totalOrderAmount || 1)) * 100,
-            100 // Cap at 100%
-        );
-
         await Commission.create({
             order: orderId,
             deliveryBoy: order.deliveryBoy,
             type: "DELIVERY_BOY",
             orderAmount: order.subtotal || breakdown.totalOrderAmount,
-            commissionRate: deliveryCommissionRate,
+            commissionRate: 0, // Rider pay is base pay + distance, not a percentage
             commissionAmount: breakdown.deliveryBoyCommission,
             deliveryBasePay: breakdown.deliveryBasePay,
             deliveryKmCommission: breakdown.deliveryKmCommission,
@@ -1083,8 +1066,7 @@ export const processCODOrderDelivery = async (orderId: string): Promise<void> =>
             const orderItems = await (OrderItem as any).find({ order: orderId, seller: sellerId });
             for (const item of orderItems) {
                 const commissionInfo = await getOrderItemCommissionRate(item.product.toString(), item.seller.toString());
-                // For subscription sellers, commissionInfo.rate will be 0 (enforced in getOrderItemCommissionRate)
-                const commRate = isSubscriptionSeller ? 0 : (item.commissionRate || commissionInfo.rate);
+                const commRate = commissionInfo.rate; // 0 for subscription sellers
                 const itemCommission = (item.total * commRate) / 100;
                 const netEarning = item.total - itemCommission; // Full amount for subscription sellers
 
@@ -1106,7 +1088,7 @@ export const processCODOrderDelivery = async (orderId: string): Promise<void> =>
                     paymentType: "COD",
                     commissionSourceType: commissionInfo.sourceType,
                     commissionSourceId: commissionInfo.sourceId ? new mongoose.Types.ObjectId(commissionInfo.sourceId) : undefined,
-                    commissionSourceLabel: isSubscriptionSeller ? `Subscription Plan — 0% Commission (Active)` : commissionInfo.sourceLabel,
+                    commissionSourceLabel: commissionInfo.sourceLabel,
                 });
 
                 // For Online QR, credit seller wallet immediately
@@ -1141,6 +1123,92 @@ export const processCODOrderDelivery = async (orderId: string): Promise<void> =>
     } catch (error: any) {
         console.error("Error processing COD order delivery:", error);
         throw error;
+    }
+};
+
+/**
+ * Settle an order the seller delivered without a rider.
+ * Paid online: every item is credited once and stays locked for the return window.
+ * Cash: the seller already holds the customer's money, so only the commission is taken from the wallet.
+ */
+export const settleSellerDeliveredOrder = async (orderId: string): Promise<void> => {
+    const order = await (Order as any).findById(orderId);
+    if (!order) throw new Error("Order not found");
+
+    if ((order.paymentMethod || "").toUpperCase() !== "COD") {
+        if (order.paymentStatus !== "Paid") {
+            console.warn(`[Commission] Order ${order.orderNumber} is not paid. Seller not credited.`);
+            return;
+        }
+        // The return window is only set once an order has been settled
+        const settled = await Commission.exists({ order: orderId, type: "SELLER", lockExpiresAt: { $ne: null } });
+        if (settled) return;
+
+        await createPendingCommissions(orderId); // does nothing if they were created at payment
+        const result = await distributeCommissions(orderId);
+        if (!result.success) throw new Error(result.message);
+        return;
+    }
+
+    if (order.paidVia === "ONLINE_QR") {
+        // The admin has this money, not the seller, so it must not be settled as cash
+        console.error(`[Commission] Order ${order.orderNumber} was paid by QR but has no rider. Settle it manually.`);
+        return;
+    }
+
+    const items = await (OrderItem as any).find({ order: orderId });
+    for (const item of items) {
+        if (await Commission.exists({ orderItem: item._id, type: "SELLER" })) continue;
+
+        const info = await getOrderItemCommissionRate(item.product.toString(), item.seller.toString());
+        const commissionAmount = Math.round(item.total * info.rate) / 100;
+
+        // The record and the deduction are saved together or not at all
+        await mongoose.connection.transaction(async (session) => {
+            await Commission.create([{
+                order: orderId,
+                orderItem: item._id,
+                seller: item.seller,
+                type: "SELLER",
+                orderAmount: item.total,
+                commissionRate: info.rate,
+                commissionAmount,
+                status: "Paid",
+                paidAt: new Date(),
+                // Nothing is held for the seller, so there is nothing to release later
+                releaseStatus: "Released",
+                releasedAt: new Date(),
+                paymentType: "COD",
+                commissionSourceType: info.sourceType,
+                commissionSourceId: info.sourceId ? new mongoose.Types.ObjectId(info.sourceId) : undefined,
+                commissionSourceLabel: info.sourceLabel,
+            }], { session });
+
+            // A completed return takes this amount off again
+            await Seller.updateOne(
+                { _id: item.seller },
+                { $inc: { lifetimeEarnings: item.total - commissionAmount } },
+                { session }
+            );
+
+            if (commissionAmount > 0) {
+                const debit = await debitWallet(
+                    item.seller.toString(),
+                    "SELLER",
+                    commissionAmount,
+                    `Commission for cash Order #${order.orderNumber} (${info.rate}%)`,
+                    orderId,
+                    session,
+                    false,
+                    true, // may go below zero; later earnings cover it
+                    "Order",
+                    orderId
+                );
+                if (!debit.success) throw new Error(debit.message);
+            }
+        });
+
+        await PlatformWallet.updateOne({}, { $inc: { totalAdminEarning: commissionAmount } });
     }
 };
 

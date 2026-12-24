@@ -731,7 +731,7 @@ export default function AdminManageSellerList() {
                                                 />
                                             </td>
                                             <td className="p-4 align-middle">{seller.balance.toFixed(2)}</td>
-                                            <td className="p-4 align-middle">{seller.commission.toFixed(2)}%</td>
+                                            <td className="p-4 align-middle">{seller.commission > 0 ? `${seller.commission.toFixed(2)}%` : seller.businessModel === 'Subscription' && seller.subscriptionStatus === 'Active' ? '0% (Subscription)' : 'Global rate'}</td>
                                             <td className="p-4 align-middle">
                                                 <div className="flex flex-col gap-1">
                                                     <span className={`inline-flex w-max items-center px-2 py-0.5 rounded text-xs font-medium ${
@@ -1117,7 +1117,9 @@ export default function AdminManageSellerList() {
                                                     min="0"
                                                     max="100"
                                                     step="0.01"
-                                                    value={editingSeller.commission || 0}
+                                                    key={editingSeller._id}
+                                                    defaultValue={editingSeller.commission || ''}
+                                                    placeholder="Global rate"
                                                     onChange={(e) => setEditingSeller({ ...editingSeller, commission: parseFloat(e.target.value) || 0 })}
                                                     className="w-full px-2 py-1 border border-neutral-300 rounded text-sm focus:ring-teal-500 focus:border-teal-500"
                                                 />
@@ -1129,6 +1131,7 @@ export default function AdminManageSellerList() {
                                                     {isUpdatingCommission ? '...' : 'Save'}
                                                 </button>
                                             </div>
+                                            <p className="mt-1 text-xs text-neutral-500">Leave empty to use the global rate. Category rates come first.</p>
                                         </div>
                                     </div>
                                     <div className="mt-4 pt-4 border-t border-neutral-200">

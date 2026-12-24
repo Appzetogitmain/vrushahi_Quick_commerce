@@ -332,7 +332,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     businessModel: businessModel === 'Subscription' ? 'Subscription' : 'Commission',
     selectedPlanId: businessModel === 'Subscription' && selectedPlanId ? selectedPlanId : undefined,
     subscriptionStatus: businessModel === 'Subscription' ? 'Pending' : 'None',
-    commission: businessModel === 'Subscription' ? 0 : 10,
+    commission: 0, // 0 = not set, so the admin's global rate applies
     balance: 0,
     isShopOpen: false,
     requireProductApproval: false,

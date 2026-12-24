@@ -297,6 +297,7 @@ export const getProducts = async (req: Request, res: Response) => {
     const products = await Product.find(query)
       .populate("category", "name icon image")
       .populate("brand", "name")
+      .populate("tax", "name percentage")
       .populate("seller", "storeName")
       .sort(sortOptions)
       .skip(skip)
@@ -364,6 +365,7 @@ export const getProductById = async (req: Request, res: Response) => {
     })
       .populate("category", "name")
       .populate("brand", "name")
+      .populate("tax", "name percentage")
       .populate(
         "seller",
         "storeName city fssaiLicNo address location serviceRadiusKm rating reviewsCount createdAt"

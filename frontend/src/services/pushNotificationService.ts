@@ -121,6 +121,9 @@ if (typeof window !== 'undefined') {
     };
 }
 
+// User whose token was sent to the backend since the page was opened
+let syncedForUser: string | null = null;
+
 // Register FCM token with backend
 export async function registerFCMToken(forceUpdate = false) {
     try {
@@ -163,7 +166,8 @@ export async function registerFCMToken(forceUpdate = false) {
 
         const savedToken = localStorage.getItem('fcm_token_web');
         const savedForUser = localStorage.getItem('fcm_token_web_user');
-        if (savedToken && savedForUser === currentUserId && !forceUpdate) {
+        // Send it again once per page load: the backend may have lost or removed it
+        if (savedToken && savedForUser === currentUserId && syncedForUser === currentUserId && !forceUpdate) {
             console.log('FCM token already registered locally for this user');
             return savedToken;
         }
@@ -182,10 +186,6 @@ export async function registerFCMToken(forceUpdate = false) {
             return null;
         }
 
-        if (token === savedToken && savedForUser === currentUserId) {
-            return token;
-        }
-
         // Detect platform
         const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
         const platform = isMobile ? 'mobile' : 'web';
@@ -200,6 +200,7 @@ export async function registerFCMToken(forceUpdate = false) {
             });
 
             if (response.data.success) {
+                syncedForUser = currentUserId;
                 localStorage.setItem('fcm_token_web', token);
                 localStorage.setItem('fcm_token_web_user', currentUserId || '');
                 console.log(`✅ FCM token registered with backend as ${platform}`);
@@ -266,7 +267,7 @@ export function setupForegroundNotificationHandler(handler?: (payload: any) => v
                 body: body,
                 icon: '/favicon.png',
                 badge: '/favicon.png',
-                tag: payload.data?.notificationId || payload.data?.type || 'vrushahi-general',
+                tag: payload.data?.tag || payload.data?.notificationId || payload.data?.type || 'vrushahi-general',
                 data: payload.data || {}
             };
 

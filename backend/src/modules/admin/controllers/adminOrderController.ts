@@ -20,6 +20,7 @@ import { Server as SocketIOServer } from "socket.io";
 
 import { decrypt } from "../../../utils/encryptionUtils";
 import { findOrderNumber, getOrderNumber } from "../../../utils/orderNumber";
+import { canChangeOrderStatus, getStatusChangeError, saveIfStatusIs } from "../../../utils/orderStatus";
 
 /**
  * Get all orders with filters
@@ -192,10 +193,19 @@ export const updateOrderStatus = asyncHandler(
     }
     const previousStatus = existingOrder.status;
 
+    if (!canChangeOrderStatus(previousStatus, status)) {
+      return res.status(400).json({
+        success: false,
+        message: getStatusChangeError(previousStatus, status),
+      });
+    }
+    // Back to delivered after a return: it was already delivered and settled once
+    const isFirstDelivery = status === "Delivered" && previousStatus !== "Returned";
+
     existingOrder.status = status;
     if (adminNotes) existingOrder.adminNotes = adminNotes;
 
-    if (status === "Delivered") {
+    if (isFirstDelivery) {
       existingOrder.deliveredAt = new Date();
     }
 
@@ -207,7 +217,12 @@ export const updateOrderStatus = asyncHandler(
       }
     }
 
-    await existingOrder.save();
+    if (!(await saveIfStatusIs(existingOrder, previousStatus))) {
+      return res.status(409).json({
+        success: false,
+        message: "Order was just updated. Please refresh and try again",
+      });
+    }
 
     const order = await Order.findById(id)
       .populate("customer", "name email phone")
@@ -230,7 +245,7 @@ export const updateOrderStatus = asyncHandler(
       }
     }
 
-    if (status === "Delivered") {
+    if (isFirstDelivery) {
       try {
         const { distributeCommissions } = require("../../../services/commissionService");
         await distributeCommissions(order._id.toString());

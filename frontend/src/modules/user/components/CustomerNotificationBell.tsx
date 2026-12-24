@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import api from "../../../services/api/config";
@@ -28,7 +28,6 @@ export default function CustomerNotificationBell({
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
@@ -64,23 +63,19 @@ export default function CustomerNotificationBell({
     }
   }, [isAuthenticated, user?.userType, user?.id]);
 
-  // Close dropdown on outside click
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
-
-  const handleBellClick = (e: React.MouseEvent) => {
+  const handleBellClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    setOpen((prev) => !prev);
-    if (!open) {
-      fetchNotifications();
-    }
+    setOpen(true);
+    await fetchNotifications();
+    // Opening the list counts as having seen it. The "new" marks stay until it is closed.
+    api.patch("/customer/notifications/mark-read").catch((err) =>
+      console.error("Failed to mark notifications as read:", err)
+    );
+  };
+
+  const closePanel = () => {
+    setOpen(false);
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
   };
 
   const markAsRead = async (id: string) => {
@@ -106,7 +101,7 @@ export default function CustomerNotificationBell({
   const handleNotificationClick = (notification: Notification) => {
     if (!notification.isRead) markAsRead(notification._id);
     if (notification.link) navigate(notification.link);
-    setOpen(false);
+    closePanel();
   };
 
   const getTypeIcon = (type: string) => {
@@ -135,7 +130,7 @@ export default function CustomerNotificationBell({
   if (!isAuthenticated || user?.userType !== "Customer") return null;
 
   return (
-    <div className="relative" ref={dropdownRef}>
+    <div className="relative">
       <button
         onClick={handleBellClick}
         className={`p-2 rounded-full transition-all relative group active:scale-90 ${className}`}
@@ -204,7 +199,7 @@ export default function CustomerNotificationBell({
               )}
               {/* Close Button */}
               <button
-                onClick={(e) => { e.stopPropagation(); setOpen(false); }}
+                onClick={(e) => { e.stopPropagation(); closePanel(); }}
                 className="p-1.5 rounded-full hover:bg-gray-200/60 transition-colors bg-white/50"
                 aria-label="Close notifications"
               >

@@ -498,7 +498,7 @@ export default function DeliveryWallet() {
                 <div className="p-4 border-b border-neutral-200 bg-green-50/50 flex items-center justify-between">
                     <h3 className="text-neutral-900 font-bold flex items-center gap-2 text-sm">
                         <div className="w-8 h-8 bg-green-100 rounded-lg flex items-center justify-center">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2.5"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6" /></svg>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#16a34a" strokeWidth="2.5"><path d="M6 3h12M6 8h12M6 13l8.5 8M6 13h3M9 13c6.667 0 6.667-10 0-10" /></svg>
                         </div>
                         Earning Structure
                     </h3>

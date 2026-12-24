@@ -87,33 +87,20 @@ router.post('/save', async (req: Request, res: Response) => {
             return;
         }
 
+        // Atomic update of only the token list. Saving the whole document would fail
+        // when any other field of an older account is missing or invalid.
         let isNewToken = false;
-
-        // Always register in mobile tokens if it's mobile or Flutter wrapper
-        if (isMobileDevice || platform === 'mobile') {
-            if (!user.fcmTokenMobile) user.fcmTokenMobile = [];
-            if (!user.fcmTokenMobile.includes(token)) {
-                isNewToken = true;
-                user.fcmTokenMobile.push(token);
-                if (user.fcmTokenMobile.length > 10) {
-                    user.fcmTokenMobile = user.fcmTokenMobile.slice(-10);
-                }
-            }
+        const fields = [
+            ...(isMobileDevice || platform === 'mobile' ? ['fcmTokenMobile'] : []),
+            ...(!isMobileDevice || platform === 'web' ? ['fcmTokens'] : []),
+        ];
+        for (const field of fields) {
+            const result = await user.constructor.updateOne(
+                { _id: user._id, [field]: { $ne: token } },
+                { $push: { [field]: { $each: [token], $slice: -10 } } }
+            );
+            if (result.modifiedCount) isNewToken = true;
         }
-
-        // Also register in web tokens for web platforms
-        if (!isMobileDevice || platform === 'web') {
-            if (!user.fcmTokens) user.fcmTokens = [];
-            if (!user.fcmTokens.includes(token)) {
-                isNewToken = true;
-                user.fcmTokens.push(token);
-                if (user.fcmTokens.length > 10) {
-                    user.fcmTokens = user.fcmTokens.slice(-10);
-                }
-            }
-        }
-
-        await user.save();
 
         // Check cooldown to prevent duplicate notifications during rapid re-registrations
         const now = Date.now();
@@ -175,7 +162,7 @@ router.post('/save', async (req: Request, res: Response) => {
  */
 router.delete('/remove', authenticate, async (req: Request, res: Response) => {
     try {
-        const { token, platform = 'web' } = req.body;
+        const { token } = req.body;
 
         if (!token) {
             res.status(400).json({ success: false, message: 'Token is required' });
@@ -205,17 +192,10 @@ router.delete('/remove', authenticate, async (req: Request, res: Response) => {
             return;
         }
 
-        if (platform === 'web') {
-            if (user.fcmTokens) {
-                user.fcmTokens = user.fcmTokens.filter((t: string) => t !== token);
-            }
-        } else if (platform === 'mobile') {
-            if (user.fcmTokenMobile) {
-                user.fcmTokenMobile = user.fcmTokenMobile.filter((t: string) => t !== token);
-            }
-        }
-
-        await user.save();
+        await user.constructor.updateOne(
+            { _id: user._id },
+            { $pull: { fcmTokens: token, fcmTokenMobile: token } }
+        );
         res.json({ success: true, message: 'FCM token removed' });
     } catch (error: any) {
         console.error('Error removing FCM token:', error);

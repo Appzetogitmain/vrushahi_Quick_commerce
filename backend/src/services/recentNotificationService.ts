@@ -7,7 +7,11 @@ export type PanelRecipient = "Customer" | "Delivery" | "Seller";
 
 // Notifications older than this are no longer shown in the user panels
 export const NOTIFICATION_VISIBLE_DAYS = 30;
+// Customers get far fewer that still matter: unread ones stay a week, read ones a day
+const CUSTOMER_UNREAD_DAYS = 7;
+const CUSTOMER_READ_DAYS = 1;
 const MAX_NOTIFICATIONS = 50;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const isBroadcast = (notification: any) => !notification.recipientId;
 
@@ -32,7 +36,8 @@ export const getRecentNotifications = async (
 ) => {
   const now = new Date();
   const visibleFrom = new Date(
-    now.getTime() - NOTIFICATION_VISIBLE_DAYS * 24 * 60 * 60 * 1000
+    now.getTime() -
+      (recipientType === "Customer" ? CUSTOMER_UNREAD_DAYS : NOTIFICATION_VISIBLE_DAYS) * DAY_MS
   );
   const accountCreatedAt = await getAccountCreatedAt(recipientType, userId);
   const broadcastsFrom =
@@ -65,8 +70,14 @@ export const getRecentNotifications = async (
     : [];
   const readIds = new Set(readBroadcasts.map((n: any) => String(n._id)));
 
-  return notifications.map((n) =>
+  const withReadState = notifications.map((n) =>
     isBroadcast(n) ? { ...n, isRead: readIds.has(String(n._id)) } : n
+  );
+  if (recipientType !== "Customer") return withReadState;
+
+  const readVisibleFrom = now.getTime() - CUSTOMER_READ_DAYS * DAY_MS;
+  return withReadState.filter(
+    (n) => !n.isRead || new Date(n.createdAt).getTime() >= readVisibleFrom
   );
 };
 
