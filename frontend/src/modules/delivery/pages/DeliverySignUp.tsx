@@ -353,9 +353,9 @@ export default function DeliverySignUp() {
           if (otpRes.sessionId) setSessionId(otpRes.sessionId);
           setShowOTP(true);
           setResendTimer(30);
-        } catch (otpErr: any) {
-
-          showToast(otpErr.message || "Registration successful but failed to send OTP.", "error");
+        } catch {
+          // The account exists now, so signing up again would be refused
+          showToast("Your account is created, but we couldn't send the OTP. Please tap Login to continue.", "error");
         }
       }
     } catch (err: any) {

@@ -1,4 +1,5 @@
 import axios, { AxiosInstance, InternalAxiosRequestConfig } from "axios";
+import { getApiErrorMessage } from "../../utils/apiErrorMessage";
 
 // Base API URL - adjust based on your backend URL
 const API_BASE_URL =
@@ -76,6 +77,11 @@ api.interceptors.response.use(
     return response;
   },
   (error: any) => {
+    // Screens show error.message, so make it readable
+    if (axios.isAxiosError(error) && !axios.isCancel(error)) {
+      error.message = getApiErrorMessage(error);
+    }
+
     // Only handle 401 (Unauthorized) for auto-logout
     // 403 (Forbidden) means user is authenticated but doesn't have permission - DO NOT LOGOUT
     if (error.response?.status === 401) {
