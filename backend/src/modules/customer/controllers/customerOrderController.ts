@@ -12,7 +12,7 @@ import { DEFAULT_RETURN_DAYS } from "../../../services/earningHoldService";
 import { getClosedShopProducts } from "../../../utils/shopStatus";
 import { buildPickupSnapshot } from "../../../services/pickupLocationService";
 import { notifySellersOfOrderUpdate } from "../../../services/sellerNotificationService";
-import { sendOrderStatusNotification } from "../../../services/notificationService";
+import { sendOrderStatusNotification, notifyReturnRequest } from "../../../services/notificationService";
 import { generateDeliveryOtp } from "../../../services/deliveryOtpService";
 import { Server as SocketIOServer } from "socket.io";
 import AppSettings from "../../../models/AppSettings";
@@ -1202,6 +1202,7 @@ export const createReturnRequest = async (req: Request, res: Response) => {
         });
 
         await newReturn.save();
+        notifyReturnRequest(order, itemObj, returnQuantity, reason);
 
         return res.status(201).json({
             success: true,

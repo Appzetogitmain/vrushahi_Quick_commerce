@@ -14,7 +14,7 @@ import { deductRefundFromPlatformWallet } from "../../../services/platformRefund
 import { getGatewayRefundedAmount, REFUND_LOCK, REFUND_LOCK_MS } from "../../../services/refundTrackingService";
 import { processCustomerWalletTransaction } from "../../../services/walletService";
 import { notifySellersOfOrderUpdate } from "../../../services/sellerNotificationService";
-import { notifyDeliveryBoysOfReturnPickup } from "../../../services/returnNotificationService";
+import { notifyDeliveryBoysOfReturnPickup, notifyReturnRiderChange } from "../../../services/returnNotificationService";
 import { sendNotification, sendOrderStatusNotification } from "../../../services/notificationService";
 import { getRiderJourney, resetPendingPickups } from "../../../services/riderTrackingService";
 import { ensureRoadDistance } from "../../../services/mapService";
@@ -659,6 +659,7 @@ export const getReturnRequests = asyncHandler(
         sellerOtpVerified: req.sellerOtpVerified || false,
         deliveryBoyName: req.deliveryBoy ? req.deliveryBoy.name : "Not Assigned",
         assignedAt: req.assignedAt,
+        noRiderReason: req.pickupStatus === "Unassigned" ? req.noRiderReason : undefined,
         returnPickupFee: req.returnPickupFee || defaultPickupFee,
         riderPayoutProcessed: req.riderPayoutProcessed || false,
       };
@@ -1068,10 +1069,12 @@ export const assignDeliveryBoyToReturn = asyncHandler(
       });
     }
 
+    const previousRiderId = returnRequest.deliveryBoy?.toString();
     returnRequest.deliveryBoy = deliveryBoyId as any;
     returnRequest.pickupStatus = "Assigned";
     returnRequest.assignedAt = new Date();
     await returnRequest.save();
+    notifyReturnRiderChange(req.app.get("io"), returnRequest, previousRiderId);
 
     return res.status(200).json({
       success: true,
@@ -1128,10 +1131,12 @@ export const reassignDeliveryBoyToReturn = asyncHandler(
       });
     }
 
+    const previousRiderId = returnRequest.deliveryBoy?.toString();
     returnRequest.deliveryBoy = deliveryBoyId as any;
     returnRequest.pickupStatus = "Assigned";
     returnRequest.assignedAt = new Date();
     await returnRequest.save();
+    notifyReturnRiderChange(req.app.get("io"), returnRequest, previousRiderId);
 
     return res.status(200).json({
       success: true,
@@ -1163,11 +1168,13 @@ export const rebroadcastReturnPickup = asyncHandler(
       });
     }
 
+    const previousRiderId = returnRequest.deliveryBoy?.toString();
     returnRequest.pickupStatus = "Pending";
     returnRequest.deliveryBoy = undefined;
     await returnRequest.save();
 
     const io: SocketIOServer = req.app.get("io");
+    notifyReturnRiderChange(io, returnRequest, previousRiderId);
     if (io) {
       notifyDeliveryBoysOfReturnPickup(io, returnRequest);
     }

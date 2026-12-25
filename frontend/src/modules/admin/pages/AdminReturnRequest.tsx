@@ -219,23 +219,25 @@ export default function AdminReturnRequest() {
     }
   };
 
+  // The server answers with the bare record, so only the changed fields are updated
+  const showPickupChange = (requestId: string, change: Partial<ReturnRequest>) => {
+    setReturnRequests((requests) =>
+      requests.map((req) => (req._id === requestId ? { ...req, ...change } : req))
+    );
+    setSelectedRequest((prev: any) => (prev?._id === requestId ? { ...prev, ...change } : prev));
+  };
+
   const handleRebroadcast = async (requestId: string) => {
-    if (!confirm("Are you sure you want to re-broadcast this return pickup? This will remove the current rider and broadcast it again.")) return;
+    const hasRider = selectedRequest?.pickupStatus === "Assigned";
+    if (!confirm(`Send this return pickup to nearby riders again?${hasRider ? " The current rider will be removed." : ""}`)) return;
 
     try {
       setUpdating(requestId);
       const response = await rebroadcastReturnRequest(requestId);
 
       if (response.success) {
-        setReturnRequests((requests) =>
-          requests.map((req) =>
-            req._id === requestId ? { ...req, pickupStatus: "Pending", deliveryBoyName: "Not Assigned" } : req
-          )
-        );
-        alert("Return pickup re-broadcasted successfully!");
-        if (selectedRequest && selectedRequest._id === requestId) {
-          setSelectedRequest((prev: any) => ({ ...prev, pickupStatus: "Pending", deliveryBoyName: "Not Assigned" }));
-        }
+        showPickupChange(requestId, { pickupStatus: "Pending", deliveryBoyName: "Not Assigned", assignedAt: undefined, noRiderReason: undefined });
+        alert("Request sent. You will get a notification if no rider is available.");
       } else {
         alert("Failed to re-broadcast: " + (response.message || "Unknown error"));
       }
@@ -271,23 +273,22 @@ export default function AdminReturnRequest() {
       return;
     }
     
-    if (!confirm("Are you sure you want to reassign this return to the selected rider? The previous rider will be removed.")) return;
+    const hasRider = selectedRequest?.pickupStatus === "Assigned";
+    if (!confirm(`Assign this return pickup to the selected rider?${hasRider ? " The previous rider will be removed." : ""}`)) return;
 
     try {
       setUpdating(requestId);
       const response = await reassignRider(requestId, selectedRiderId);
 
       if (response.success) {
-        // Refresh the return requests
-        setReturnRequests((requests) =>
-          requests.map((req) =>
-            req._id === requestId ? response.data : req
-          )
-        );
-        alert("Rider reassigned successfully!");
-        if (selectedRequest && selectedRequest._id === requestId) {
-          setSelectedRequest(response.data);
-        }
+        const rider = nearbyRiders?.riders.find((r) => r._id === selectedRiderId);
+        showPickupChange(requestId, {
+          pickupStatus: "Assigned",
+          deliveryBoyName: rider?.name || "Assigned",
+          assignedAt: new Date().toISOString(),
+          noRiderReason: undefined,
+        });
+        alert("Rider assigned successfully!");
         setIsReassignModalOpen(false);
       } else {
         alert("Failed to reassign rider: " + (response.message || "Unknown error"));
@@ -1042,7 +1043,7 @@ export default function AdminReturnRequest() {
                     <span className="text-neutral-500 block">Assigned Delivery Partner:</span>
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-neutral-800">{selectedRequest.deliveryBoyName || 'Not Assigned'}</span>
-                      {selectedRequest.status === 'Approved' && selectedRequest.pickupStatus === 'Assigned' && (
+                      {selectedRequest.status === 'Approved' && ['Pending', 'Unassigned', 'Assigned'].includes(selectedRequest.pickupStatus) && (
                         <div className="flex gap-2 mt-2">
                           <button
                             onClick={() => handleRebroadcast(selectedRequest._id)}
@@ -1059,6 +1060,9 @@ export default function AdminReturnRequest() {
                         </div>
                       )}
                     </div>
+                    {selectedRequest.noRiderReason && (
+                      <span className="text-red-600 font-semibold block mt-1">{selectedRequest.noRiderReason}</span>
+                    )}
                     {selectedRequest.assignedAt && (
                       <span className="text-[10px] text-neutral-400 block mt-0.5">Since: {new Date(selectedRequest.assignedAt).toLocaleString('en-GB')}</span>
                     )}

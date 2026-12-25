@@ -31,6 +31,9 @@ export default function DeliveryReturnOrders() {
         return 'bg-red-100 text-red-700';
       case 'Returned':
         return 'bg-red-100 text-red-700';
+      case 'Assigned':
+      case 'Picked Up':
+        return 'bg-amber-100 text-amber-700';
       default:
         return 'bg-neutral-100 text-neutral-700';
     }
@@ -73,14 +76,14 @@ export default function DeliveryReturnOrders() {
               />
             </svg>
           </button>
-          <h2 className="text-neutral-900 text-xl font-semibold">Today's Return Orders</h2>
+          <h2 className="text-neutral-900 text-xl font-semibold">Return Orders</h2>
         </div>
         {returnOrders.length > 0 ? (
           <div className="space-y-3">
             {returnOrders.map((order) => (
               <div
                 key={order.id || order._id}
-                onClick={() => navigate(`/delivery/orders/return-pickup/${order.returnId || order.id || order._id}`)}
+                onClick={() => navigate(order.returnId ? `/delivery/orders/return-pickup/${order.returnId}` : `/delivery/orders/${order.id}`)}
                 className="bg-white rounded-xl p-4 shadow-sm border border-neutral-200 cursor-pointer hover:border-amber-500 transition-colors"
               >
                 <div className="flex items-start justify-between mb-3">
@@ -125,7 +128,7 @@ export default function DeliveryReturnOrders() {
           </div>
         ) : (
           <div className="bg-white rounded-xl p-8 min-h-[400px] flex items-center justify-center shadow-sm border border-neutral-200">
-            <p className="text-neutral-500 text-sm">No return orders for today</p>
+            <p className="text-neutral-500 text-sm">No return orders</p>
           </div>
         )}
       </div>

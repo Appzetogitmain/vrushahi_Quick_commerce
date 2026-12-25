@@ -20,6 +20,7 @@ import { startEarningsReleaseWorker } from "./services/earningsReleaseService";
 import { ensureUploadDirs } from "./config/uploadPaths";
 import cron from "node-cron";
 import { processExpiredRiderOffers } from "./services/orderNotificationService";
+import { processExpiredReturnOffers } from "./services/returnNotificationService";
 import { checkAndExpireSubscriptions } from "./services/subscriptionService";
 import { cancelUnpaidOnlineOrders } from "./services/unpaidOrderCleanupService";
 import { checkOpenPayoutQrs } from "./services/riderPayoutQrService";
@@ -178,6 +179,11 @@ async function startServer() {
   // Every 15 seconds: extend the rider search, or alert admins, for orders no rider took in time
   cron.schedule("*/15 * * * * *", () => {
     processExpiredRiderOffers(io).catch((err) => console.error("[RiderOffers] Job error:", err));
+  });
+
+  // Every 30 seconds: alert admins about return pickups no rider accepted in time
+  cron.schedule("*/30 * * * * *", () => {
+    processExpiredReturnOffers().catch((err) => console.error("[ReturnOffers] Job error:", err));
   });
 
   // Every 30 seconds: settle rider payout QRs that were paid, even if no webhook arrived

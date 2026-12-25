@@ -200,6 +200,11 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
         }
     ]);
     const returnItems = returnItemsCount[0]?.totalQty || 0;
+    // Return pickups this rider still has to finish
+    const openReturnPickups = await Return.countDocuments({
+        deliveryBoy: objectId,
+        pickupStatus: { $in: ["Assigned", "Picked Up"] }
+    });
 
     return res.status(200).json({
         success: true,
@@ -211,7 +216,7 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
             isCashLimitReached: isCashLimitReached,
             pendingOrders: result.pendingOrders,
             allOrders: result.allOrdersToday,
-            returnOrders: result.returnOrdersToday,
+            returnOrders: result.returnOrdersToday + openReturnPickups,
             returnItems: returnItems,
             todayEarning: earnings.today,
             totalEarning: earnings.total,

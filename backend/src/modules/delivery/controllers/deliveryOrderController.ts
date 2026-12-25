@@ -25,7 +25,7 @@ import AppSettings from "../../../models/AppSettings";
 import { getAvailableOrdersForRider } from "../../../services/orderNotificationService";
 import Delivery from "../../../models/Delivery";
 import WalletTransaction from "../../../models/WalletTransaction";
-import { findOrderNumber } from "../../../utils/orderNumber";
+import { findOrderNumber, getOrderNumber } from "../../../utils/orderNumber";
 
 /**
  * Helper to map order items for response
@@ -321,12 +321,41 @@ export const updateOrderStatus = asyncHandler(async (req: Request, res: Response
 export const getReturnOrders = asyncHandler(async (req: Request, res: Response) => {
     const deliveryId = req.user?.userId;
 
-    const orders = await Order.find({
-        deliveryBoy: deliveryId,
-        status: { $in: ["Returned", "Cancelled", "Rejected"] }
-    })
-        .populate("items")
-        .sort({ updatedAt: -1 });
+    const [orders, returnPickups] = await Promise.all([
+        Order.find({
+            deliveryBoy: deliveryId,
+            status: { $in: ["Returned", "Cancelled", "Rejected"] }
+        })
+            .populate("items")
+            .sort({ updatedAt: -1 }),
+        Return.find({ deliveryBoy: deliveryId })
+            .populate("order", "orderNumber customerName customerPhone deliveryAddress")
+            .populate("orderItem", "productName productImage unitPrice")
+            .sort({ assignedAt: -1 })
+            .lean()
+    ]);
+
+    // Items this rider collects from customers; the ones still to do come first
+    const isOpen = (r: any) => ["Assigned", "Picked Up"].includes(r.pickupStatus);
+    const formattedPickups = returnPickups
+        .filter((r: any) => r.order)
+        .sort((a: any, b: any) => Number(isOpen(b)) - Number(isOpen(a)))
+        .map((r: any) => {
+            const amount = (r.orderItem?.unitPrice || 0) * r.quantity;
+            return {
+                id: r._id,
+                returnId: r._id,
+                orderId: getOrderNumber(r.order),
+                customerName: r.order.customerName,
+                customerPhone: r.order.customerPhone,
+                status: r.pickupStatus,
+                address: `${r.order.deliveryAddress?.address || ''}, ${r.order.deliveryAddress?.city || ''}`,
+                items: mapOrderItems([{ ...r.orderItem, quantity: r.quantity, total: amount }]),
+                totalAmount: amount,
+                createdAt: r.assignedAt || r.createdAt,
+                distance: null
+            };
+        });
 
     const formattedOrders = orders.map(order => ({
         id: order._id,
@@ -347,7 +376,7 @@ export const getReturnOrders = asyncHandler(async (req: Request, res: Response) 
 
     return res.status(200).json({
         success: true,
-        data: formattedOrders
+        data: [...formattedPickups, ...formattedOrders]
     });
 });
 

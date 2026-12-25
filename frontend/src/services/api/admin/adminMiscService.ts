@@ -49,6 +49,8 @@ export interface MiscReturnRequest {
   customerOtpVerified?: boolean;
   sellerOtpVerified?: boolean;
   deliveryBoyName?: string;
+  assignedAt?: string;
+  noRiderReason?: string;
   returnPickupFee?: number;
   riderPayoutProcessed?: boolean;
 }

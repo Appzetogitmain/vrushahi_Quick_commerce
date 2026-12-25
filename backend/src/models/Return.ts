@@ -41,6 +41,10 @@ export interface IReturn extends Document {
   // Delivery & QC Tracking
   deliveryBoy?: mongoose.Types.ObjectId;
   assignedAt?: Date;
+  /** When riders were last offered this pickup */
+  pickupOfferedAt?: Date;
+  /** Why no rider has this pickup yet, for the admin */
+  noRiderReason?: string;
   pickupStatus?: "Pending" | "Assigned" | "Picked Up" | "Returned to Seller" | "QC Failed" | "Unassigned";
   productCustody?: "With Customer" | "With Rider" | "With Seller";
   qcStatus?: "Pending" | "Passed" | "Failed";
@@ -167,6 +171,8 @@ const ReturnSchema = new Schema<IReturn>(
     assignedAt: {
       type: Date,
     },
+    pickupOfferedAt: { type: Date },
+    noRiderReason: { type: String },
     pickupStatus: {
       type: String,
       enum: ["Pending", "Assigned", "Picked Up", "Returned to Seller", "QC Failed", "Unassigned"],

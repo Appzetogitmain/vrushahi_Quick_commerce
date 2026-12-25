@@ -8,6 +8,21 @@ import Delivery from '../models/Delivery';
 import mongoose from 'mongoose';
 import { findDeliveryBoysNearLocation } from './orderNotificationService';
 import { sendPushNotification } from './firebaseAdmin';
+import { sendNotification, sendBroadcastNotification } from './notificationService';
+import { getOrderPickupPoint, isValidCoords } from './pickupLocationService';
+import { getOrderNumber } from '../utils/orderNumber';
+
+const OFFER_WINDOW_MS = 10 * 60 * 1000;
+const SEARCH_RADIUS_KM = 10;
+
+const NO_RIDER_TEXT = {
+    no_location: 'Neither the customer nor the store has a map location.',
+    none_nearby: `No online rider is within ${SEARCH_RADIUS_KM} km.`,
+    all_busy: 'All nearby riders are busy.',
+    not_reachable: 'No nearby rider could be reached.',
+    all_declined: 'Every rider who was asked declined.',
+    not_accepted: 'No rider accepted it in time.',
+};
 
 export interface ReturnNotificationState {
     returnId: string;
@@ -19,6 +34,100 @@ export interface ReturnNotificationState {
 export const returnNotificationStates = new Map<string, ReturnNotificationState>();
 
 /**
+ * Mark a pickup nobody took as Unassigned and tell every admin. Does nothing if a
+ * rider has it by now, or if it was marked already.
+ */
+async function markReturnUnassigned(returnId: string, reason: keyof typeof NO_RIDER_TEXT): Promise<boolean> {
+    try {
+        const returnRequest: any = await Return.findOneAndUpdate(
+            { _id: returnId, status: 'Approved', deliveryBoy: null, pickupStatus: 'Pending' },
+            { $set: { pickupStatus: 'Unassigned', noRiderReason: NO_RIDER_TEXT[reason] } },
+            { new: true }
+        ).populate('order', 'orderNumber').lean();
+        if (!returnRequest) return false;
+
+        await sendBroadcastNotification(
+            'Admin',
+            'Rider needed for a return pickup',
+            `Order #${getOrderNumber(returnRequest.order)}: ${NO_RIDER_TEXT[reason]} Assign a rider or send the request again.`,
+            { type: 'Warning', link: '/admin/return', actionLabel: 'Assign rider', priority: 'Urgent' }
+        );
+        return true;
+    } catch (error) {
+        console.error(`Error alerting admins about return pickup ${returnId}:`, error);
+        return false;
+    }
+}
+
+/**
+ * Alert admins about pickups no rider accepted in time. Run on a timer, so it also
+ * covers offers sent before a server restart.
+ */
+export async function processExpiredReturnOffers(): Promise<void> {
+    const expired = await Return.find({
+        status: 'Approved',
+        deliveryBoy: null,
+        pickupStatus: 'Pending',
+        pickupOfferedAt: { $lte: new Date(Date.now() - OFFER_WINDOW_MS) },
+    }).select('_id').lean();
+    for (const { _id } of expired) {
+        await markReturnUnassigned(String(_id), 'not_accepted');
+        returnNotificationStates.delete(String(_id));
+    }
+}
+
+/**
+ * After an admin gave a pickup to a rider, or took it away to offer it again: close
+ * the open offer and tell the riders. Never throws.
+ */
+export async function notifyReturnRiderChange(
+    io: SocketIOServer | undefined,
+    returnRequest: any,
+    previousRiderId?: string
+): Promise<void> {
+    try {
+        const returnId = String(returnRequest._id);
+        const riderId = returnRequest.deliveryBoy ? String(returnRequest.deliveryBoy) : '';
+        const orderNumber = getOrderNumber(
+            await Order.findById(returnRequest.order).select('orderNumber').lean() || returnRequest.order
+        );
+
+        if (riderId) {
+            const asked = returnNotificationStates.get(returnId)?.notifiedDeliveryBoys || [];
+            for (const id of new Set([...asked, riderId])) {
+                io?.to(`delivery-${id}`).emit('return-pickup-accepted', { returnId, acceptedBy: riderId });
+            }
+            returnNotificationStates.delete(returnId);
+        }
+
+        const messages = [];
+        if (riderId && riderId !== previousRiderId) {
+            messages.push(sendNotification(
+                'Delivery',
+                riderId,
+                'Return pickup assigned by platform',
+                `Return pickup for order #${orderNumber} has been assigned to you by the platform.`,
+                { type: 'Order', link: `/delivery/orders/return-pickup/${returnId}`, priority: 'High' }
+            ));
+        }
+        if (previousRiderId && previousRiderId !== riderId) {
+            messages.push(sendNotification(
+                'Delivery',
+                previousRiderId,
+                'Return pickup removed',
+                `Return pickup for order #${orderNumber} is no longer assigned to you.`,
+                { type: 'Warning', link: '/delivery/orders/return', priority: 'High' }
+            ));
+        }
+        for (const result of await Promise.allSettled(messages)) {
+            if (result.status === 'rejected') console.error('Error notifying rider about return pickup:', result.reason);
+        }
+    } catch (error) {
+        console.error('Error in notifyReturnRiderChange:', error);
+    }
+}
+
+/**
  * Broadcast return pickup request to nearby delivery boys
  */
 export async function notifyDeliveryBoysOfReturnPickup(
@@ -28,52 +137,45 @@ export async function notifyDeliveryBoysOfReturnPickup(
     try {
         console.log(`🔔 PREPARING RETURN PICKUP NOTIFICATION for Return: ${returnRequest._id}`);
 
-        // 1. Populate required fields if not already populated
-        let populatedReturn = returnRequest;
-        if (!returnRequest.order || typeof returnRequest.order === 'string' || !returnRequest.order.deliveryAddress) {
-            const fullReturn = await Return.findById(returnRequest._id)
-                .populate({
-                    path: 'order',
-                    select: 'orderNumber customerName customerPhone deliveryAddress'
-                })
-                .populate({
-                    path: 'orderItem',
-                    select: 'productName variation quantity price'
-                })
-                .populate({
-                    path: 'customer',
-                    select: 'name phone email'
-                }).lean();
-
-            if (fullReturn) {
-                populatedReturn = fullReturn;
-            }
-        }
+        const returnId = String(returnRequest._id);
+        // Start of the offer. No match means a rider already has it.
+        const populatedReturn: any = await Return.findOneAndUpdate(
+            { _id: returnId, status: 'Approved', deliveryBoy: null },
+            { $set: { pickupStatus: 'Pending', pickupOfferedAt: new Date() }, $unset: { noRiderReason: 1 } },
+            { new: true }
+        )
+            .populate('order', 'orderNumber customerName customerPhone deliveryAddress pickupLocations')
+            .populate('orderItem', 'productName variation quantity price seller')
+            .populate('customer', 'name phone email')
+            .lean();
+        if (!populatedReturn) return;
 
         const order = populatedReturn.order;
         const item = populatedReturn.orderItem;
 
         if (!order || !order.deliveryAddress) {
             console.error('❌ Cannot broadcast return pickup: Order or delivery address missing');
+            await markReturnUnassigned(returnId, 'no_location');
             return;
         }
 
-        // Get coordinates of customer
-        let lat = order.deliveryAddress.latitude ? parseFloat(order.deliveryAddress.latitude) : null;
-        let lng = order.deliveryAddress.longitude ? parseFloat(order.deliveryAddress.longitude) : null;
-
-        if (!lat || !lng || isNaN(lat) || isNaN(lng)) {
-            // Default fallback if coords missing
-            console.warn('⚠️ Customer address coords missing, using default search radius');
-            lat = 19.0760;
-            lng = 72.8777;
+        // Search around the customer, or the store when the address has no map location
+        let lat = parseFloat(order.deliveryAddress.latitude);
+        let lng = parseFloat(order.deliveryAddress.longitude);
+        if (!isValidCoords(lat, lng)) {
+            const store = await getOrderPickupPoint(order, item?.seller);
+            if (!store) {
+                await markReturnUnassigned(returnId, 'no_location');
+                return;
+            }
+            lat = store.latitude;
+            lng = store.longitude;
         }
 
-        // Find nearby delivery boys within 10km
-        const nearbyDeliveryBoys = await findDeliveryBoysNearLocation(lat, lng, 10);
+        const nearbyDeliveryBoys = await findDeliveryBoysNearLocation(lat, lng, SEARCH_RADIUS_KM);
 
         if (nearbyDeliveryBoys.length === 0) {
-            console.log('⚠️ No available delivery boys near customer for return pickup');
+            await markReturnUnassigned(returnId, 'none_nearby');
             return;
         }
 
@@ -90,7 +192,7 @@ export async function notifyDeliveryBoysOfReturnPickup(
         nearbyBoyIds = nearbyBoyIds.filter(id => !busyBoysSet.has(id.toString()));
 
         if (nearbyBoyIds.length === 0) {
-            console.log('⚠️ All nearby delivery boys are busy. Cannot broadcast return pickup right now.');
+            await markReturnUnassigned(returnId, 'all_busy');
             return;
         }
 
@@ -167,39 +269,18 @@ export async function notifyDeliveryBoysOfReturnPickup(
         }
 
         if (notifiedIds.size === 0) {
-            console.log('⚠️ No connected delivery boys found for return pickup');
+            await markReturnUnassigned(returnId, 'not_reachable');
             return;
         }
 
-        const returnIdStr = populatedReturn._id.toString();
-        returnNotificationStates.set(returnIdStr, {
-            returnId: returnIdStr,
+        returnNotificationStates.set(returnId, {
+            returnId,
             notifiedDeliveryBoys: notifiedIds,
             rejectedDeliveryBoys: new Set(),
             acceptedBy: null
         });
 
         console.log(`📢 Broadcasted return pickup ${populatedReturn._id} to ${notifiedIds.size} riders`);
-
-        // Start 10-minute timeout timer
-        setTimeout(async () => {
-            try {
-                const currentState = returnNotificationStates.get(returnIdStr);
-                if (currentState && !currentState.acceptedBy) {
-                    const ret = await Return.findById(returnIdStr);
-                    if (ret && !ret.deliveryBoy && ret.pickupStatus === 'Pending') {
-                        ret.pickupStatus = 'Unassigned';
-                        ret.qcNotes = (ret.qcNotes ? ret.qcNotes + '\n' : '') +
-                            `[${new Date().toISOString()}] Broadcast timed out (10 mins) with no rider acceptance.`;
-                        await ret.save();
-                        console.log(`⏰ Return pickup ${returnIdStr} broadcast timed out. Marked Unassigned.`);
-                    }
-                    returnNotificationStates.delete(returnIdStr);
-                }
-            } catch (timeoutErr) {
-                console.error(`Error in return pickup broadcast timeout for ${returnIdStr}:`, timeoutErr);
-            }
-        }, 10 * 60 * 1000);
     } catch (error) {
         console.error('Error in notifyDeliveryBoysOfReturnPickup:', error);
     }
@@ -292,18 +373,7 @@ export async function handleReturnPickupRejection(
         if (allRejected) {
             returnNotificationStates.delete(returnId);
             console.log(`🚫 All riders rejected return pickup ${returnId}`);
-            try {
-                const ret = await Return.findById(returnId);
-                if (ret && !ret.deliveryBoy && ret.pickupStatus === 'Pending') {
-                    ret.pickupStatus = 'Unassigned';
-                    ret.qcNotes = (ret.qcNotes ? ret.qcNotes + '\n' : '') +
-                        `[${new Date().toISOString()}] Rejected: All notified delivery boys (${state.notifiedDeliveryBoys.size}) rejected the return pickup.`;
-                    await ret.save();
-                    console.log(`✅ Updated Return ${returnId} pickupStatus to Unassigned.`);
-                }
-            } catch (dbErr) {
-                console.error(`Error updating Return ${returnId} on all rejection:`, dbErr);
-            }
+            await markReturnUnassigned(returnId, 'all_declined');
         }
 
         return { success: true, message: 'Return pickup rejected', allRejected };

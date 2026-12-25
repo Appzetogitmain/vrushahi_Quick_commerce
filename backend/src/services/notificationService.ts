@@ -308,6 +308,29 @@ export const notifyAdminsOfApprovalRequest = async (
 };
 
 /**
+ * Tell the seller and all admins that a customer asked to return an item.
+ * Never throws, so a notification problem cannot break the return request.
+ */
+export const notifyReturnRequest = async (order: any, orderItem: any, quantity: number, reason: string) => {
+  const title = "New Return Request";
+  const message = `Order #${getOrderNumber(order)}: customer wants to return ${orderItem.productName} (Qty: ${quantity}). Reason: ${reason}`;
+  const options = { type: "Order", priority: "High" };
+
+  const results = await Promise.allSettled([
+    sendNotification("Seller", String(orderItem.seller?._id || orderItem.seller), title, message, {
+      ...options,
+      link: "/seller/return",
+    }),
+    sendBroadcastNotification("Admin", title, message, { ...options, link: "/admin/return" }),
+  ]);
+  results.forEach((result, i) => {
+    if (result.status === "rejected") {
+      console.error(`Error notifying ${i === 0 ? "seller" : "admins"} of return request:`, result.reason);
+    }
+  });
+};
+
+/**
  * Tell a delivery partner that the admin approved or rejected their account.
  * Only sends when the status really changed. Never throws, so a notification
  * problem cannot break the status update.
