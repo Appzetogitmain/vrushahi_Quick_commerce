@@ -160,7 +160,7 @@ export default function Login() {
       <div className="absolute bottom-[-10%] left-[20%] w-64 h-64 bg-yellow-200 rounded-full mix-blend-multiply filter blur-3xl opacity-30 animate-blob animation-delay-4000 pointer-events-none"></div>
 
       {/* Main Content Wrapper */}
-      <div className="flex-1 flex flex-col items-center justify-center w-full p-4 sm:min-h-[500px] relative z-10">
+      <div className="flex-1 flex flex-col items-center justify-center w-full p-4 pt-[calc(1rem+var(--status-bar-inset))] sm:min-h-[500px] relative z-10">
         {/* Main Card */}
         <div className="w-full max-w-md bg-white/90 backdrop-blur-xl rounded-[28px] shadow-[0_24px_60px_-20px_rgba(76,29,149,0.25)] overflow-hidden border border-white/60 relative transition-all duration-300">
 

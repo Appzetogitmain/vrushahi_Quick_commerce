@@ -107,7 +107,7 @@ export default function Search() {
   return (
     <div className="pb-24 md:pb-8 bg-[#F8F9FA] min-h-screen">
       {/* Premium Search Header */}
-      <div className="sticky top-0 z-50 bg-white/80 backdrop-blur-xl border-b border-neutral-200/50 px-4 py-3 md:px-8">
+      <div className="sticky top-0 z-50 bg-white/80 backdrop-blur-xl border-b border-neutral-200/50 px-4 pt-[calc(0.75rem+var(--status-bar-inset))] pb-3 md:px-8">
         <div className="max-w-4xl mx-auto flex items-center gap-3">
           <button 
             onClick={() => navigate(-1)}

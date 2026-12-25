@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import Button from "../../components/ui/button";
 import { useOrders } from "../../hooks/useOrders";
 import { OrderStatus } from "../../types/order";
+import { useAutoRefresh } from "../../hooks/useAutoRefresh";
 import GoogleMapsTracking from "../../components/GoogleMapsTracking";
 import { useDeliveryTracking } from "../../hooks/useDeliveryTracking";
 import DeliveryPartnerCard from "../../components/DeliveryPartnerCard";
@@ -680,7 +681,7 @@ const RatingOverlay = ({
       className="fixed inset-0 z-[9999] bg-gray-50 flex flex-col h-[100dvh] overflow-hidden">
       
       {/* 1. Header (Fixed at top) */}
-      <div className="bg-white px-4 py-4 flex items-center gap-4 border-b border-gray-100 flex-shrink-0">
+      <div className="bg-white px-4 pt-[calc(1rem+var(--status-bar-height))] pb-4 flex items-center gap-4 border-b border-gray-100 flex-shrink-0">
         <button onClick={onClose} className="p-2 -ml-2 active:bg-gray-100 rounded-full transition-colors">
           <ArrowLeftIcon className="w-6 h-6 text-gray-900" />
         </button>
@@ -786,6 +787,9 @@ const RatingOverlay = ({
     </motion.div>
   );
 };
+
+// Nothing more happens to these orders, so there is nothing to keep reloading
+const FINAL_STATUSES = ["Delivered", "Cancelled", "Rejected", "Returned", "Return Completed", "Return Rejected"];
 
 export default function OrderDetail() {
   const { id } = useParams<{ id: string }>();
@@ -947,7 +951,7 @@ export default function OrderDetail() {
     eta,
     distance,
     status: trackingStatus,
-    orderStatus: socketOrderStatus, // Real-time order status from socket
+    changes: trackingChanges, // Goes up whenever the order moved on
     isConnected,
     lastUpdate,
     error: trackingError,
@@ -1009,6 +1013,7 @@ export default function OrderDetail() {
         order.status &&
         order.status !== "Delivered" &&
         order.status !== "Cancelled" &&
+        order.status !== "Rejected" &&
         order.status !== "Picked up" &&
         order.status !== "Out for Delivery";
 
@@ -1037,29 +1042,23 @@ export default function OrderDetail() {
     }
   }, [order]);
 
-  // Real-time order status updates from socket
+  // Reload the order when the server says it changed, and regularly in case a message was missed
+  const reloadOrder = async () => {
+    if (!id) return;
+    const fetchedOrder = await fetchOrderById(id);
+    if (fetchedOrder) setOrder(fetchedOrder);
+  };
   useEffect(() => {
-    if (socketOrderStatus && socketOrderStatus !== orderStatus) {
-      console.log("🔄 Real-time status update:", socketOrderStatus);
-      setOrderStatus(socketOrderStatus as OrderStatus);
+    if (trackingChanges > 0) reloadOrder();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trackingChanges]);
+  useAutoRefresh(reloadOrder, 15_000, !FINAL_STATUSES.includes(orderStatus));
 
-      // Re-fetch order to get complete updated data
-      if (id) {
-        fetchOrderById(id).then((fetchedOrder) => {
-          if (fetchedOrder) {
-            setOrder(fetchedOrder);
-          }
-        });
-      }
-    }
-  }, [socketOrderStatus, orderStatus, id, fetchOrderById]);
-
-  // Simulate order status progression
+  // Hide the confirmation screen after a moment
   useEffect(() => {
     if (confirmed && order) {
       const timer1 = setTimeout(() => {
         setShowConfirmation(false);
-        setOrderStatus("Accepted");
       }, 3000);
       return () => clearTimeout(timer1);
     }
@@ -1359,6 +1358,11 @@ export default function OrderDetail() {
       subtitle: "This order has been cancelled",
       color: "bg-red-600",
     },
+    Rejected: {
+      title: "Order cancelled",
+      subtitle: "The store could not accept this order",
+      color: "bg-red-600",
+    },
     Returned: {
       title: "Order returned",
       subtitle: "This order has been returned",
@@ -1457,7 +1461,7 @@ export default function OrderDetail() {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}>
         {/* Small Navigation Bar with Status Color */}
-        <div className={`${currentStatus.color} text-white flex items-center justify-between px-4 py-2 shadow-md relative z-10`}>
+        <div className={`${currentStatus.color} text-white flex items-center justify-between px-4 pt-[calc(0.5rem+var(--status-bar-inset))] pb-2 shadow-md relative z-10`}>
           <Link to="/orders">
             <motion.button
               className="w-8 h-8 flex items-center justify-center hover:bg-white/20 rounded-full transition-colors"
@@ -1506,7 +1510,7 @@ export default function OrderDetail() {
         <div className="px-4 py-6 space-y-6 pb-32">
           
           {/* Active Order Live Tracking Components */}
-          {!showConfirmation && !["Delivered", "Cancelled", "Returned"].includes(orderStatus) && !orderStatus?.startsWith("Return") && (
+          {!showConfirmation && !["Delivered", "Cancelled", "Rejected", "Returned"].includes(orderStatus) && !orderStatus?.startsWith("Return") && (
             <motion.div 
               className="space-y-6"
               initial={{ opacity: 0 }}

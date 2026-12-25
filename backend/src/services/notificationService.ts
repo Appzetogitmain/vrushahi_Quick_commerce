@@ -230,7 +230,7 @@ export const sendOrderStatusNotification = async (
       message: "Your order has been cancelled. If any payment was made, refund is initiated.",
     },
     Rejected: {
-      title: "Order Rejected",
+      title: "Order Cancelled",
       message: "Unfortunately, your order could not be accepted by the store.",
     },
   };

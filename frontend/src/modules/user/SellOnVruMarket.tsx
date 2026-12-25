@@ -109,7 +109,7 @@ export default function SellOnVruMarket() {
   const navigate = useNavigate();
 
   return (
-    <div className="bg-white min-h-screen pb-24 md:pb-0">
+    <div className="bg-white min-h-screen pt-[var(--status-bar-inset)] pb-24 md:pb-0">
       {/* Hero */}
       <section className="bg-gradient-to-b from-violet-50 to-white border-b border-neutral-100">
         <div className="max-w-6xl mx-auto px-4 md:px-8 py-10 md:py-16 grid md:grid-cols-2 gap-8 md:gap-12 items-center">

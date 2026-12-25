@@ -407,6 +407,11 @@ export const updateOrderStatus = asyncHandler(
       }
     }
 
+    // Customer's open order page reloads itself
+    (req.app.get("io") as SocketIOServer | undefined)
+      ?.to(`order-${order._id}`)
+      .emit("order-status-updated", { orderId: order._id.toString(), status });
+
     // Trigger customer notification for order status update
     if (order.customer) {
       try {

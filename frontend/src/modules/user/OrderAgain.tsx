@@ -295,7 +295,7 @@ export default function OrderAgain() {
     <div className="pb-24 min-h-screen bg-white transition-all duration-300">
       {/* Header Bar - Responsive */}
       <div className="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-gray-100">
-        <div className="max-w-[1760px] mx-auto px-4 py-4 md:py-6 flex items-center justify-between">
+        <div className="max-w-[1760px] mx-auto px-4 pt-[calc(1rem+var(--status-bar-inset))] pb-4 md:pt-[calc(1.5rem+var(--status-bar-inset))] md:pb-6 flex items-center justify-between">
           <div 
             onClick={() => navigate('/')}
             className="flex items-center gap-2 cursor-pointer group"

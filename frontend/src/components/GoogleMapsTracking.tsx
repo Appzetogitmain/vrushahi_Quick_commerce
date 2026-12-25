@@ -474,7 +474,7 @@ export default function GoogleMapsTracking({
     return (
         <div className={containerClasses}>
             {/* Map UI Overlays */}
-            <div className={`absolute ${isFullScreen ? 'left-6 top-6' : 'left-3 top-3'} flex flex-col gap-2 z-10`}>
+            <div className={`absolute ${isFullScreen ? 'left-6 top-[calc(1.5rem+var(--status-bar-height))]' : 'left-3 top-3'} flex flex-col gap-2 z-10`}>
                 {isTracking && (
                     <div className="flex items-center gap-2">
                         <div className="h-3 w-3 rounded-full bg-green-500 animate-pulse"></div>
@@ -513,7 +513,7 @@ export default function GoogleMapsTracking({
                 )}
             </div>
 
-            <div className={`absolute ${isFullScreen ? 'right-6 top-6' : 'right-3 top-3'} flex flex-col gap-2 z-10`}>
+            <div className={`absolute ${isFullScreen ? 'right-6 top-[calc(1.5rem+var(--status-bar-height))]' : 'right-3 top-3'} flex flex-col gap-2 z-10`}>
                 <button
                     onClick={toggleFullScreen}
                     className="p-2 bg-white rounded-full shadow-md hover:bg-gray-50 transition-colors"

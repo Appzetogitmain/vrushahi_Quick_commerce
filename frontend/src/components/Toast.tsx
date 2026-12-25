@@ -22,7 +22,7 @@ export default function Toast({ message, isVisible, onClose, duration = 3000, ty
   return (
     <AnimatePresence>
       {isVisible && (
-        <div className="fixed top-4 left-4 right-4 md:left-0 md:right-0 z-[100] flex justify-center pointer-events-none">
+        <div className="fixed top-[calc(1rem+var(--status-bar-height))] left-4 right-4 md:left-0 md:right-0 z-[100] flex justify-center pointer-events-none">
           <motion.div
             initial={{ opacity: 0, y: -50, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}

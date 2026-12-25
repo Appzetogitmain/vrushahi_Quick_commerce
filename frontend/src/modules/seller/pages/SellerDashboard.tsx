@@ -7,6 +7,7 @@ import { getSellerDashboardStats, DashboardStats, NewOrder } from '../../../serv
 import { getSellerProfile, toggleShopStatus, reSubmitApproval } from '../../../services/api/auth/sellerAuthService';
 import { calculateProfileCompletion } from '../utils/profileCompletion';
 import ProfileCompletionBanner from '../components/ProfileCompletionBanner';
+import { useAutoRefresh } from '../../../hooks/useAutoRefresh';
 
 export default function SellerDashboard() {
   const navigate = useNavigate();
@@ -58,6 +59,17 @@ export default function SellerDashboard() {
 
     fetchInitialData();
   }, []);
+
+  // Keep the counts (sold out, low stock, orders...) current while the dashboard stays open
+  const refreshStats = async () => {
+    try {
+      const response = await getSellerDashboardStats(currentPage, entriesPerPage);
+      if (response.success) setStats(response.data.stats);
+    } catch (err) {
+      console.error('Failed to refresh dashboard counts:', err);
+    }
+  };
+  useAutoRefresh(refreshStats, 30_000, !!stats);
 
   // While waiting for approval, update the status as soon as the admin decides
   const isAwaitingApproval = !!profile && profile.status !== 'Approved';

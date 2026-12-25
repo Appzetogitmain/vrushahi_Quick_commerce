@@ -429,7 +429,7 @@ export default function HomeHero({
         className="md:hidden"
         style={{
           background: isHome ? "#cdbae0" : heroGradient,
-          paddingTop: "calc(6px + env(safe-area-inset-top, 0px))",
+          paddingTop: "calc(6px + var(--status-bar-height))",
         }}>
         <div
           ref={topSectionRef}
@@ -508,7 +508,7 @@ export default function HomeHero({
           style={{
             height: pinnedHeight
               ? `${pinnedHeight}px`
-              : `calc(${barHeight}px + 8px + env(safe-area-inset-top, 0px))`,
+              : `calc(${barHeight}px + 8px + var(--status-bar-height))`,
           }}
         />
       )}
@@ -522,7 +522,7 @@ export default function HomeHero({
           // Breathing room at the very top once the bar is pinned, so the
           // search field does not sit flush against the status bar / screen edge.
           ...(isPinned && {
-            paddingTop: "calc(8px + env(safe-area-inset-top, 0px))",
+            paddingTop: "calc(8px + var(--status-bar-height))",
           }),
           ...(scrollProgress >= 0.1 && {
             boxShadow: `0 4px 6px -1px rgba(0, 0, 0, ${scrollProgress * 0.1})`,

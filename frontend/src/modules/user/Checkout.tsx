@@ -1065,7 +1065,7 @@ export default function Checkout() {
       )}
 
 {/* Header */ }
-<header className="sticky top-0 z-[100] bg-white border-b border-neutral-100 px-4 py-2 flex items-center gap-3">
+<header className="sticky top-0 z-[100] bg-white border-b border-neutral-100 px-4 pt-[calc(0.5rem+var(--status-bar-inset))] pb-2 flex items-center gap-3">
   <button
     onClick={() => navigate(-1)}
     className="p-1.5 rounded-full hover:bg-neutral-100 transition-colors"

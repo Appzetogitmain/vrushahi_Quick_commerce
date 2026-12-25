@@ -407,7 +407,7 @@ export default function ProductDetail() {
     <div className="min-h-screen bg-white pb-24">
       {/* Header with Search and Cart */}
       <div className="fixed top-0 left-0 right-0 z-50 bg-white shadow-sm border-b border-neutral-100">
-        <div className="flex items-center gap-3 px-4 py-3 max-w-7xl mx-auto">
+        <div className="flex items-center gap-3 px-4 pt-[calc(0.75rem+var(--status-bar-height))] pb-3 max-w-7xl mx-auto">
           {/* Back button */}
           <button
             onClick={() => navigate(-1)}
@@ -448,7 +448,7 @@ export default function ProductDetail() {
       </div>
 
       {/* Scrollable content */}
-      <div className="pt-14 pb-24 md:pb-32 lg:px-4 max-w-[1240px] mx-auto overflow-x-hidden relative">
+      <div className="pt-[calc(3.5rem+var(--status-bar-inset))] pb-24 md:pb-32 lg:px-4 max-w-[1240px] mx-auto overflow-x-hidden relative">
         {/* Location Availability Banner */}
         {!isAvailableAtLocation && (
           <div className="bg-amber-50 border-l-4 border-amber-500 px-4 py-3 mx-4 mt-4 rounded-r-lg">

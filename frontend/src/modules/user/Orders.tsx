@@ -1,6 +1,8 @@
+import { useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { getImageUrl } from "../../services/api/uploadService";
 import { useOrders } from '../../hooks/useOrders';
+import { useAutoRefresh } from '../../hooks/useAutoRefresh';
 import CartIconButton from '../../components/CartIconButton';
 import { getOrderNumber, getVariantName } from "../../utils/displayId";
 
@@ -57,7 +59,7 @@ const getStatusBadge = (status: string) => {
       return { bg: 'bg-rose-50 text-rose-700 border-rose-200', text: 'Return Rejected', dot: 'bg-rose-500' };
     case 'Cancelled':
     case 'Rejected':
-      return { bg: 'bg-red-50 text-red-700 border-red-200', text: status, dot: 'bg-red-500' };
+      return { bg: 'bg-red-50 text-red-700 border-red-200', text: 'Cancelled', dot: 'bg-red-500' };
     default:
       return { bg: 'bg-neutral-50 text-neutral-700 border-neutral-200', text: status || 'Placed', dot: 'bg-neutral-400' };
   }
@@ -75,15 +77,19 @@ const formatDate = (dateString: string) => {
 };
 
 export default function Orders() {
-  const { orders } = useOrders();
+  const { orders, refreshOrders } = useOrders();
   const navigate = useNavigate();
 
-  console.log('📋 Orders component - orders:', orders);
-  console.log('📋 Orders count:', orders.length);
+  // Statuses change while the customer waits: load them on opening and keep them current
+  useEffect(() => {
+    refreshOrders();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useAutoRefresh(refreshOrders, 15_000);
 
   return (
     <div className="min-h-screen bg-neutral-50/50 pb-12 md:pb-20">
-      <header className="sticky top-0 z-[100] bg-white/80 backdrop-blur-md border-b border-neutral-100 px-4 py-3 flex items-center justify-between shadow-sm">
+      <header className="sticky top-0 z-[100] bg-white/80 backdrop-blur-md border-b border-neutral-100 px-4 pt-[calc(0.75rem+var(--status-bar-inset))] pb-3 flex items-center justify-between shadow-sm">
         <div className="flex items-center gap-3">
           <button
             onClick={() => navigate(-1)}

@@ -1,7 +1,9 @@
 import {
   useState,
   ReactNode,
+  useCallback,
   useEffect,
+  useRef,
 } from "react";
 import { useAuth } from "./AuthContext";
 import { Order } from "../types/order";
@@ -51,6 +53,10 @@ interface ApiError {
 export function OrdersProvider({ children }: { children: ReactNode }) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
+  // Lets the lookups below keep the same identity while the list changes, so pages
+  // that load an order do not load it again on every list update
+  const ordersRef = useRef<Order[]>(orders);
+  ordersRef.current = orders;
 
   const { isAuthenticated, user, updateUser } = useAuth();
 
@@ -154,11 +160,11 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const getOrderById = (id: string): Order | undefined => {
-    return orders.find((order) => order.id === id);
-  };
+  const getOrderById = useCallback((id: string): Order | undefined => {
+    return ordersRef.current.find((order) => order.id === id);
+  }, []);
 
-  const fetchOrderById = async (id: string): Promise<Order | undefined> => {
+  const fetchOrderById = useCallback(async (id: string): Promise<Order | undefined> => {
     try {
       const { getOrderById: apiGetOrderById } = await import(
         "../services/api/customerOrderService"
@@ -169,18 +175,19 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
           ...response.data,
           id: response.data._id || response.data.id,
         };
-        // Optionally update the orders list
-        setOrders((prev) => {
-          if (prev.find((o) => o.id === mappedOrder.id)) return prev;
-          return [...prev, mappedOrder];
-        });
+        // Keep the orders list in step with the latest details
+        setOrders((prev) =>
+          prev.some((o) => o.id === mappedOrder.id)
+            ? prev.map((o) => (o.id === mappedOrder.id ? mappedOrder : o))
+            : [...prev, mappedOrder]
+        );
         return mappedOrder;
       }
     } catch (error) {
       console.error("Failed to fetch order by id", error);
     }
     return undefined;
-  };
+  }, []);
 
   const updateOrderStatus = async (id: string, status: Order["status"]) => {
     // This is likely for cancellation if allowed
@@ -199,6 +206,7 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
         addOrder,
         getOrderById,
         fetchOrderById,
+        refreshOrders: fetchOrders,
         updateOrderStatus,
         loading,
       }}>

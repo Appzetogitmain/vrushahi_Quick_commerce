@@ -43,30 +43,18 @@ export const getDashboardStats = asyncHandler(
         ]);
 
         // 2. Alert Metrics (Low Stock < 5)
-        // Check Product model usage
-        const products = await Product.find({ seller: sellerId });
+        // Stock is kept per variant, so a product counts as soon as any of its variants
+        // is sold out / low. One product can be in both counts through different variants.
+        const products = await Product.find({ seller: sellerId }).select("stock variations.stock").lean();
         let soldOutProducts = 0;
         let lowStockProducts = 0;
 
         products.forEach(product => {
-            let isSoldOut = true;
-            let isLowStock = false;
+            const stocks = (product.variations?.length ? product.variations : [product])
+                .map(item => Number(item.stock) || 0);
 
-            if (product.variations && product.variations.length > 0) {
-                product.variations.forEach(v => {
-                    if ((v.stock || 0) > 0) isSoldOut = false;
-                    if ((v.stock || 0) > 0 && (v.stock || 0) < 5) isLowStock = true;
-                    if (v.stock && v.stock > 0) isSoldOut = false;
-                    if (v.stock && v.stock > 0 && v.stock < 5) isLowStock = true;
-                });
-            } else {
-                // Handle products without variations (fallback)
-                if (product.stock > 0) isSoldOut = false;
-                if (product.stock > 0 && product.stock < 5) isLowStock = true;
-            }
-
-            if (isSoldOut) soldOutProducts++;
-            else if (isLowStock) lowStockProducts++;
+            if (stocks.some(stock => stock <= 0)) soldOutProducts++;
+            if (stocks.some(stock => stock > 0 && stock < 5)) lowStockProducts++;
         });
 
         const { page = "1", limit = "10" } = req.query;

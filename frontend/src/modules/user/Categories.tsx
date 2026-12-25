@@ -92,7 +92,7 @@ export default function Categories() {
         </div>
 
         {/* Content Row */}
-        <div className="relative z-10 w-full max-w-[1760px] mx-auto flex items-center px-4 md:px-12 py-4">
+        <div className="relative z-10 w-full max-w-[1760px] mx-auto flex items-center px-4 md:px-12 pt-[calc(1rem+var(--status-bar-inset))] pb-4">
           {/* Back Button */}
           <motion.div whileTap={{ scale: 0.9 }}>
             <Button

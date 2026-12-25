@@ -130,9 +130,11 @@ export const useDeliveryTracking = (orderId: string | undefined) => {
             }))
         })
 
-        socket.on('rider-arrived', () => {
-            setTrackingData(prev => ({ ...prev, changes: prev.changes + 1 }))
-        })
+        for (const event of ['rider-arrived', 'order-status-updated', 'order-cancelled']) {
+            socket.on(event, () => {
+                setTrackingData(prev => ({ ...prev, changes: prev.changes + 1 }))
+            })
+        }
 
         socket.on('otp-sent', (data: any) => {
             console.log('🔑 OTP requested by delivery partner:', data)

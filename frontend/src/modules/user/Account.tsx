@@ -203,7 +203,7 @@ export default function Account() {
     return (
       <div className="pb-24 md:pb-16 bg-white md:bg-[#faf9fc] min-h-screen font-sans md:flex md:items-center md:justify-center md:px-4">
         <div className="w-full md:max-w-md md:bg-white md:rounded-3xl md:border md:border-purple-100/80 md:shadow-[0_15px_40px_rgba(240,230,247,0.35)] md:p-8 overflow-hidden transition-all duration-300">
-          <div className="bg-[#f0e6f7] md:bg-transparent border-b border-neutral-100 md:border-b-0 pb-3 md:pb-0 pt-4 md:pt-0 text-neutral-900">
+          <div className="bg-[#f0e6f7] md:bg-transparent border-b border-neutral-100 md:border-b-0 pb-3 md:pb-0 pt-[calc(1rem+var(--status-bar-inset))] md:pt-0 text-neutral-900">
             <div className="px-4 md:px-0">
               <div className="flex items-center justify-between mb-1 md:mb-6">
                 <button
@@ -307,7 +307,7 @@ export default function Account() {
           
           {/* Left Column (Sticky Profile Card / Top Mobile Header) */}
           <div className="md:col-span-4 w-full md:sticky md:top-6">
-            <div className="bg-[#f0e6f7] border-b border-neutral-100 pb-3 md:pb-8 pt-4 md:pt-8 text-neutral-900 md:bg-gradient-to-br md:from-[#f3ebf9] md:to-[#e8daf2] md:rounded-3xl md:border md:border-purple-100/80 md:shadow-[0_12px_40px_rgba(240,230,247,0.4)] md:p-6 md:text-center transition-all duration-300">
+            <div className="bg-[#f0e6f7] border-b border-neutral-100 pb-3 md:pb-8 pt-[calc(1rem+var(--status-bar-inset))] md:pt-8 text-neutral-900 md:bg-gradient-to-br md:from-[#f3ebf9] md:to-[#e8daf2] md:rounded-3xl md:border md:border-purple-100/80 md:shadow-[0_12px_40px_rgba(240,230,247,0.4)] md:p-6 md:text-center transition-all duration-300">
               <div className="px-4 md:px-0">
                 <div className="flex items-center justify-between mb-1 md:mb-6">
                   <button

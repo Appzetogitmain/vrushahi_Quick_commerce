@@ -363,7 +363,7 @@ export default function CategoryPage() {
   };
 
   return (
-    <div className="flex bg-white h-screen overflow-hidden">
+    <div className="flex bg-white h-screen overflow-hidden pt-[var(--status-bar-inset)]">
       {/* Left Sidebar */}
       <div className="w-[72px] md:w-20 bg-white border-r border-neutral-100 overflow-y-auto scrollbar-hide flex-shrink-0 py-2">
         <div className="space-y-1">

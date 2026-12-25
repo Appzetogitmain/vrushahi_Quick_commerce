@@ -394,7 +394,9 @@ export const updateProduct = asyncHandler(
         value: v.value || v.title,
         name: v.name || "Variation",
         discPrice: v.discPrice || 0,
-        status: v.status || "Available",
+        // The form sends back the old status; a restocked variant must be sellable again
+        status:
+          !v.status || (v.status === "Sold out" && Number(v.stock) > 0) ? "Available" : v.status,
       }));
 
       for (const variation of updateData.variations) {

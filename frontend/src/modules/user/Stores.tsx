@@ -56,7 +56,7 @@ export default function Stores() {
   return (
     <div className="bg-[#f2f4f7] min-h-screen pb-safe-bottom">
       {/* Header */}
-      <div className="bg-white px-4 pt-4 pb-4 sticky top-0 z-30 shadow-sm md:static md:shadow-none transition-all duration-300">
+      <div className="bg-white px-4 pt-[calc(1rem+var(--status-bar-inset))] pb-4 sticky top-0 z-30 shadow-sm md:static md:shadow-none transition-all duration-300">
         <div className="max-w-[1760px] mx-auto md:pt-6">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 md:gap-12">
             <div className="flex items-center gap-4">

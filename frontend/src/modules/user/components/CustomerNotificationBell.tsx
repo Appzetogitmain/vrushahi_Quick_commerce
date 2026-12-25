@@ -179,7 +179,7 @@ export default function CustomerNotificationBell({
           }}
         >
           {/* Header */}
-          <div className="flex items-center justify-between px-4 py-4 border-b border-gray-100 bg-gradient-to-r from-purple-50 to-pink-50">
+          <div className="flex items-center justify-between px-4 pt-[calc(1rem+var(--status-bar-height))] pb-4 border-b border-gray-100 bg-gradient-to-r from-purple-50 to-pink-50">
             <div className="flex items-center gap-3">
               <span className="text-xl font-bold text-gray-800">Notifications</span>
               {unreadCount > 0 && (

@@ -8,7 +8,7 @@ export default function Support() {
   return (
     <div className="pb-24 md:pb-8 bg-white min-h-screen">
       {/* Header */}
-      <div className="bg-white pb-6 pt-4 sticky top-0 z-10 border-b border-neutral-100">
+      <div className="bg-white pb-6 pt-[calc(1rem+var(--status-bar-inset))] sticky top-0 z-10 border-b border-neutral-100">
         <div className="px-4 md:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <button

@@ -175,10 +175,10 @@ export default function SellerStore() {
         : null;
 
     return (
-        <div className="min-h-screen bg-neutral-50 pb-20 md:pb-8 pt-[52px] md:pt-[76px] transition-all duration-300">
+        <div className="min-h-screen bg-neutral-50 pb-20 md:pb-8 pt-[calc(52px+var(--status-bar-inset))] md:pt-[calc(76px+var(--status-bar-inset))] transition-all duration-300">
             {/* Premium Top Navigation Bar - Responsive */}
             <nav className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 bg-white ${
-                scrolled ? 'shadow-md py-1.5 md:py-2' : 'border-b border-gray-100 py-2 md:py-3'
+                scrolled ? 'shadow-md pt-[calc(0.375rem+var(--status-bar-height))] pb-1.5 md:pt-[calc(0.5rem+var(--status-bar-height))] md:pb-2' : 'border-b border-gray-100 pt-[calc(0.5rem+var(--status-bar-height))] pb-2 md:pt-[calc(0.75rem+var(--status-bar-height))] md:pb-3'
             }`}>
                 <div className="max-w-[1760px] mx-auto px-4 md:px-8 flex items-center gap-3 md:gap-6">
                     <button 
@@ -440,7 +440,7 @@ export default function SellerStore() {
             </div>
 
             {/* Sticky bar: Filter, Sort and category shortcuts */}
-            <div className="sticky top-[52px] md:top-[76px] z-40 bg-white/90 backdrop-blur-lg shadow-sm border-b border-gray-100 transition-all">
+            <div className="sticky top-[calc(52px+var(--status-bar-height))] md:top-[calc(76px+var(--status-bar-height))] z-40 bg-white/90 backdrop-blur-lg shadow-sm border-b border-gray-100 transition-all">
                 <div className="max-w-[1760px] mx-auto px-4 md:px-8 py-2.5 md:py-3 flex items-center gap-2 overflow-x-auto hide-scrollbar scroll-smooth">
                     <button 
                         onClick={() => setIsFilterOpen(true)}

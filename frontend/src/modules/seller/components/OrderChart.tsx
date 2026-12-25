@@ -10,13 +10,6 @@ interface OrderChartProps {
 export default function OrderChart({ title, data, maxValue, height = 400 }: OrderChartProps) {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [tooltipPosition, setTooltipPosition] = useState<{ x: number; y: number } | null>(null);
-  const [zoom, setZoom] = useState(1);
-  const [panX, setPanX] = useState(0);
-  const [isPanning, setIsPanning] = useState(false);
-  const [panStart, setPanStart] = useState({ x: 0, y: 0 });
-  const [isDragging, setIsDragging] = useState(false);
-  const [brushStart, setBrushStart] = useState<number | null>(null);
-  const [brushEnd, setBrushEnd] = useState<number | null>(null);
   const [chartWidth, setChartWidth] = useState(1200);
 
   const svgRef = useRef<SVGSVGElement>(null);
@@ -42,37 +35,12 @@ export default function OrderChart({ title, data, maxValue, height = 400 }: Orde
     return () => window.removeEventListener('resize', updateChartWidth);
   }, []);
 
-  // Prevent page scroll when zooming/panning with active listener
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    const handleWheel = (e: WheelEvent) => {
-      if (e.ctrlKey) {
-        // Allow default zoom behavior if ctrl is pressed? 
-        // Or strictly prevent all scrolling? 
-        // Original code was strictly e.preventDefault()
-        e.preventDefault();
-        e.stopPropagation();
-      } else {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    };
-
-    container.addEventListener('wheel', handleWheel, { passive: false });
-
-    return () => {
-      container.removeEventListener('wheel', handleWheel);
-    };
-  }, []);
-
   const chartHeight = height;
   const padding = { top: 30, right: 15, bottom: 80, left: 30 };
   const graphWidth = chartWidth - padding.left - padding.right;
   const graphHeight = chartHeight - padding.top - padding.bottom;
 
-  // Calculate points for the line with smooth curves (always show all data, transform handles zoom/pan)
+  // Calculate points for the line with smooth curves
   const points = data.map((item, index) => {
     const x = padding.left + (index / (data.length - 1)) * graphWidth;
     const y = padding.top + graphHeight - (item.value / maxValue) * graphHeight;
@@ -161,13 +129,12 @@ export default function OrderChart({ title, data, maxValue, height = 400 }: Orde
   const areaPath = `${smoothPath} L ${points[points.length - 1]?.x || 0} ${padding.top + graphHeight} L ${points[0]?.x || 0} ${padding.top + graphHeight} Z`;
 
   const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (!svgRef.current || !containerRef.current || isPanning || isDragging) return;
+    if (!svgRef.current || !containerRef.current) return;
 
     const svgRect = svgRef.current.getBoundingClientRect();
     const containerRect = containerRef.current.getBoundingClientRect();
-    const viewBoxWidth = chartWidth / zoom;
-    const scaleX = svgRect.width / viewBoxWidth;
-    const mouseX = ((e.clientX - svgRect.left) / scaleX) + panX;
+    const scaleX = svgRect.width / chartWidth;
+    const mouseX = (e.clientX - svgRect.left) / scaleX;
     const mouseY = (e.clientY - svgRect.top) / scaleX;
 
     // Find the nearest point
@@ -200,187 +167,14 @@ export default function OrderChart({ title, data, maxValue, height = 400 }: Orde
   };
 
   const handleMouseLeave = () => {
-    if (!isPanning && !isDragging) {
-      setHoveredIndex(null);
-      setTooltipPosition(null);
-    }
+    setHoveredIndex(null);
+    setTooltipPosition(null);
   };
-
-  // Pan functionality
-  const handleMouseDown = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (e.button !== 0 || e.shiftKey) return; // Only left mouse button, not shift
-    setIsPanning(true);
-    setPanStart({ x: e.clientX, y: e.clientY });
-  };
-
-  const handleMouseMovePan = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (!isPanning || !svgRef.current) return;
-
-    const deltaX = e.clientX - panStart.x;
-    const svgRect = svgRef.current.getBoundingClientRect();
-    const viewBoxWidth = chartWidth / zoom;
-    const scaleX = svgRect.width / viewBoxWidth;
-    const adjustedDeltaX = deltaX / scaleX;
-
-    setPanX((prev) => {
-      const maxPan = chartWidth * (1 - 1 / zoom);
-      const newPan = prev - adjustedDeltaX;
-      return Math.max(0, Math.min(maxPan, newPan));
-    });
-
-    setPanStart({ x: e.clientX, y: e.clientY });
-  };
-
-  const handleMouseUp = () => {
-    setIsPanning(false);
-    setIsDragging(false);
-    if (brushStart !== null && brushEnd !== null) {
-      // Apply zoom to selected area
-      const start = Math.min(brushStart, brushEnd);
-      const end = Math.max(brushStart, brushEnd);
-      const range = end - start;
-      if (range > 0) {
-        const newZoom = Math.min(5, data.length / range);
-        setZoom(newZoom);
-        const centerX = (start + end) / 2;
-        const centerXPixel = padding.left + (centerX / (data.length - 1)) * graphWidth;
-        const newPanX = centerXPixel - chartWidth / (2 * newZoom);
-        const maxPan = chartWidth * (1 - 1 / newZoom);
-        setPanX(Math.max(0, Math.min(maxPan, newPanX)));
-      }
-      setBrushStart(null);
-      setBrushEnd(null);
-    }
-  };
-
-  // Brush selection for zooming
-  const handleBrushStart = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (e.shiftKey && !isPanning) {
-      setIsDragging(true);
-      if (svgRef.current) {
-        const svgRect = svgRef.current.getBoundingClientRect();
-        const viewBoxWidth = chartWidth / zoom;
-        const scaleX = svgRect.width / viewBoxWidth;
-        const mouseX = ((e.clientX - svgRect.left) / scaleX) + panX;
-        if (mouseX >= padding.left && mouseX <= padding.left + graphWidth) {
-          const index = Math.round(((mouseX - padding.left) / graphWidth) * (data.length - 1));
-          setBrushStart(index);
-          setBrushEnd(index);
-        }
-      }
-    }
-  };
-
-  const handleBrushMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (isDragging && brushStart !== null && svgRef.current) {
-      const svgRect = svgRef.current.getBoundingClientRect();
-      const viewBoxWidth = chartWidth / zoom;
-      const scaleX = svgRect.width / viewBoxWidth;
-      const mouseX = ((e.clientX - svgRect.left) / scaleX) + panX;
-      if (mouseX >= padding.left && mouseX <= padding.left + graphWidth) {
-        const index = Math.round(((mouseX - padding.left) / graphWidth) * (data.length - 1));
-        setBrushEnd(index);
-      }
-    }
-  };
-
-  // Zoom controls
-  const handleZoomIn = () => {
-    const newZoom = Math.min(5, zoom * 1.2);
-    // Keep the center of the visible area centered when zooming
-    const currentViewBoxWidth = chartWidth / zoom;
-    const newViewBoxWidth = chartWidth / newZoom;
-    const centerPoint = panX + currentViewBoxWidth / 2;
-    const newPanX = centerPoint - newViewBoxWidth / 2;
-    const maxPan = chartWidth * (1 - 1 / newZoom);
-    setZoom(newZoom);
-    // Constrain panX to keep graph within bounds
-    setPanX(Math.max(0, Math.min(maxPan, newPanX)));
-  };
-
-  const handleZoomOut = () => {
-    const newZoom = Math.max(1, zoom / 1.2);
-    if (newZoom === 1) {
-      setPanX(0);
-    } else {
-      // Keep the center of the visible area centered when zooming out
-      const currentViewBoxWidth = chartWidth / zoom;
-      const newViewBoxWidth = chartWidth / newZoom;
-      const centerPoint = panX + currentViewBoxWidth / 2;
-      const newPanX = centerPoint - newViewBoxWidth / 2;
-      const maxPan = chartWidth * (1 - 1 / newZoom);
-      // Constrain panX to keep graph within bounds
-      setPanX(Math.max(0, Math.min(maxPan, newPanX)));
-    }
-    setZoom(newZoom);
-  };
-
-  const handleReset = () => {
-    setZoom(1);
-    setPanX(0);
-    setBrushStart(null);
-    setBrushEnd(null);
-  };
-
-  // Get brush coordinates for display
-  const getBrushCoordinates = () => {
-    if (brushStart === null || brushEnd === null) return null;
-    const start = Math.min(brushStart, brushEnd);
-    const end = Math.max(brushStart, brushEnd);
-    const startX = padding.left + (start / (data.length - 1)) * graphWidth;
-    const endX = padding.left + (end / (data.length - 1)) * graphWidth;
-    return { startX, endX, start, end };
-  };
-
-  const brushCoords = getBrushCoordinates();
 
   return (
     <div className="bg-white rounded-xl shadow-lg border border-neutral-200 p-2 sm:p-3 md:p-4 hover:shadow-xl transition-shadow duration-300">
       {/* Chart Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-2 sm:mb-4 gap-2 sm:gap-0">
-        <h3 className="text-base sm:text-lg md:text-xl font-bold text-neutral-900">{title}</h3>
-        <div className="flex items-center gap-2">
-          {/* Zoom Controls */}
-          <button
-            onClick={handleZoomOut}
-            disabled={zoom <= 1}
-            className="p-1.5 text-neutral-400 hover:text-neutral-600 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-            title="Zoom Out"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2" />
-              <path d="M8 12H16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-            </svg>
-          </button>
-          <button
-            onClick={handleZoomIn}
-            disabled={zoom >= 5}
-            className="p-1.5 text-neutral-400 hover:text-neutral-600 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-            title="Zoom In"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2" />
-              <path d="M12 8V16M8 12H16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-            </svg>
-          </button>
-          <button
-            onClick={handleReset}
-            className="p-1.5 text-neutral-400 hover:text-neutral-600 transition-colors"
-            title="Reset Zoom"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path
-                d="M3 9L12 2L21 9V20C21 20.5304 20.7893 21.0391 20.4142 21.4142C20.0391 21.7893 19.5304 22 19 22H5C4.46957 22 3.96086 21.7893 3.58579 21.4142C3.21071 21.0391 3 20.5304 3 20V9Z"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path d="M9 22V12H15V22" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-        </div>
-      </div>
+      <h3 className="mb-2 sm:mb-4 text-base sm:text-lg md:text-xl font-bold text-neutral-900">{title}</h3>
 
       {/* Chart */}
       <div
@@ -391,19 +185,10 @@ export default function OrderChart({ title, data, maxValue, height = 400 }: Orde
           ref={svgRef}
           width={chartWidth}
           height={chartHeight}
-          viewBox={`${panX} 0 ${chartWidth / zoom} ${chartHeight}`}
-          className="w-full h-auto cursor-move"
+          viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+          className="w-full h-auto"
           preserveAspectRatio="xMidYMid meet"
-          onMouseMove={(e) => {
-            handleMouseMove(e);
-            handleMouseMovePan(e);
-            handleBrushMove(e);
-          }}
-          onMouseDown={(e) => {
-            handleMouseDown(e);
-            handleBrushStart(e);
-          }}
-          onMouseUp={handleMouseUp}
+          onMouseMove={handleMouseMove}
           onMouseLeave={handleMouseLeave}
         >
           {/* Gradient Definitions */}
@@ -446,20 +231,6 @@ export default function OrderChart({ title, data, maxValue, height = 400 }: Orde
               );
             });
           })()}
-
-          {/* Brush Selection Area */}
-          {brushCoords && (
-            <rect
-              x={brushCoords.startX}
-              y={padding.top}
-              width={brushCoords.endX - brushCoords.startX}
-              height={graphHeight}
-              fill="rgba(20, 184, 166, 0.1)"
-              stroke="#14b8a6"
-              strokeWidth="2"
-              strokeDasharray="4 4"
-            />
-          )}
 
           {/* Area Fill with Gradient - Very Light Teal */}
           <path
@@ -525,11 +296,7 @@ export default function OrderChart({ title, data, maxValue, height = 400 }: Orde
               height={graphHeight}
               fill="transparent"
               style={{ cursor: 'pointer' }}
-              onMouseEnter={() => {
-                if (!isPanning && !isDragging) {
-                  setHoveredIndex(point.index);
-                }
-              }}
+              onMouseEnter={() => setHoveredIndex(point.index)}
             />
           ))}
 
@@ -611,13 +378,6 @@ export default function OrderChart({ title, data, maxValue, height = 400 }: Orde
               <div className="w-3 h-3 rounded-full bg-teal-600"></div>
               <span className="text-neutral-700 font-semibold">Orders: <span className="text-teal-600 font-bold">{data[hoveredIndex]?.value}</span></span>
             </div>
-          </div>
-        )}
-
-        {/* Zoom Indicator */}
-        {zoom > 1 && (
-          <div className="absolute top-2 right-2 bg-teal-600 text-white text-xs px-2 py-1 rounded-full font-medium">
-            {Math.round(zoom * 100)}%
           </div>
         )}
       </div>

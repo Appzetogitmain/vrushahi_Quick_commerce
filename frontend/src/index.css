@@ -21,6 +21,7 @@
     /* Extra header space needed to clear the phone's status bar. Only non-zero
        when the app's WebView draws under the status bar but reports no
        safe-area inset (body already pads by the inset when it is reported). */
+    --status-bar-height: max(var(--status-bar-fallback, 0px), env(safe-area-inset-top, 0px)); /* full height, for position: fixed elements */
     --status-bar-inset: max(0px, calc(var(--status-bar-fallback, 0px) - env(safe-area-inset-top, 0px)));
   }
 

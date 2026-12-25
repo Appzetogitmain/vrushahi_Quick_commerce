@@ -35,7 +35,7 @@ export default function CustomerPrivacyPolicy() {
   return (
     <div className="min-h-screen bg-white font-sans pb-20">
       {/* Header */}
-      <div className="bg-[#f0e6f7] border-b border-neutral-100 pb-4 pt-6 px-4 flex items-center gap-4 sticky top-0 z-10 backdrop-blur-md bg-white/80">
+      <div className="bg-[#f0e6f7] border-b border-neutral-100 pb-4 pt-[calc(1.5rem+var(--status-bar-inset))] px-4 flex items-center gap-4 sticky top-0 z-10 backdrop-blur-md bg-white/80">
         <button
           onClick={() => navigate(-1)}
           className="p-2.5 rounded-full hover:bg-black/5 transition-all active:scale-95"
