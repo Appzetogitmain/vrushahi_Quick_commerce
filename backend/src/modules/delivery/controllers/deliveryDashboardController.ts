@@ -8,6 +8,7 @@ import AppSettings from "../../../models/AppSettings";
 import mongoose from "mongoose";
 import Return from "../../../models/Return";
 import { getIndiaToday, getRiderEarnings } from "../../../services/riderEarningsService";
+import { getOrderEtas } from "../../../services/riderTrackingService";
 
 /**
  * Get Dashboard Stats
@@ -133,11 +134,12 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
         deliveryBoy: deliveryId,
         status: { $in: ["Ready for pickup", "Out for Delivery", "Picked Up", "Assigned", "In Transit"] }
     })
-        .select("orderNumber customerName deliveryAddress status total estimatedDeliveryDate") // Select necessary fields
+        .select("orderNumber customerName deliveryAddress status total pickupLocations sellerPickups") // Select necessary fields
         .sort({ createdAt: -1 })
         .limit(5);
 
     // Format pending list for Frontend
+    const etas = await getOrderEtas(pendingOrdersList, deliveryId);
     const formattedPendingList = pendingOrdersList.map(order => ({
         id: order._id,
         orderId: order.orderNumber,
@@ -145,7 +147,7 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
         status: order.status, // Map backend status to frontend status if needed
         address: `${order.deliveryAddress.address}, ${order.deliveryAddress.city}`, // Simplify address
         totalAmount: order.total,
-        estimatedDeliveryTime: order.estimatedDeliveryDate ? new Date(order.estimatedDeliveryDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'N/A'
+        estimatedDeliveryTime: etas.get(String(order._id)) || null
     }));
 
     let finalStatus = deliveryPartner.status;

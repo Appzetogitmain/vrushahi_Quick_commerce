@@ -1,3 +1,37 @@
+// ─── Offline page ────────────────────────────────────────────
+// Without this the browser / app WebView shows its own "Web page not available"
+// error when a page is opened or reloaded with no network.
+// Bump the cache name whenever offline.html changes.
+const OFFLINE_CACHE = 'offline-v1';
+const OFFLINE_URL = '/offline.html';
+
+self.addEventListener('install', (event) => {
+    event.waitUntil(
+        caches.open(OFFLINE_CACHE)
+            .then((cache) => cache.add(new Request(OFFLINE_URL, { cache: 'reload' })))
+            .then(() => self.skipWaiting())
+    );
+});
+
+self.addEventListener('activate', (event) => {
+    event.waitUntil(
+        caches.keys()
+            .then((keys) => Promise.all(
+                keys.filter((key) => key.startsWith('offline-') && key !== OFFLINE_CACHE)
+                    .map((key) => caches.delete(key))
+            ))
+            .then(() => self.clients.claim())
+    );
+});
+
+// Page loads only. API calls, images and scripts go to the network untouched.
+self.addEventListener('fetch', (event) => {
+    if (event.request.mode !== 'navigate' || event.request.method !== 'GET') return;
+    event.respondWith(
+        fetch(event.request).catch(async () => (await caches.match(OFFLINE_URL)) || Response.error())
+    );
+});
+
 // Scripts for firebase messaging service worker
 importScripts('https://www.gstatic.com/firebasejs/10.9.0/firebase-app-compat.js');
 importScripts('https://www.gstatic.com/firebasejs/10.9.0/firebase-messaging-compat.js');

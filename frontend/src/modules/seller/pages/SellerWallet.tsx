@@ -12,6 +12,34 @@ import {
 
 type Tab = 'transactions' | 'withdrawals' | 'commissions' | 'gst';
 
+/** How the wallet amount of an order is made up, and what is left for the seller after GST */
+function EarningBreakdown({ commission }: { commission: any }) {
+  const { orderAmount, amount, gstAmount, gstPaidBy } = commission;
+  const owesGst = gstAmount > 0 && gstPaidBy === 'Admin';
+  const rows = [
+    ['Order amount', `₹${orderAmount.toFixed(2)}`],
+    ['Commission', `-₹${amount.toFixed(2)}`],
+    ...(owesGst ? [['GST (to be paid to admin)', `-₹${gstAmount.toFixed(2)}`]] : []),
+  ];
+  return (
+    <div className="mt-2 border-t border-gray-200 pt-2 text-xs text-gray-600 space-y-1">
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex justify-between gap-3">
+          <span>{label}</span>
+          <span>{value}</span>
+        </div>
+      ))}
+      <div className="flex justify-between gap-3 font-semibold text-gray-900">
+        <span>Your earning</span>
+        <span>₹{(orderAmount - amount - (owesGst ? gstAmount : 0)).toFixed(2)}</span>
+      </div>
+      {gstAmount > 0 && !owesGst && (
+        <p>Includes ₹{gstAmount.toFixed(2)} GST, which you pay to the government with your own GST number.</p>
+      )}
+    </div>
+  );
+}
+
 export default function SellerWallet() {
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<Tab>('transactions');
@@ -197,8 +225,15 @@ export default function SellerWallet() {
             <div className="space-y-3">
               {(() => {
                 // Combine transactions and pending commissions
+                const commissionById = new Map<string, any>(
+                  (commissions.commissions || []).map((c: any) => [String(c.id), c])
+                );
                 const allItems = [
-                  ...transactions.map((t: any) => ({ ...t, source: 'transaction' })),
+                  ...transactions.map((t: any) => ({
+                    ...t,
+                    source: 'transaction',
+                    commission: t.type === 'Credit' ? commissionById.get(String(t.relatedCommission?._id ?? t.relatedCommission)) : undefined,
+                  })),
                   ...(commissions.commissions || [])
                     .filter((c: any) => c.status === 'Pending')
                     .map((c: any) => ({
@@ -208,7 +243,8 @@ export default function SellerWallet() {
                       type: 'Credit',
                       createdAt: c.createdAt,
                       status: 'Pending',
-                      source: 'commission'
+                      source: 'commission',
+                      commission: c
                     }))
                 ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
@@ -217,7 +253,8 @@ export default function SellerWallet() {
                 }
 
                 return allItems.map((item: any) => (
-                  <div key={item._id} className="flex justify-between items-start p-3 bg-gray-50 rounded-lg">
+                  <div key={item._id} className="p-3 bg-gray-50 rounded-lg">
+                    <div className="flex justify-between items-start">
                     <div className="flex-1">
                       <div className="flex items-center gap-2">
                         <p className="font-medium text-gray-900">{item.description}</p>
@@ -245,6 +282,8 @@ export default function SellerWallet() {
                     <p className={`font-bold text-lg ${item.type === 'Credit' ? 'text-green-600' : 'text-red-600'} ${item.status === 'Pending' ? 'opacity-60' : ''}`}>
                       {item.type === 'Credit' ? '+' : '-'}₹{item.amount.toFixed(2)}
                     </p>
+                    </div>
+                    {item.commission && <EarningBreakdown commission={item.commission} />}
                   </div>
                 ));
               })()}

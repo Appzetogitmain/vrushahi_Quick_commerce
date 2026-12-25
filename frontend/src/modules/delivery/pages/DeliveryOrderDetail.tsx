@@ -673,6 +673,19 @@ export default function DeliveryOrderDetail() {
     // An address without a map location can't be distance-checked
     const canRequestOtp = getOtpEnabled || !hasValidCustomerLocation;
 
+    // ETA to the next stop: Google's route time, or an estimate from the live
+    // distance (30 km/h, same as the backend) while there is no route
+    const isFinished = ['Delivered', 'Cancelled', 'Rejected', 'Returned'].includes(order.status);
+    const pendingStoreDistances = sellerLocations
+        .filter(s => !order.sellerPickups?.some((p: any) => p.seller === s.sellerId && p.pickedUpAt))
+        .map(s => sellerProximity[s.sellerId]?.distance)
+        .filter((d): d is number => typeof d === 'number');
+    const metersToNextStop = showCustomerLocation
+        ? customerProximity?.distance
+        : pendingStoreDistances.length > 0 ? Math.min(...pendingStoreDistances) : undefined;
+    const estimatedMins = metersToNextStop === undefined ? null : Math.max(1, Math.ceil(metersToNextStop / 500));
+    const etaText = routeInfo?.duration || (estimatedMins && `${estimatedMins} min${estimatedMins === 1 ? '' : 's'}`);
+
     return (
         <div className="min-h-screen bg-neutral-50 pb-32 relative">
 
@@ -758,6 +771,29 @@ export default function DeliveryOrderDetail() {
                     onRouteInfoUpdate={setRouteInfo}
                     lastUpdate={lastUpdate}
                 />
+            )}
+
+            {!isFinished && (
+                <div className="px-4 pt-4">
+                    <div className="bg-white rounded-2xl px-5 py-4 shadow-sm border border-neutral-100 flex items-center justify-between gap-3">
+                        <span className="flex items-center gap-2 text-sm font-medium text-neutral-600">
+                            <Icons.Clock size={18} className="text-neutral-500" />
+                            {showCustomerLocation ? 'ETA to customer' : 'ETA to pickup'}
+                        </span>
+                        {etaText ? (
+                            <span className="text-right">
+                                <span className="text-lg font-bold text-neutral-900">{etaText}</span>
+                                {routeInfo && <span className="ml-1 text-xs text-neutral-500">({routeInfo.distance})</span>}
+                            </span>
+                        ) : (
+                            <span className="text-xs text-neutral-500 text-right">
+                                {showCustomerLocation && !hasValidCustomerLocation
+                                    ? 'Customer has not pinned a location'
+                                    : deliveryBoyLocation ? 'Calculating…' : 'Waiting for your location'}
+                            </span>
+                        )}
+                    </div>
+                </div>
             )}
 
             {/* Seller Locations Card with Pickup Buttons (before all sellers picked up) */}

@@ -487,7 +487,9 @@ export default function AdminOrderDetail() {
                       <span className="text-teal-600">₹{comm.commissionAmount?.toFixed(2)}</span>
                     </div>
                     <p className="text-xs text-neutral-500">
-                      {comm.commissionRate}% of ₹{comm.orderAmount?.toFixed(2)}
+                      {/* Older commissions have no taxableAmount: they were charged on the full price */}
+                      {comm.commissionRate}% of ₹{(comm.taxableAmount ?? comm.orderAmount)?.toFixed(2)}
+                      {comm.taxableAmount != null && comm.taxableAmount !== comm.orderAmount && ' (price without GST)'}
                       {comm.commissionSourceLabel && ` (${comm.commissionSourceLabel})`}
                     </p>
                     <p className="mt-1 text-xs text-neutral-500">Seller earning: {comm.releaseStatus}</p>

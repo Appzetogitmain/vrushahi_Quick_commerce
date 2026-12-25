@@ -11,6 +11,7 @@ import Product from "../models/Product";
 import WalletTransaction from "../models/WalletTransaction";
 import PlatformWallet from "../models/PlatformWallet";
 import { getOrderNumber } from "../utils/orderNumber";
+import { getOwnGstin } from "../utils/gst";
 
 // Used only when the admin has never saved a global rate (the billing page shows the same value)
 const DEFAULT_GLOBAL_COMMISSION = 10;
@@ -719,7 +720,14 @@ export const getCommissionSummary = async (
 
         const commissions = await Commission.find(query)
             .populate("order", "orderNumber")
+            .populate("orderItem", "taxAmount gstPaidBy")
             .sort({ createdAt: -1 });
+
+        // Orders from before the GST payer was saved follow the seller's GST details
+        const seller = userType === "SELLER"
+            ? await Seller.findById(userId).select("gstNumber taxNumber gstDocument").lean()
+            : null;
+        const defaultGstPayer = getOwnGstin(seller) ? "Seller" : "Admin";
 
         const summary = {
             total: 0,
@@ -736,6 +744,9 @@ export const getCommissionSummary = async (
                 orderAmount: c.orderAmount,
                 // Older commissions were charged on the full price
                 taxableAmount: c.taxableAmount ?? null,
+                // GST inside orderAmount, and who has to pay it to the government
+                gstAmount: round((c.orderItem as any)?.taxAmount || 0),
+                gstPaidBy: (c.orderItem as any)?.gstPaidBy || defaultGstPayer,
                 status: c.status,
                 paidAt: c.paidAt,
                 createdAt: c.createdAt,

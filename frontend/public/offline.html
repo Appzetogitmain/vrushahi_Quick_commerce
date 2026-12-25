@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- Shown by firebase-messaging-sw.js, at the original URL, when a page can't be
+     reached. Must stay self-contained: nothing else can be downloaded offline. -->
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>No internet connection</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; }
+    body {
+      min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      padding: 24px; background: #fff; color: #171717; text-align: center;
+      font-family: Poppins, system-ui, -apple-system, Roboto, sans-serif;
+    }
+    main { max-width: 320px; }
+    svg { color: #16a34a; margin-bottom: 20px; }
+    h1 { font-size: 20px; font-weight: 600; margin-bottom: 8px; }
+    p { font-size: 14px; line-height: 1.6; color: #525252; margin-bottom: 24px; }
+    button {
+      width: 100%; padding: 14px; border: 0; border-radius: 12px;
+      background: #16a34a; color: #fff; font: inherit; font-weight: 600;
+    }
+    button:disabled { opacity: .6; }
+  </style>
+</head>
+
+<body>
+  <main>
+    <svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"
+      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M2 2l20 20M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 5.2-2.8M19 12.9a10 10 0 0 0-2-1.5M2 8.8a15 15 0 0 1 4.2-2.6M22 8.8A15 15 0 0 0 10.7 5M12 20h.01" />
+    </svg>
+    <h1>No internet connection</h1>
+    <p>Please check your mobile data or Wi-Fi. This page will open again once you're back online.</p>
+    <button type="button" id="retry">Try again</button>
+  </main>
+  <script>
+    var button = document.getElementById('retry');
+    var checking = false;
+
+    // Reload only once the site really answers, so the page doesn't flicker
+    function check() {
+      if (checking) return;
+      checking = true;
+      var controller = new AbortController();
+      var timer = setTimeout(function () { controller.abort(); }, 8000);
+      return fetch('/manifest.json?t=' + Date.now(), { cache: 'no-store', signal: controller.signal })
+        .then(function (res) { if (res.ok) location.reload(); })
+        .catch(function () { })
+        .then(function () { clearTimeout(timer); checking = false; });
+    }
+
+    button.addEventListener('click', function () {
+      button.disabled = true;
+      button.textContent = 'Checking…';
+      Promise.all([check(), new Promise(function (r) { setTimeout(r, 600); })]).then(function () {
+        button.disabled = false;
+        button.textContent = 'Try again';
+      });
+    });
+    window.addEventListener('online', check);
+    setInterval(check, 5000);
+  </script>
+</body>
+
+</html>

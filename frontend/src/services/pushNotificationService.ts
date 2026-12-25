@@ -4,7 +4,7 @@ import api from './api/config';
 const VAPID_KEY = import.meta.env.VITE_FIREBASE_VAPID_KEY || "dummy-vapid-key";
 
 // Register service worker
-async function registerServiceWorker() {
+export async function registerServiceWorker() {
     if ('serviceWorker' in navigator) {
         try {
             // Unregister existing workers to ensure fresh update if needed

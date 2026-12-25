@@ -36,6 +36,61 @@ const distanceAndEta = (lat: number, lng: number, toLat: any, toLng: any) => {
   return { distance, eta: Math.ceil(distance / AVERAGE_SPEED_METERS_PER_MIN) };
 };
 
+const formatMinutes = (mins: number) => {
+  if (mins < 60) return `${mins} min${mins === 1 ? "" : "s"}`;
+  return `${Math.floor(mins / 60)}h ${mins % 60}m`;
+};
+
+/**
+ * Time left until each running order reaches the customer, by order id: from the
+ * rider's last known location, through the stores not picked up yet (nearest
+ * first). Finished orders and addresses without a map location are left out.
+ */
+export async function getOrderEtas(orderList: any[], riderId: string): Promise<Map<string, string>> {
+  const etas = new Map<string, string>();
+  const active = orderList.filter(
+    (o) =>
+      !FINISHED_STATUSES.includes(o.status) &&
+      isValidCoords(o.deliveryAddress?.latitude, o.deliveryAddress?.longitude),
+  );
+  if (active.length === 0) return etas;
+
+  const rider: any = await (Delivery as mongoose.Model<any>).findById(riderId).select("location").lean();
+  const [riderLng, riderLat] = rider?.location?.coordinates || [];
+
+  await Promise.all(
+    active.map(async (order) => {
+      const stops =
+        order.status === "Out for Delivery"
+          ? []
+          : (await getOrderPickupPoints(order)).filter((p) => !findPickup(order, p.sellerId)?.pickedUpAt);
+
+      let position = isValidCoords(riderLat, riderLng) ? { latitude: riderLat, longitude: riderLng } : null;
+      // Rider location never reported: count from the store
+      if (!position) position = stops.shift() || null;
+      if (!position) return;
+
+      let km = 0;
+      const goTo = (stop: { latitude: number; longitude: number }) => {
+        km += calculateDistance(position!.latitude, position!.longitude, stop.latitude, stop.longitude);
+        position = stop;
+      };
+      while (stops.length > 0) {
+        const from = position;
+        const distanceTo = (p: PickupPoint) =>
+          calculateDistance(from.latitude, from.longitude, p.latitude, p.longitude);
+        stops.sort((a, b) => distanceTo(a) - distanceTo(b));
+        goTo(stops.shift()!);
+      }
+      goTo(order.deliveryAddress);
+
+      const minutes = Math.max(1, Math.ceil((km * 1000) / AVERAGE_SPEED_METERS_PER_MIN));
+      etas.set(String(order._id), formatMinutes(minutes));
+    }),
+  );
+  return etas;
+}
+
 /** Customers follow their own orders, sellers orders with their items, admins all */
 export async function canTrackOrder(
   orderId: string,

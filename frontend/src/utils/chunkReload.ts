@@ -17,6 +17,12 @@ export function isChunkLoadError(error: unknown): boolean {
  * a reload loop if the chunk is genuinely missing.
  */
 export function reloadForNewVersion(): boolean {
+  // Offline with no service worker to show offline.html: reloading now would
+  // land on the browser's "Web page not available" error, so wait for network.
+  if (!navigator.onLine && !navigator.serviceWorker?.controller) {
+    window.addEventListener('online', () => reloadForNewVersion(), { once: true });
+    return false;
+  }
   try {
     const last = Number(sessionStorage.getItem(RELOAD_KEY) || 0);
     if (Date.now() - last < RELOAD_COOLDOWN_MS) return false;

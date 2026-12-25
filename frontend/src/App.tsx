@@ -289,13 +289,16 @@ const AdminSubscriptionRevenue = lazyWithRetry(
   () => import("./modules/admin/pages/AdminSubscriptionRevenue"),
 );
 
-import { initializePushNotifications, setupForegroundNotificationHandler, registerFCMToken } from "./services/pushNotificationService";
+import { initializePushNotifications, registerServiceWorker, setupForegroundNotificationHandler, registerFCMToken } from "./services/pushNotificationService";
 
 function AppContent() {
   const { isAuthenticated, user } = useAuth();
 
   // Initialize push notifications (service worker registration & foreground handler)
   useEffect(() => {
+    // Always registered, even where web push isn't supported (the Android app's
+    // WebView): the same worker shows our offline page when there's no network.
+    registerServiceWorker();
     initializePushNotifications();
     setupForegroundNotificationHandler();
   }, []);

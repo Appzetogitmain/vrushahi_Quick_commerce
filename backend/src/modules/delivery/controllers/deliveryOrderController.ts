@@ -17,7 +17,7 @@ import {
 import { getIndiaToday } from "../../../services/riderEarningsService";
 import { processOrderStatusTransition } from "../../../services/orderService";
 import { canChangeOrderStatus, getStatusChangeError, saveIfStatusIs } from "../../../utils/orderStatus";
-import { requestPickupOtp } from "../../../services/riderTrackingService";
+import { getOrderEtas, requestPickupOtp } from "../../../services/riderTrackingService";
 import { sendNotification, sendOrderStatusNotification } from "../../../services/notificationService";
 import Return from "../../../models/Return";
 import { handleReturnPickupAcceptance, handleReturnPickupRejection } from "../../../services/returnNotificationService";
@@ -91,6 +91,7 @@ export const getAllOrdersHistory = asyncHandler(async (req: Request, res: Respon
     const total = await Order.countDocuments({ deliveryBoy: deliveryId });
 
     // Format orders for frontend
+    const etas = await getOrderEtas(orders, deliveryId);
     const formattedOrders = orders.map(order => ({
         id: order._id,
         orderId: order.orderNumber,
@@ -107,7 +108,7 @@ export const getAllOrdersHistory = asyncHandler(async (req: Request, res: Respon
         totalAmount: order.total,
         items: mapOrderItems(order.items),
         createdAt: order.createdAt,
-        estimatedDeliveryTime: order.estimatedDeliveryDate ? new Date(order.estimatedDeliveryDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'N/A'
+        estimatedDeliveryTime: etas.get(String(order._id)) || null
     }));
 
     res.status(200).json({
@@ -139,6 +140,7 @@ export const getTodayOrders = asyncHandler(async (req: Request, res: Response) =
         .populate("items")
         .sort({ updatedAt: -1 });
 
+    const etas = await getOrderEtas(orders, deliveryId);
     const formattedOrders = orders.map(order => ({
         id: order._id,
         orderId: order.orderNumber,
@@ -154,7 +156,7 @@ export const getTodayOrders = asyncHandler(async (req: Request, res: Response) =
         deliveryAddress: order.deliveryAddress,
         items: mapOrderItems(order.items), // Real items
         totalAmount: order.total,
-        estimatedDeliveryTime: order.estimatedDeliveryDate ? new Date(order.estimatedDeliveryDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'N/A',
+        estimatedDeliveryTime: etas.get(String(order._id)) || null,
         createdAt: order.createdAt,
         // Distance calculation to be implemented. sending null/undefined for now to avoid fake data
         distance: null
@@ -180,6 +182,7 @@ export const getPendingOrders = asyncHandler(async (req: Request, res: Response)
         .populate("items")
         .sort({ createdAt: -1 });
 
+    const etas = await getOrderEtas(orders, deliveryId);
     const formattedOrders = orders.map(order => ({
         id: order._id,
         orderId: order.orderNumber,
@@ -193,7 +196,7 @@ export const getPendingOrders = asyncHandler(async (req: Request, res: Response)
         address: `${order.deliveryAddress?.address || ''}, ${order.deliveryAddress?.city || ''}`,
         items: mapOrderItems(order.items), // Real items
         totalAmount: order.total,
-        estimatedDeliveryTime: order.estimatedDeliveryDate ? new Date(order.estimatedDeliveryDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'N/A',
+        estimatedDeliveryTime: etas.get(String(order._id)) || null,
         createdAt: order.createdAt,
         distance: null
     }));
