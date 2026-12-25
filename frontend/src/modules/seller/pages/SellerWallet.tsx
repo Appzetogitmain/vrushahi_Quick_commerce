@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { useToast } from '../../../context/ToastContext';
-import { EarningHold, getHoldText, HOLD_LABELS } from '../../../utils/earningHold';
+import { EarningHold, getHoldText, HOLD_BADGES, HOLD_LABELS } from '../../../utils/earningHold';
 import SellerGstTab from '../components/SellerGstTab';
 import {
   getSellerWalletBalance,
-  getSellerWalletTransactions,
+  getAllSellerWalletTransactions,
   requestSellerWithdrawal,
   getSellerWithdrawals,
   getSellerCommissions,
@@ -13,30 +13,58 @@ import {
 
 type Tab = 'transactions' | 'withdrawals' | 'commissions' | 'gst';
 
-/** How the wallet amount of an order is made up, and what is left for the seller after GST */
+/** How the wallet amount of an order is made up. GST is a note, because the wallet amount includes it. */
 function EarningBreakdown({ commission }: { commission: any }) {
   const { orderAmount, amount, gstAmount, gstPaidBy } = commission;
-  const owesGst = gstAmount > 0 && gstPaidBy === 'Admin';
-  const rows = [
-    ['Order amount', `₹${orderAmount.toFixed(2)}`],
-    ['Commission', `-₹${amount.toFixed(2)}`],
-    ...(owesGst ? [['GST (to be paid to admin)', `-₹${gstAmount.toFixed(2)}`]] : []),
-  ];
   return (
     <div className="mt-2 border-t border-gray-200 pt-2 text-xs text-gray-600 space-y-1">
-      {rows.map(([label, value]) => (
-        <div key={label} className="flex justify-between gap-3">
-          <span>{label}</span>
-          <span>{value}</span>
-        </div>
-      ))}
-      <div className="flex justify-between gap-3 font-semibold text-gray-900">
-        <span>Your earning</span>
-        <span>₹{(orderAmount - amount - (owesGst ? gstAmount : 0)).toFixed(2)}</span>
+      <div className="flex justify-between gap-3">
+        <span>Order amount</span>
+        <span>₹{orderAmount.toFixed(2)}</span>
       </div>
-      {gstAmount > 0 && !owesGst && (
-        <p>Includes ₹{gstAmount.toFixed(2)} GST, which you pay to the government with your own GST number.</p>
+      <div className="flex justify-between gap-3">
+        <span>Commission</span>
+        <span>-₹{amount.toFixed(2)}</span>
+      </div>
+      {gstAmount > 0 && (
+        <p>
+          {gstPaidBy === 'Admin'
+            ? `Includes ₹${gstAmount.toFixed(2)} GST to be paid to admin. See the GST tab.`
+            : `Includes ₹${gstAmount.toFixed(2)} GST, which you pay to the government with your own GST number.`}
+        </p>
       )}
+    </div>
+  );
+}
+
+const formatDate = (value: string) =>
+  new Date(value).toLocaleString('en-IN', {
+    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  });
+
+const formatAmount = (amount: number) => `${amount < 0 ? '-' : ''}₹${Math.abs(amount).toFixed(2)}`;
+
+/** One entry of the wallet history. `amount` is negative when money left the wallet. */
+function HistoryRow({ title, date, amount, commission }: { title: string; date: string; amount: number; commission?: any }) {
+  const hold: EarningHold | null = commission?.hold || null;
+  return (
+    <div className={`p-3 rounded-lg ${hold ? 'bg-orange-50/60 border border-orange-100' : 'bg-gray-50'}`}>
+      <div className="flex justify-between items-start gap-3">
+        <div className="flex-1 min-w-0">
+          <p className="font-medium text-gray-900 break-words">{title}</p>
+          <span
+            className={`inline-block mt-1 text-xs px-2 py-0.5 rounded-full font-medium ${hold ? 'bg-orange-100 text-orange-700' : amount < 0 ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}
+          >
+            {hold ? HOLD_BADGES[hold.reason] : amount < 0 ? 'Deducted' : 'In wallet'}
+          </span>
+          <p className="text-xs text-gray-500 mt-1">{formatDate(date)}</p>
+        </div>
+        <p className={`shrink-0 font-bold text-lg ${hold ? 'text-orange-600' : amount < 0 ? 'text-red-600' : 'text-green-600'}`}>
+          {!hold && amount >= 0 ? '+' : ''}{formatAmount(amount)}
+        </p>
+      </div>
+      {hold && <p className="mt-2 rounded bg-orange-100/70 px-2 py-1.5 text-xs text-orange-800">{getHoldText(hold)}</p>}
+      {commission && <EarningBreakdown commission={commission} />}
     </div>
   );
 }
@@ -81,13 +109,13 @@ export default function SellerWallet() {
       setLoading(true);
       const [balanceRes, transactionsRes, withdrawalsRes, commissionsRes] = await Promise.all([
         getSellerWalletBalance(),
-        getSellerWalletTransactions(),
+        getAllSellerWalletTransactions(),
         getSellerWithdrawals(),
         getSellerCommissions(),
       ]);
 
       if (balanceRes.success) showFunds(balanceRes.data);
-      if (transactionsRes.success) setTransactions(transactionsRes.data.transactions || []);
+      setTransactions(transactionsRes);
       if (withdrawalsRes.success) setWithdrawals(withdrawalsRes.data || []);
       if (commissionsRes.success) setCommissions(commissionsRes.data);
     } catch (error: any) {
@@ -131,6 +159,22 @@ export default function SellerWallet() {
     if (c.hold) held[c.hold.reason as EarningHold['reason']] = (held[c.hold.reason as EarningHold['reason']] || 0) + c.orderAmount - c.amount;
   }
   const heldTotal = Object.values(held).reduce((sum, value) => sum + value, 0);
+  const heldCommissions = (commissions.commissions || []).filter((c: any) => c.hold);
+
+  // Everything already counted in the wallet balance; a credit on hold is under "Coming soon"
+  const commissionById = new Map<string, any>((commissions.commissions || []).map((c: any) => [String(c.id), c]));
+  const walletRows = transactions
+    .filter((t) => t.status === 'Completed')
+    .map((t) => ({
+      id: t._id,
+      title: t.description,
+      date: t.createdAt,
+      amount: t.type === 'Credit' ? t.amount : -t.amount,
+      commission: t.type === 'Credit' ? commissionById.get(String(t.relatedCommission?._id ?? t.relatedCommission)) : undefined,
+    }))
+    .filter((row) => !row.commission?.hold);
+  // Old wallets can hold money that was never written to the history
+  const notInHistory = Math.round((balance - walletRows.reduce((sum, row) => sum + row.amount, 0)) * 100) / 100;
 
   if (loading) {
     return (
@@ -245,79 +289,43 @@ export default function SellerWallet() {
         <div className="p-4">
           {/* Transactions Tab */}
           {activeTab === 'transactions' && (
-            <div className="space-y-3">
-              {(() => {
-                // Combine transactions and pending commissions
-                const commissionById = new Map<string, any>(
-                  (commissions.commissions || []).map((c: any) => [String(c.id), c])
-                );
-                const allItems = [
-                  ...transactions.map((t: any) => ({
-                    ...t,
-                    source: 'transaction',
-                    commission: t.type === 'Credit' ? commissionById.get(String(t.relatedCommission?._id ?? t.relatedCommission)) : undefined,
-                  })),
-                  ...(commissions.commissions || [])
-                    .filter((c: any) => c.status === 'Pending')
-                    .map((c: any) => ({
-                      _id: c.id || c._id,
-                      description: `Order ${c.orderId || 'Unknown'} (Pending)`,
-                      amount: c.orderAmount - c.amount, // Calculate Net Earning: Order Amount - Commission Fee
-                      type: 'Credit',
-                      createdAt: c.createdAt,
-                      status: 'Pending',
-                      source: 'commission',
-                      commission: c
-                    }))
-                ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-
-                if (allItems.length === 0) {
-                  return <p className="text-center text-gray-500 py-8">No transactions yet</p>;
-                }
-
-                return allItems.map((item: any) => (
-                  <div key={item._id} className="p-3 bg-gray-50 rounded-lg">
-                    <div className="flex justify-between items-start">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2">
-                        <p className="font-medium text-gray-900">{item.description}</p>
-                        {item.status === 'Pending' && (
-                          <span className="bg-orange-100 text-orange-700 text-xs px-2 py-0.5 rounded-full font-medium">
-                            Pending
-                          </span>
-                        )}
-                        {item.status === 'Completed' && item.commission?.hold && (
-                          <span className="bg-orange-100 text-orange-700 text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap">
-                            On hold
-                          </span>
-                        )}
-                        {item.status === 'Completed' && !item.commission?.hold && (
-                          <span className="bg-green-100 text-green-700 text-xs px-2 py-0.5 rounded-full font-medium">
-                            Success
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-gray-500 mt-1">
-                        {new Date(item.createdAt).toLocaleDateString('en-IN', {
-                          day: 'numeric',
-                          month: 'short',
-                          year: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </p>
+            <div className="space-y-6">
+              {heldCommissions.length > 0 && (
+                <section className="space-y-3">
+                  <div>
+                    <div className="flex justify-between items-baseline gap-3">
+                      <h2 className="font-semibold text-gray-900">Coming soon (on hold)</h2>
+                      <p className="font-bold text-orange-600">{formatAmount(heldTotal)}</p>
                     </div>
-                    <p className={`font-bold text-lg ${item.type === 'Credit' ? 'text-green-600' : 'text-red-600'} ${item.status === 'Pending' || item.commission?.hold ? 'opacity-60' : ''}`}>
-                      {item.type === 'Credit' ? '+' : '-'}₹{item.amount.toFixed(2)}
-                    </p>
-                    </div>
-                    {item.commission?.hold && (
-                      <p className="mt-2 rounded bg-orange-50 px-2 py-1.5 text-xs text-orange-800">{getHoldText(item.commission.hold)}</p>
-                    )}
-                    {item.commission && <EarningBreakdown commission={item.commission} />}
+                    <p className="text-xs text-gray-500">Not in your wallet balance yet.</p>
                   </div>
-                ));
-              })()}
+                  {heldCommissions.map((c: any) => (
+                    <HistoryRow key={c.id} title={`Order ${c.orderId || 'Unknown'}`} date={c.createdAt} amount={c.orderAmount - c.amount} commission={c} />
+                  ))}
+                </section>
+              )}
+
+              <section className="space-y-3">
+                <div>
+                  <div className="flex justify-between items-baseline gap-3">
+                    <h2 className="font-semibold text-gray-900">In your wallet</h2>
+                    <p className={`font-bold ${balance < 0 ? 'text-red-600' : 'text-green-600'}`}>{formatAmount(balance)}</p>
+                  </div>
+                  <p className="text-xs text-gray-500">These entries add up to your wallet balance.</p>
+                </div>
+                {walletRows.length === 0 && notInHistory === 0 && (
+                  <p className="text-center text-gray-500 py-8">No transactions yet</p>
+                )}
+                {walletRows.map((row) => (
+                  <HistoryRow key={row.id} title={row.title} date={row.date} amount={row.amount} commission={row.commission} />
+                ))}
+                {notInHistory !== 0 && (
+                  <div className="flex justify-between items-start gap-3 p-3 bg-gray-50 rounded-lg">
+                    <p className="text-sm text-gray-600">Older balance with no entry in this history</p>
+                    <p className="shrink-0 font-bold text-gray-700">{notInHistory > 0 ? '+' : ''}{formatAmount(notInHistory)}</p>
+                  </div>
+                )}
+              </section>
             </div>
           )}
 

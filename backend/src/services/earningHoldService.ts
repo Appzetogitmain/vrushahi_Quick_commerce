@@ -4,10 +4,12 @@ import Order from "../models/Order";
 import OrderItem from "../models/OrderItem";
 import Product from "../models/Product";
 import Return from "../models/Return";
+import WalletTransaction from "../models/WalletTransaction";
 
 /** Return period of products that don't set their own */
 export const DEFAULT_RETURN_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const CANCELLED_STATUSES = ["Cancelled", "Rejected", "Failed"];
 
 export const getReturnPeriodEnd = (deliveredAt: Date, maxReturnDays?: number | null) =>
   new Date(new Date(deliveredAt).getTime() + (maxReturnDays ?? DEFAULT_RETURN_DAYS) * DAY_MS);
@@ -28,14 +30,15 @@ const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
  */
 export async function getEarningHolds(commissions: any[]): Promise<Map<string, EarningHold>> {
   const held = commissions.filter(
-    (c) => c.type === "SELLER" && c.releaseStatus === "Locked" && c.status !== "Cancelled",
+    // Commissions from before earnings were held have no releaseStatus
+    (c) => c.type === "SELLER" && (c.releaseStatus ?? "Locked") === "Locked" && c.status !== "Cancelled",
   );
   const holds = new Map<string, EarningHold>();
   if (held.length === 0) return holds;
 
   const idOf = (ref: any) => ref?._id || ref;
   const itemIds = held.map((c) => idOf(c.orderItem)).filter(Boolean);
-  const [orders, items, returns]: [any[], any[], any[]] = await Promise.all([
+  const [orders, items, returns, lockedCredits]: [any[], any[], any[], any[]] = await Promise.all([
     (Order as mongoose.Model<any>)
       .find({ _id: { $in: held.map((c) => idOf(c.order)) } })
       .select("status deliveredAt")
@@ -46,6 +49,12 @@ export async function getEarningHolds(commissions: any[]): Promise<Map<string, E
       .find({ orderItem: { $in: itemIds }, status: { $in: ["Pending", "Processing", "Approved"] } })
       .select("orderItem")
       .lean(),
+    // Paid earnings from before earnings were held went straight to the wallet balance
+    (WalletTransaction as mongoose.Model<any>).distinct("relatedCommission", {
+      relatedCommission: { $in: held.filter((c) => c.status === "Paid").map((c) => c._id) },
+      type: "Credit",
+      isLocked: true,
+    }),
   ]);
   const products: any[] = await (Product as mongoose.Model<any>)
     .find({ _id: { $in: items.map((i) => i.product) } })
@@ -56,9 +65,13 @@ export async function getEarningHolds(commissions: any[]): Promise<Map<string, E
   const productByItem = new Map(items.map((i) => [String(i._id), String(i.product)]));
   const daysByProduct = new Map(products.map((p) => [String(p._id), p.maxReturnDays]));
   const itemsInReturn = new Set(returns.map((r) => String(r.orderItem)));
+  const lockedIds = new Set(lockedCredits.map(String));
 
   for (const c of held) {
     const order = orderById.get(String(idOf(c.order)));
+    if (c.status === "Paid" && !lockedIds.has(String(c._id))) continue;
+    // Never paid out: the order was cancelled or no longer exists
+    if (c.status === "Pending" && (!order || CANCELLED_STATUSES.includes(order.status))) continue;
     const itemId = String(idOf(c.orderItem));
     const returnPeriodEndsAt: Date | null =
       c.lockExpiresAt ||
@@ -79,7 +92,7 @@ export async function getEarningHolds(commissions: any[]): Promise<Map<string, E
 /** What a seller will still receive, split by what it is waiting for */
 export async function getSellerHeldEarnings(sellerId: string) {
   const commissions = await (Commission as mongoose.Model<any>)
-    .find({ seller: sellerId, type: "SELLER", releaseStatus: "Locked", status: { $ne: "Cancelled" } })
+    .find({ seller: sellerId, type: "SELLER", releaseStatus: { $in: ["Locked", null] }, status: { $ne: "Cancelled" } })
     .lean();
   const holds = await getEarningHolds(commissions);
   const totals = { total: 0, DELIVERY: 0, RIDER_CASH: 0, RETURN_REQUEST: 0, RETURN_PERIOD: 0 };

@@ -34,3 +34,11 @@ export const HOLD_LABELS: Record<EarningHold['reason'], string> = {
   RETURN_REQUEST: 'Return request open',
   DELIVERY: 'Not delivered yet',
 };
+
+/** Short status of one order's earning */
+export const HOLD_BADGES: Record<EarningHold['reason'], string> = {
+  RETURN_PERIOD: 'On hold: return period',
+  RIDER_CASH: "Pending: rider's cash",
+  RETURN_REQUEST: 'On hold: return request',
+  DELIVERY: 'Pending: not delivered',
+};

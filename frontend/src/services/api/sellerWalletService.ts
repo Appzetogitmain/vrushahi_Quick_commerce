@@ -29,6 +29,22 @@ export const getSellerWalletTransactions = async (page: number = 1, limit: numbe
 };
 
 /**
+ * Get the full wallet history (for sellers)
+ */
+export const getAllSellerWalletTransactions = async (): Promise<any[]> => {
+    const limit = 100;
+    const all = new Map<string, any>();
+    for (let page = 1, pages = 1; page <= pages; page++) {
+        const response = await getSellerWalletTransactions(page, limit);
+        if (!response.success) throw new Error(response.message || 'Failed to get wallet transactions');
+        // By id: a transaction added meanwhile moves the others to the next page
+        for (const transaction of response.data.transactions) all.set(String(transaction._id), transaction);
+        pages = response.data.pagination.pages;
+    }
+    return [...all.values()];
+};
+
+/**
  * Request withdrawal (for sellers)
  */
 export const requestSellerWithdrawal = async (amount: number, paymentMethod: 'Bank Transfer' | 'UPI') => {
