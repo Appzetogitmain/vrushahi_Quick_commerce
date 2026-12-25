@@ -279,7 +279,8 @@ const OrderSummaryCard = ({
     if (!product || !product.isReturnable) return false;
     
     const deliveredAtDate = order.deliveredAt ? new Date(order.deliveredAt) : new Date(order.updatedAt);
-    const maxReturnDays = product.maxReturnDays || 7;
+    const maxReturnDays = product.maxReturnDays ?? 7;
+    if (maxReturnDays === 0) return false;
     const timeDiff = Date.now() - deliveredAtDate.getTime();
     const daysDiff = timeDiff / (1000 * 60 * 60 * 24);
     

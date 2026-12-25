@@ -842,7 +842,7 @@ export default function ProductDetail() {
                   </div>
 
                   <div className="flex flex-col items-center text-center group">
-                    {product.isReturnable ? (
+                    {product.isReturnable && product.maxReturnDays !== 0 ? (
                       <>
                         <div className="w-10 h-10 rounded-full bg-neutral-50 flex items-center justify-center mb-1.5 relative border border-neutral-100 group-hover:bg-green-50 transition-colors">
                            <RotateCcw size={20} className="text-neutral-500 group-hover:text-green-600 transition-colors" />
@@ -850,7 +850,7 @@ export default function ProductDetail() {
                              <Check size={10} className="text-green-500 font-bold" strokeWidth={3} />
                            </div>
                         </div>
-                        <span className="text-[9px] font-bold text-neutral-500 leading-tight uppercase tracking-tighter">{product.maxReturnDays || 7} Days<br/>returns</span>
+                        <span className="text-[9px] font-bold text-neutral-500 leading-tight uppercase tracking-tighter">{product.maxReturnDays ?? 7} {product.maxReturnDays === 1 ? 'Day' : 'Days'}<br/>returns</span>
                       </>
                     ) : (
                       <>

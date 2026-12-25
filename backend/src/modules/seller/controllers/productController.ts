@@ -34,6 +34,12 @@ const keepVariationIdentity = (incoming: any[], existing: any[]) => {
   });
 };
 
+/** Return days from an Excel cell. 0 is kept (no returns); an empty cell means the default */
+const parseReturnDays = (cell: any): number | undefined => {
+  const days = parseInt(cell, 10);
+  return days >= 0 ? days : undefined;
+};
+
 /**
  * Create a new product
  */
@@ -823,7 +829,7 @@ export const bulkUploadProducts = asyncHandler(async (req: Request, res: Respons
           smallDescription: firstRow["Small Description"]?.toString(),
           description: firstRow["Description"]?.toString(),
           isReturnable: firstRow["Is Returnable"]?.toString().toLowerCase() === "yes",
-          maxReturnDays: Number(firstRow["Max Return Days"]) || undefined,
+          maxReturnDays: parseReturnDays(firstRow["Max Return Days"]),
           warranty: firstRow["Warranty"]?.toString(),
           mainImage: firstRow["Image URL"]?.toString() || variations[0]?.image || "",
           galleryImages: firstRow["Gallery Image URLs"] ? firstRow["Gallery Image URLs"].toString().split(',').map((url: string) => url.trim()) : [],
@@ -906,7 +912,7 @@ export const bulkUploadProducts = asyncHandler(async (req: Request, res: Respons
           smallDescription: row["Small Description"]?.toString(),
           description: row["Description"]?.toString(),
           isReturnable: row["Is Returnable"]?.toString().toLowerCase() === "yes",
-          maxReturnDays: Number(row["Max Return Days"]) || undefined,
+          maxReturnDays: parseReturnDays(row["Max Return Days"]),
           warranty: row["Warranty"]?.toString(),
           mainImage,
           galleryImages: row["Gallery Image URLs"] ? row["Gallery Image URLs"].toString().split(',').map((url: string) => url.trim()) : [],

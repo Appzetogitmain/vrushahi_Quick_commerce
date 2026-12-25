@@ -8,6 +8,7 @@ import Seller from "../../../models/Seller";
 import Return from "../../../models/Return";
 import mongoose from "mongoose";
 import { calculateDistance, getApprovedSellerIds } from "../../../utils/locationHelper";
+import { DEFAULT_RETURN_DAYS } from "../../../services/earningHoldService";
 import { getClosedShopProducts } from "../../../utils/shopStatus";
 import { buildPickupSnapshot } from "../../../services/pickupLocationService";
 import { notifySellersOfOrderUpdate } from "../../../services/sellerNotificationService";
@@ -1100,9 +1101,17 @@ export const createReturnRequest = async (req: Request, res: Response) => {
             });
         }
 
+        // 0 days means no returns, the same as when the seller's earnings are released
+        const maxReturnDays = product.maxReturnDays ?? DEFAULT_RETURN_DAYS;
+        if (maxReturnDays === 0) {
+            return res.status(400).json({
+                success: false,
+                message: "This product is not eligible for returns"
+            });
+        }
+
         // Calculate return window
         const deliveredAtDate = order.deliveredAt ? new Date(order.deliveredAt) : new Date(order.updatedAt);
-        const maxReturnDays = product.maxReturnDays || 7;
         const timeDiff = Date.now() - deliveredAtDate.getTime();
         const daysDiff = timeDiff / (1000 * 60 * 60 * 24);
 

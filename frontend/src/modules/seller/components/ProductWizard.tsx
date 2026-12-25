@@ -929,7 +929,7 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
                           name="maxReturnDays"
                           value={formData.maxReturnDays || ''}
                           onChange={handleChange}
-                          min="1"
+                          min="0"
                           onKeyDown={(e) => {
                             if (e.key === '-' || e.key === 'e' || e.key === '+' || e.key === '.') {
                               e.preventDefault();
@@ -939,7 +939,7 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
                           className="w-full px-4 py-3 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-teal-500 outline-none"
                           required
                         />
-                        <p className="mt-1 text-xs text-neutral-400">Specify the number of days a customer can return this item after delivery.</p>
+                        <p className="mt-1 text-xs text-neutral-400">Specify the number of days a customer can return this item after delivery. 0 means customers can't return it.</p>
                       </div>
                     )}
                   </div>

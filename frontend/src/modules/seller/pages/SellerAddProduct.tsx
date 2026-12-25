@@ -486,6 +486,10 @@ export default function SellerAddProduct() {
       showToast("Country of Origin should only contain alphabetic characters", "error");
       return;
     }
+    if (formData.isReturnable === "Yes" && !formData.maxReturnDays) {
+      showToast("Please provide the return period in days", "error");
+      return;
+    }
     if (variations.length === 0) {
       showToast("Add at least one variation", "error");
       return;
