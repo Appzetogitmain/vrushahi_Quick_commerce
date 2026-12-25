@@ -9,6 +9,7 @@ import DeliveryAssignment from "../../../models/DeliveryAssignment";
 import Return from "../../../models/Return";
 import Commission from "../../../models/Commission";
 import { debitWallet, creditWallet } from "../../../services/walletManagementService";
+import { deductRefundFromPlatformWallet } from "../../../services/platformRefundService";
 import { processCustomerWalletTransaction } from "../../../services/walletService";
 import { notifySellersOfOrderUpdate } from "../../../services/sellerNotificationService";
 import { notifyDeliveryBoysOfReturnPickup } from "../../../services/returnNotificationService";
@@ -804,6 +805,21 @@ export const processReturnRequest = asyncHandler(
             dbSession.endSession();
           }
         }
+
+        // What the return list shows as the refund, unless the admin entered another amount
+        const item: any = updatedReturn?.orderItem;
+        const refunded =
+          refundAmount ||
+          (returnRequest.refundMethod === "Wallet" || !returnRequest.refundMethod
+            ? commission?.orderAmount
+            : returnRequest.refundAmount) ||
+          (returnRequest.quantity || 1) * (item?.unitPrice || 0);
+        await deductRefundFromPlatformWallet({
+          orderId: String(returnRequest.order),
+          amount: refunded,
+          source: "admin",
+          key: `return:${id}`,
+        }).catch((err) => console.error(`Refund of return ${id} not deducted from the admin wallet:`, err));
       }
     } else if (status === "Rejected") {
       await OrderItem.findByIdAndUpdate(returnRequest.orderItem, { status: "Delivered" });
@@ -1101,6 +1117,12 @@ export const processRefund = asyncHandler(
     order.adminRefundedAt = new Date();
 
     await order.save();
+    await deductRefundFromPlatformWallet({
+      orderId: String(order._id),
+      amount: order.total,
+      source: "admin",
+      key: `order:${order._id}`,
+    }).catch((err) => console.error(`Refund of order ${order._id} not deducted from the admin wallet:`, err));
 
     return res.status(200).json({
       success: true,

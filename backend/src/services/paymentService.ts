@@ -3,6 +3,7 @@ import Razorpay from 'razorpay';
 import crypto from 'crypto';
 import Payment from '../models/Payment';
 import Order from '../models/Order';
+import { deductRefundFromPlatformWallet } from './platformRefundService';
 import mongoose from 'mongoose';
 import { settleRiderPayout } from './riderPayoutService';
 import { findOrderNumber } from '../utils/orderNumber';
@@ -515,15 +516,13 @@ export const capturePayment = async (
         // Update Platform Wallet tracking
         try {
             const PlatformWallet = (await import('../models/PlatformWallet')).default;
-            const platformWallet = await PlatformWallet.getWallet();
-            platformWallet.totalPlatformEarning += order.total;
-            platformWallet.currentPlatformBalance += order.total;
-
-            if (session) {
-                await platformWallet.save({ session });
-            } else {
-                await platformWallet.save();
-            }
+            await PlatformWallet.getWallet(); // make sure it exists
+            // $inc, so a refund deducted at the same moment is not overwritten
+            await PlatformWallet.updateOne(
+                {},
+                { $inc: { totalPlatformEarning: order.total, currentPlatformBalance: order.total } },
+                { session }
+            );
         } catch (pwError) {
             console.error("Error updating platform wallet in capturePayment:", pwError);
         }
@@ -739,6 +738,7 @@ export const autoRefundOrder = async (orderId: string) => {
                     adminRefundStatus: 'Refunded',
                     paymentStatus: 'Refunded',
                     adminRefundReference: refund.id,
+                    adminRefundAmount: amountPaise / 100,
                     adminRefundedAt: new Date(),
                     adminRefundNotes: `Auto refunded ₹${(amountPaise / 100).toFixed(2)} via Razorpay`,
                 },
@@ -748,6 +748,11 @@ export const autoRefundOrder = async (orderId: string) => {
             { razorpayPaymentId },
             { $set: { status: 'Refunded', refundAmount: amountPaise / 100, refundedAt: new Date(), refundReason: `Order ${order.status}` } }
         );
+
+        // The refund itself went through, so a problem here must not mark it as failed
+        await deductRefundFromPlatformWallet({
+            orderId, amount: amountPaise / 100, source: 'gateway', key: refund.id, paymentId: razorpayPaymentId,
+        }).catch((err) => console.error(`[AutoRefund] Order ${order.orderNumber}: refund ${refund.id} not deducted from the admin wallet:`, err));
 
         console.log(`[AutoRefund] Order ${order.orderNumber} refunded ₹${amountPaise / 100} (${refund.id})`);
         return { success: true, message: 'Refund initiated', data: { refundId: refund.id, amount: amountPaise / 100 } };
@@ -1062,10 +1067,18 @@ const handleRefundCreated = async (payload: any) => {
                         paymentStatus: 'Refunded',
                         adminRefundStatus: 'Refunded',
                         adminRefundReference: payload.id,
+                        adminRefundAmount: payload.amount / 100,
                         adminRefundedAt: new Date(),
                     },
                 }
             );
+            await deductRefundFromPlatformWallet({
+                orderId: String(targetOrderId),
+                amount: payload.amount / 100,
+                source: 'gateway',
+                key: payload.id,
+                paymentId: razorpayPaymentId,
+            });
         }
     } catch (error) {
         console.error('Error handling refund created:', error);

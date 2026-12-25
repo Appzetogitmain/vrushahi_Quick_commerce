@@ -138,6 +138,8 @@ export interface IOrder extends Document {
   // Manual Refund Tracking
   adminRefundStatus?: "Not Applicable" | "Pending" | "Refunded";
   adminRefundReference?: string;
+  /** What was actually refunded; empty while pending */
+  adminRefundAmount?: number;
   adminRefundedAt?: Date;
   adminRefundNotes?: string;
 
@@ -498,6 +500,9 @@ const OrderSchema = new Schema<IOrder>(
       type: String,
       default: "",
     },
+    adminRefundAmount: {
+      type: Number,
+    },
     adminRefundedAt: {
       type: Date,
     },
@@ -529,6 +534,7 @@ OrderSchema.pre("save", function (next) {
       // Auto-refund via Razorpay runs after the save commits (see post-save hook)
       order.$locals.triggerAutoRefund = true;
     }
+    order.$locals.takeBackEarnings = true;
   }
   next();
 });
@@ -544,6 +550,20 @@ OrderSchema.post("save", function (doc: any) {
     import("../services/paymentService")
       .then(({ autoRefundOrder }) => autoRefundOrder(orderId))
       .catch((err) => console.error("[AutoRefund] Failed to start auto refund:", err));
+  }, 1500);
+});
+
+// The seller was credited (locked) when the order was paid; take that back once it is cancelled.
+// The earnings release worker repeats this if it fails here.
+OrderSchema.post("save", function (doc: any) {
+  if (!doc.$locals?.takeBackEarnings) return;
+  doc.$locals.takeBackEarnings = false;
+  const orderId = doc._id.toString();
+  // Small delay so any surrounding transaction has committed
+  setTimeout(() => {
+    import("../services/commissionService")
+      .then(({ reverseCancelledOrderEarnings }) => reverseCancelledOrderEarnings(orderId))
+      .catch((err) => console.error("[CancelledOrder] Failed to take back seller earnings:", err));
   }, 1500);
 });
 

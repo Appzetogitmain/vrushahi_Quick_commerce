@@ -23,6 +23,15 @@ export interface OrderFees {
   deliveryFee?: number;
 }
 
+export interface OrderRefund {
+  status: 'Pending' | 'Refunded';
+  amount: number;
+  reference: string;
+  refundedAt: string | null;
+  /** Sent back to where the customer paid from, not by hand by the admin */
+  toOriginalPayment: boolean;
+}
+
 export interface Order {
   id: string;
   items: CartItem[];
@@ -41,6 +50,7 @@ export interface Order {
   donationAmount?: number;
   gstin?: string;
   couponCode?: string;
+  refund?: OrderRefund | null;
   giftPackaging?: boolean;
   isParent?: boolean;
   parentOrder?: string;

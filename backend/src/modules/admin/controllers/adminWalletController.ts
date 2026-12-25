@@ -332,14 +332,15 @@ export const getSellerSettlementStats = asyncHandler(async (req: Request, res: R
 
   // 1. Total Seller Earnings (Credits)
   const earningsResult = await WalletTransaction.aggregate([
-    { $match: { ...query, type: 'Credit' } },
-    { $group: { _id: null, total: { $sum: '$amount' } } }
+    // "Refund" debits take back the earning of a cancelled order
+    { $match: { ...query, $or: [{ type: 'Credit' }, { type: 'Debit', referenceType: 'Refund' }] } },
+    { $group: { _id: null, total: { $sum: { $cond: [{ $eq: ['$type', 'Credit'] }, '$amount', { $multiply: ['$amount', -1] }] } } } }
   ]);
-  const totalSellerEarnings = earningsResult[0]?.total || 0;
+  const totalSellerEarnings = Math.round((earningsResult[0]?.total || 0) * 100) / 100;
 
   // 2. Total Already Paid (Debits)
   const paidResult = await WalletTransaction.aggregate([
-    { $match: { ...query, type: 'Debit' } },
+    { $match: { ...query, type: 'Debit', referenceType: { $ne: 'Refund' } } },
     { $group: { _id: null, total: { $sum: '$amount' } } }
   ]);
   const alreadyPaid = paidResult[0]?.total || 0;
@@ -476,7 +477,7 @@ export const processSellerSettlement = asyncHandler(async (req: Request, res: Re
     { $group: { _id: null, total: { $sum: '$total' } } }
   ]);
   const paidResult = await WalletTransaction.aggregate([
-    { $match: { userType: 'SELLER', type: 'Debit', status: 'Completed' } },
+    { $match: { userType: 'SELLER', type: 'Debit', status: 'Completed', referenceType: { $ne: 'Refund' } } },
     { $group: { _id: null, total: { $sum: '$amount' } } }
   ]);
 

@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { getCustomerRefund } from "../utils/refund";
 import mongoose from "mongoose";
 import Notification from "../models/Notification";
 import Admin from "../models/Admin";
@@ -188,13 +189,16 @@ export const sendOrderStatusNotification = async (
   const order: any = await mongoose
     .model("Order")
     .findById(orderId)
-    .select("orderNumber isParent childOrders")
+    .select("orderNumber isParent childOrders total adminRefundStatus adminRefundAmount")
     .populate("childOrders", "orderNumber")
     .lean()
     .catch(() => null);
   const listedOrders = order?.isParent && order.childOrders?.length ? order.childOrders : [order || orderId];
   const orderNumbers = listedOrders.map((o: any) => `#${getOrderNumber(o)}`).join(", ");
   const orderLabel = `${listedOrders.length > 1 ? "Orders" : "Order"} ${orderNumbers}`;
+
+  const refund = getCustomerRefund(order);
+  const refundText = refund ? ` ₹${refund.amount.toFixed(2)} will be refunded to you.` : "";
 
   const statusMessages: Record<string, { title: string; message: string }> = {
     Received: {
@@ -227,11 +231,11 @@ export const sendOrderStatusNotification = async (
     },
     Cancelled: {
       title: "Order Cancelled",
-      message: "Your order has been cancelled. If any payment was made, refund is initiated.",
+      message: `Your order has been cancelled.${refundText}`,
     },
     Rejected: {
       title: "Order Cancelled",
-      message: "Unfortunately, your order could not be accepted by the store.",
+      message: `Unfortunately, your order could not be accepted by the store.${refundText}`,
     },
   };
 

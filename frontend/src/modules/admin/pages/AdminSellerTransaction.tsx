@@ -307,7 +307,7 @@ export default function AdminSellerTransaction() {
                           : 'bg-red-50 text-red-700 border border-red-100'
                       }`}>
                         <span className={`w-1 h-1 rounded-full ${tx.type === 'Credit' ? 'bg-green-600' : 'bg-red-600'}`}></span>
-                        {tx.type === 'Credit' ? 'Earning' : tx.type === 'Settlement' ? 'GST' : 'Payout'}
+                        {tx.type === 'Credit' ? 'Earning' : tx.type === 'Settlement' ? 'GST' : tx.referenceType === 'Refund' ? 'Cancelled' : 'Payout'}
                       </span>
                     </td>
                     <td className="px-6 py-4">

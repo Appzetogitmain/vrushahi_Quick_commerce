@@ -48,6 +48,8 @@ export interface WalletTransaction {
   reference: string;
   createdAt: string;
   relatedOrder?: { orderNumber: string };
+  /** "Refund": the earning of a cancelled order was taken back */
+  referenceType?: string;
 }
 
 export interface WithdrawalRequest {

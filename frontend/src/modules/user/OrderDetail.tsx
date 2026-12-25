@@ -1,3 +1,4 @@
+import type { OrderRefund } from "../../types/order";
 import { useParams, Link, useSearchParams, useNavigate } from "react-router-dom";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -459,6 +460,36 @@ const OrderSummaryCard = ({
 };
 
 // Helper Component for Order Details (Metadata)
+const RefundCard = ({ refund }: { refund: OrderRefund }) => {
+  const isRefunded = refund.status === "Refunded";
+  let note = "Your refund is being processed. You don't need to do anything.";
+  if (isRefunded) {
+    note = refund.toOriginalPayment
+      ? "Sent to the account you paid from. It usually arrives within 5-7 working days."
+      : "Your refund has been sent.";
+  }
+
+  return (
+    <div className={`rounded-2xl border p-4 ${isRefunded ? "bg-green-50 border-green-200" : "bg-amber-50 border-amber-200"}`}>
+      <div className="flex items-center justify-between gap-3">
+        <h3 className={`font-semibold text-sm ${isRefunded ? "text-green-900" : "text-amber-900"}`}>
+          {isRefunded ? "Refund sent" : "Refund in progress"}
+        </h3>
+        <span className="font-bold text-gray-900">₹{refund.amount.toFixed(2)}</span>
+      </div>
+      <p className="text-sm text-gray-700 mt-1">{note}</p>
+      {refund.refundedAt && (
+        <p className="text-xs text-gray-600 mt-2">
+          Date: {new Date(refund.refundedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+        </p>
+      )}
+      {refund.reference && (
+        <p className="text-xs text-gray-600 mt-1 break-all">Refund reference: {refund.reference}</p>
+      )}
+    </div>
+  );
+};
+
 const OrderInfoCard = ({ order }: { order: any }) => {
   const formatDate = (dateString: string) => {
     if (!dateString) return "N/A";
@@ -1052,7 +1083,7 @@ export default function OrderDetail() {
     if (trackingChanges > 0) reloadOrder();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trackingChanges]);
-  useAutoRefresh(reloadOrder, 15_000, !FINAL_STATUSES.includes(orderStatus));
+  useAutoRefresh(reloadOrder, 15_000, !FINAL_STATUSES.includes(orderStatus) || order?.refund?.status === "Pending");
 
   // Hide the confirmation screen after a moment
   useEffect(() => {
@@ -1201,6 +1232,7 @@ export default function OrderDetail() {
     try {
       await cancelOrder(id, cancellationReason);
       setOrderStatus("Cancelled" as any);
+      reloadOrder(); // shows the refund, if there is one
       setShowCancelModal(false);
       alert("Order cancelled successfully");
       handleRefresh();
@@ -1562,6 +1594,8 @@ export default function OrderDetail() {
               )}
             </motion.div>
           )}
+
+          {order?.refund && <RefundCard refund={order.refund} />}
 
           {/* New Section 1: Order Summary (Products & Billing) */}
           <OrderSummaryCard 

@@ -38,8 +38,8 @@ const PlatformWalletSchema = new Schema<IPlatformWallet, IPlatformWalletModel>(
         },
         currentPlatformBalance: {
             type: Number,
+            // Can go below 0: a refund may be larger than what is left after payouts
             default: 0,
-            min: [0, "Current platform balance cannot be negative"],
         },
         totalAdminEarning: {
             type: Number,

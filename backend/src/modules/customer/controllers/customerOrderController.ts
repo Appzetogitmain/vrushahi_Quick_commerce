@@ -20,6 +20,7 @@ import { getMaxSellerRadiusKm, getSellerRadiusKm } from "../../../services/radiu
 import { takeProductStock, returnOrderItemStock, getVariationName } from "../../../services/productStockService";
 import { getSellingPrice } from "../../../utils/productPrice";
 import { getOwnGstin } from "../../../utils/gst";
+import { getCustomerRefund } from "../../../utils/refund";
 import { getInvoiceGst } from "../../../services/gstService";
 import { checkCouponEligibility, getEligibleSubtotal, calculateCouponDiscount, claimCouponUse, releaseCouponUse } from "../../../services/couponService";
 
@@ -652,6 +653,10 @@ export const getMyOrders = async (req: Request, res: Response) => {
 
             return {
                 ...orderObj,
+                // The customer gets `refund`; the admin's notes stay private
+                adminRefundNotes: undefined,
+                adminRefundReference: undefined,
+                refund: getCustomerRefund(orderObj),
                 status: displayStatus,
                 id: orderIdStr,
                 totalItems: Array.isArray(orderObj.items) ? orderObj.items.length : 0,
@@ -777,6 +782,10 @@ export const getOrderById = async (req: Request, res: Response) => {
 
         const transformedOrder = {
             ...orderObj,
+            // The customer gets `refund`; the admin's notes stay private
+            adminRefundNotes: undefined,
+            adminRefundReference: undefined,
+            refund: getCustomerRefund(orderObj),
             status: displayStatus,
             items: itemsWithReturn,
             id: orderObj._id.toString(),

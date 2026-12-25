@@ -1905,7 +1905,10 @@ export default function Checkout() {
               Refund amount will be credited to your original payment
               method
             </li>
-            <li>Delivery charges are non-refundable</li>
+            <li>
+              If a paid order is cancelled before delivery, the full amount
+              is refunded, including delivery charges
+            </li>
           </ul>
         </div>
 

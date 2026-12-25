@@ -15,6 +15,8 @@ import { getOrderNumber } from "../utils/orderNumber";
 // Used only when the admin has never saved a global rate (the billing page shows the same value)
 const DEFAULT_GLOBAL_COMMISSION = 10;
 
+const CANCELLED_STATUSES = ["Cancelled", "Rejected", "Failed"];
+
 const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 /** Commission is charged on the item price without GST: the GST is nobody's income */
@@ -294,6 +296,9 @@ export const createPendingCommissions = async (orderId: string) => {
     try {
         const order = await (Order as any).findById(orderId).populate("items");
         if (!order) throw new Error("Order not found");
+
+        // Cancelled right after payment: the customer is refunded, so the seller earns nothing
+        if (CANCELLED_STATUSES.includes(order.status)) return;
 
         // Check if commissions already exist
         const existingCommissions = await Commission.find({ order: orderId });
@@ -763,6 +768,70 @@ export const getCommissionSummary = async (
             success: false,
             message: error.message || "Failed to get commission summary",
         };
+    }
+};
+
+/**
+ * Take back what sellers were credited (locked) at payment for an order that was cancelled
+ * before delivery. Safe to call more than once: each commission is only reversed once.
+ */
+export const reverseCancelledOrderEarnings = async (orderId: string) => {
+    await mongoose.connection.transaction(async (session) => {
+        const order: any = await Order.findById(orderId).session(session);
+        if (!order || !CANCELLED_STATUSES.includes(order.status)) return;
+
+        const commissions = await Commission.find({
+            order: orderId,
+            type: "SELLER",
+            status: "Paid",
+            releaseStatus: "Locked",
+            lockExpiresAt: null, // only set on delivery
+        }).session(session);
+
+        for (const commission of commissions) {
+            commission.releaseStatus = "Reversed";
+            commission.status = "Cancelled";
+            await commission.save({ session });
+
+            const debit = await debitWallet(
+                String(commission.seller),
+                "SELLER",
+                round(commission.orderAmount - commission.commissionAmount),
+                `Order #${getOrderNumber(order)} was cancelled`,
+                orderId,
+                session,
+                true, // from the locked balance
+                true,
+                "Refund",
+                String(commission._id),
+            );
+            if (!debit.success) throw new Error(debit.message);
+
+            await WalletTransaction.updateOne(
+                { relatedCommission: commission._id, type: "Credit" },
+                { $set: { isLocked: false } },
+                { session },
+            );
+        }
+    });
+};
+
+/**
+ * Take back earnings of cancelled orders that still have them, such as orders
+ * cancelled before this was done at cancellation.
+ */
+export const reverseAllCancelledOrderEarnings = async () => {
+    const orderIds = await Commission.distinct("order", {
+        type: "SELLER",
+        status: "Paid",
+        releaseStatus: "Locked",
+        lockExpiresAt: null,
+    });
+    const cancelled = await Order.find({ _id: { $in: orderIds }, status: { $in: CANCELLED_STATUSES } }).select("_id");
+    for (const { _id } of cancelled) {
+        await reverseCancelledOrderEarnings(String(_id)).catch((err) =>
+            console.error(`[CancelledOrder] Failed to take back seller earnings of order ${_id}:`, err)
+        );
     }
 };
 

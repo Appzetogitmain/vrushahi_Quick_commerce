@@ -4,6 +4,7 @@ import Seller from "../models/Seller";
 import Return from "../models/Return";
 import WalletTransaction from "../models/WalletTransaction";
 import BackgroundLock from "../models/BackgroundLock";
+import { reverseAllCancelledOrderEarnings } from "./commissionService";
 
 /**
  * Acquire distributed lock
@@ -65,6 +66,10 @@ export const releaseExpiredEarnings = async (): Promise<void> => {
     try {
         console.log("[EarningsRelease] Starting background scan for expired seller earnings...");
         const now = new Date();
+
+        await reverseAllCancelledOrderEarnings().catch((err) =>
+            console.error("[EarningsRelease] Failed to take back earnings of cancelled orders:", err)
+        );
 
         // Find all locked commissions that are past their lock duration
         const expiredCommissions = await Commission.find({

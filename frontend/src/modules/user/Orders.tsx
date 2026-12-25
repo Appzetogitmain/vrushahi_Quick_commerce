@@ -201,6 +201,12 @@ export default function Orders() {
                   })}
                 </div>
 
+                {order.refund && (
+                  <p className={`px-4 py-2 text-xs font-semibold border-t border-neutral-100 ${order.refund.status === 'Refunded' ? 'text-green-700' : 'text-amber-700'}`}>
+                    {order.refund.status === 'Refunded' ? 'Refund sent' : 'Refund in progress'}: ₹{order.refund.amount.toFixed(2)}
+                  </p>
+                )}
+
                 {/* Card Footer */}
                 <div className="px-4 py-2.5 bg-neutral-50/80 border-t border-neutral-100 flex items-center justify-between gap-3 overflow-hidden">
                   <div className="flex items-baseline gap-1.5 min-w-0 pr-2">
