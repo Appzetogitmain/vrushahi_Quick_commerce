@@ -415,12 +415,17 @@ export const createOrder = async (req: Request, res: Response) => {
         if (N > 1) {
             newOrder.isParent = true;
 
-            const childShipping = Number((deliveryFee / N).toFixed(2));
-            const childPlatformFee = Number((platformFee / N).toFixed(2));
+            // Equal shares; the last store absorbs rounding so that the shares add up to the fee
+            const shareOf = (fee: number, i: number) => {
+                const share = Number((fee / N).toFixed(2));
+                return i === N - 1 ? Number((fee - share * (N - 1)).toFixed(2)) : share;
+            };
             let discountAllocated = 0;
 
             for (let i = 0; i < N; i++) {
                 const sellerId = uniqueSellers[i];
+                const childShipping = shareOf(deliveryFee, i);
+                const childPlatformFee = shareOf(platformFee, i);
                 const itemsForSeller = await OrderItem.find({
                     _id: { $in: orderItemIds },
                     seller: new mongoose.Types.ObjectId(sellerId)
@@ -656,6 +661,7 @@ export const getMyOrders = async (req: Request, res: Response) => {
                 // The customer gets `refund`; the admin's notes stay private
                 adminRefundNotes: undefined,
                 adminRefundReference: undefined,
+                gatewayRefunds: undefined,
                 refund: getCustomerRefund(orderObj),
                 status: displayStatus,
                 id: orderIdStr,
@@ -785,6 +791,7 @@ export const getOrderById = async (req: Request, res: Response) => {
             // The customer gets `refund`; the admin's notes stay private
             adminRefundNotes: undefined,
             adminRefundReference: undefined,
+            gatewayRefunds: undefined,
             refund: getCustomerRefund(orderObj),
             status: displayStatus,
             items: itemsWithReturn,

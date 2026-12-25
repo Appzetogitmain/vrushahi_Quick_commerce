@@ -71,6 +71,10 @@ export const releaseExpiredEarnings = async (): Promise<void> => {
             console.error("[EarningsRelease] Failed to take back earnings of cancelled orders:", err)
         );
 
+        await import("./paymentService")
+            .then(({ recoverStuckRefunds }) => recoverStuckRefunds())
+            .catch((err) => console.error("[EarningsRelease] Failed to finish refunds that were cut off:", err));
+
         // Find all locked commissions that are past their lock duration
         const expiredCommissions = await Commission.find({
             type: "SELLER",

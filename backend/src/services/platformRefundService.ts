@@ -42,6 +42,8 @@ export const deductRefundFromPlatformWallet = async (refund: RefundToDeduct) => 
       { new: true, session, timestamps: false }
     );
     if (!order) return;
+    // It failed before this was reached
+    if (order.gatewayRefunds?.some((r: any) => r.refundId === refund.key && r.status === "failed")) return;
 
     if (await PlatformRefund.exists({ [ownKey]: refund.key }).session(session)) return;
 
@@ -49,13 +51,27 @@ export const deductRefundFromPlatformWallet = async (refund: RefundToDeduct) => 
     if (paymentId.startsWith("pay_") && !(await Payment.exists({ razorpayPaymentId: paymentId }).session(session))) return;
 
     const sameRefund = await PlatformRefund.findOneAndUpdate(
-      { order: order._id, amount, [ownKey]: { $exists: false }, [otherKey]: { $exists: true } },
+      { order: order._id, amount, [ownKey]: { $exists: false }, [otherKey]: { $exists: true }, reversedAt: { $exists: false } },
       { $set: { [ownKey]: refund.key } },
       { session }
     );
     if (sameRefund) return;
 
-    await PlatformRefund.create([{ key: refund.key, order: order._id, amount, [ownKey]: refund.key }], { session });
+    await PlatformRefund.create([{ key: refund.key, order: order._id, mainOrder: order.parentOrder || order._id, amount, [ownKey]: refund.key }], { session });
     await PlatformWallet.updateOne({}, { $inc: { currentPlatformBalance: -amount } }, { session });
+  });
+};
+
+/** Put a refund that Razorpay could not complete back on the admin wallet balance, once */
+export const returnRefundToPlatformWallet = async (orderId: string, refundId: string) => {
+  await mongoose.connection.transaction(async (session) => {
+    await Order.updateOne({ _id: orderId }, { $currentDate: { updatedAt: true } }, { session, timestamps: false });
+    const refund = await PlatformRefund.findOneAndUpdate(
+      { gatewayKey: refundId, reversedAt: { $exists: false } },
+      // Freeing the admin's key lets the refund they send instead be deducted
+      { $set: { reversedAt: new Date(), key: `failed:${refundId}` }, $unset: { adminKey: 1 } },
+      { session }
+    );
+    if (refund) await PlatformWallet.updateOne({}, { $inc: { currentPlatformBalance: refund.amount } }, { session });
   });
 };

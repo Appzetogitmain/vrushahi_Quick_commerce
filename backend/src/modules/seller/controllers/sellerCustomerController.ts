@@ -5,6 +5,7 @@ import Order from "../../../models/Order";
 import Customer from "../../../models/Customer";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import mongoose from "mongoose";
+import { getCustomerOrderStats } from "../../../services/orderStatsService";
 
 export const getSellerCustomers = asyncHandler(
     async (req: Request, res: Response) => {
@@ -20,14 +21,13 @@ export const getSellerCustomers = asyncHandler(
         // Get customer details
         const customers = await Customer.find({ _id: { $in: customerIds } }).select('name email phone profile');
 
-        // Aggregate total spent or order count per customer
-        const customerStats = await Order.aggregate([
-            { $match: { _id: { $in: sellerOrderIds.map(id => new mongoose.Types.ObjectId(id)) } } },
-            { $group: { _id: "$customer", totalOrders: { $sum: 1 }, totalSpent: { $sum: "$total" } } }
-        ]);
+        // What each customer ordered and paid at this store
+        const customerStats = await getCustomerOrderStats({
+            _id: { $in: sellerOrderIds.map(id => new mongoose.Types.ObjectId(id)) },
+        });
 
         const formattedCustomers = customers.map(customer => {
-            const stats = customerStats.find(s => s._id.toString() === customer._id.toString());
+            const stats = customerStats.get(customer._id.toString());
             return {
                 _id: customer._id,
                 name: customer.name || 'Unknown',

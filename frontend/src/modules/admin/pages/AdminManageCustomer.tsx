@@ -1,9 +1,12 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useEffect } from "react";
 import {
   getAllCustomers,
   type Customer,
+  type GetCustomersParams,
 } from "../../../services/api/admin/adminCustomerService";
 import { useAuth } from "../../../context/AuthContext";
+import { useToast } from "../../../context/ToastContext";
+import { toCsv } from "../../../utils/csv";
 
 type SortField =
   | "id"
@@ -18,7 +21,10 @@ type SortDirection = "asc" | "desc";
 
 export default function AdminManageCustomer() {
   const { isAuthenticated, token } = useAuth();
+  const { showToast } = useToast();
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [totalCustomers, setTotalCustomers] = useState(0);
+  const [exporting, setExporting] = useState(false);
   const [dateRange, setDateRange] = useState({ startDate: "", endDate: "" });
   const today = new Date().toISOString().split("T")[0];
   const [statusFilter, setStatusFilter] = useState<"Active" | "Inactive" | undefined>(
@@ -32,41 +38,41 @@ export default function AdminManageCustomer() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Fetch customers on component mount
+  /** What the list and the export have in common: the filters and the sorting */
+  const getListParams = (): GetCustomersParams => ({
+    ...(statusFilter && { status: statusFilter }),
+    ...(searchQuery && { search: searchQuery }),
+    ...(dateRange.startDate && { dateFrom: dateRange.startDate }),
+    ...(dateRange.endDate && { dateTo: dateRange.endDate }),
+    ...(sortField && { sortBy: sortField, sortOrder: sortDirection }),
+  });
+
+  // Load the current page whenever it, the filters or the sorting change
   useEffect(() => {
     if (!isAuthenticated || !token) {
       setLoading(false);
       return;
     }
 
+    // Ignore the answer to an earlier request that arrives after a newer one
+    let isCurrent = true;
     const fetchCustomers = async () => {
       try {
         setLoading(true);
         setError(null);
 
-        const params: {
-          page: number;
-          limit: number;
-          status?: "Active" | "Inactive";
-          search?: string;
-        } = {
+        const response = await getAllCustomers({
+          ...getListParams(),
           page: currentPage,
           limit: parseInt(entriesPerPage),
-        };
-
-        if (statusFilter) {
-          params.status = statusFilter;
-        }
-
-        if (searchQuery) {
-          params.search = searchQuery;
-        }
-
-        const response = await getAllCustomers(params);
+        });
+        if (!isCurrent) return;
         if (response.success) {
           setCustomers(response.data);
+          setTotalCustomers(response.pagination?.total ?? response.data.length);
         }
       } catch (err) {
+        if (!isCurrent) return;
         console.error("Error fetching customers:", err);
         if (err && typeof err === "object" && "response" in err) {
           const axiosError = err as {
@@ -80,11 +86,15 @@ export default function AdminManageCustomer() {
           setError("Failed to load customers. Please try again.");
         }
       } finally {
-        setLoading(false);
+        if (isCurrent) setLoading(false);
       }
     };
 
     fetchCustomers();
+    return () => {
+      isCurrent = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     isAuthenticated,
     token,
@@ -92,9 +102,18 @@ export default function AdminManageCustomer() {
     entriesPerPage,
     statusFilter,
     searchQuery,
+    dateRange,
+    sortField,
+    sortDirection,
   ]);
 
+  const changeDateRange = (range: { startDate: string; endDate: string }) => {
+    setDateRange(range);
+    setCurrentPage(1);
+  };
+
   const handleSort = (field: SortField) => {
+    setCurrentPage(1);
     if (sortField === field) {
       setSortDirection(sortDirection === "asc" ? "desc" : "asc");
     } else {
@@ -103,112 +122,51 @@ export default function AdminManageCustomer() {
     }
   };
 
-  const filteredAndSortedCustomers = useMemo(() => {
-    let filtered = [...customers];
-
-    if (sortField) {
-      filtered = [...filtered].sort((a, b) => {
-        let aValue: string | number;
-        let bValue: string | number;
-
-        switch (sortField) {
-          case "id":
-            aValue = a._id || "";
-            bValue = b._id || "";
-            break;
-          case "name":
-            aValue = a.name || "";
-            bValue = b.name || "";
-            break;
-          case "email":
-            aValue = a.email || "";
-            bValue = b.email || "";
-            break;
-          case "phone":
-            aValue = a.phone || "";
-            bValue = b.phone || "";
-            break;
-          case "registrationDate":
-            aValue = a.registrationDate || "";
-            bValue = b.registrationDate || "";
-            break;
-          case "status":
-            aValue = a.status || "";
-            bValue = b.status || "";
-            break;
-          case "totalOrders":
-            aValue = a.totalOrders || 0;
-            bValue = b.totalOrders || 0;
-            break;
-          case "totalSpent":
-            aValue = a.totalSpent || 0;
-            bValue = b.totalSpent || 0;
-            break;
-          default:
-            return 0;
-        }
-
-        if (typeof aValue === 'string') {
-          aValue = aValue.toLowerCase();
-        }
-        if (typeof bValue === 'string') {
-          bValue = bValue.toLowerCase();
-        }
-
-        if (sortDirection === "asc") {
-          return aValue > bValue ? 1 : aValue < bValue ? -1 : 0;
-        } else {
-          return aValue < bValue ? 1 : aValue > bValue ? -1 : 0;
-        }
-      });
-    }
-
-    return filtered;
-  }, [customers, sortField, sortDirection]);
-
-  const totalPages = Math.ceil(
-    filteredAndSortedCustomers.length / Number(entriesPerPage)
-  );
+  const totalPages = Math.max(1, Math.ceil(totalCustomers / Number(entriesPerPage)));
   const startIndex = (currentPage - 1) * Number(entriesPerPage);
-  const endIndex = startIndex + Number(entriesPerPage);
-  const displayedCustomers = filteredAndSortedCustomers.slice(
-    startIndex,
-    endIndex
-  );
 
-  const handleExport = () => {
-    const headers = [
-      "ID",
-      "Name",
-      "Email",
-      "Phone",
-      "Registration Date",
-      "Status",
-      "Ref Code",
-      "Wallet Amount",
-      "Total Orders",
-      "Total Spent",
-    ];
-    const csvContent = [
-      headers.join(","),
-      ...filteredAndSortedCustomers.map((customer) =>
-        [
-          customer._id.slice(-6),
-          customer.name,
-          customer.email,
-          customer.phone,
-          customer.registrationDate
-            ? new Date(customer.registrationDate).toLocaleString()
-            : "",
-          customer.status,
-          customer.refCode,
-          customer.totalOrders,
-          customer.totalSpent.toFixed(2),
-        ].join(",")
-      ),
-    ].join("\n");
+  /** Every customer that matches the filters, not only the page on screen */
+  const loadAllCustomers = async () => {
+    const all: Customer[] = [];
+    for (let page = 1, pages = 1; page <= pages; page++) {
+      const response = await getAllCustomers({ ...getListParams(), page, limit: 500 });
+      if (!response.success) throw new Error(response.message);
+      all.push(...response.data);
+      pages = response.pagination?.pages ?? 1;
+    }
+    return all;
+  };
 
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      downloadCsv(await loadAllCustomers());
+    } catch (err) {
+      console.error("Error exporting customers:", err);
+      showToast("Failed to export customers. Please try again.", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const downloadCsv = (rows: Customer[]) => {
+    const csvContent = toCsv([
+      ["ID", "Name", "Email", "Phone", "Registration Date", "Status", "Ref Code", "Total Orders", "Total Spent"],
+      ...rows.map((customer) => [
+        customer._id.slice(-6),
+        customer.name,
+        customer.email,
+        customer.phone,
+        customer.registrationDate ? new Date(customer.registrationDate).toLocaleString() : "",
+        customer.status,
+        customer.refCode,
+        customer.totalOrders,
+        customer.totalSpent.toFixed(2),
+      ]),
+    ]);
+
+    // The BOM makes Excel read names in other scripts correctly
+    const blob = new Blob(["\uFEFF" + csvContent], { type: "text/csv;charset=utf-8;" });
     const link = document.createElement("a");
     const url = URL.createObjectURL(blob);
     link.setAttribute("href", url);
@@ -250,26 +208,37 @@ export default function AdminManageCustomer() {
         <div className="bg-white rounded-lg shadow-sm border border-neutral-200 overflow-hidden">
           {/* Filters */}
           <div className="p-4 sm:p-6 border-b border-neutral-200 bg-neutral-50">
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div>
-                <label className="block text-xs font-medium text-neutral-700 mb-1">
-                  Date Range
-                </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-[minmax(22rem,2fr)_1fr_1fr_auto] gap-4">
+              <div className="sm:col-span-2 xl:col-span-1">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-xs font-medium text-neutral-700">Registration Date</span>
+                  {(dateRange.startDate || dateRange.endDate) && (
+                    <button
+                      type="button"
+                      onClick={() => changeDateRange({ startDate: "", endDate: "" })}
+                      className="text-xs font-medium text-teal-700 hover:underline">
+                      Clear
+                    </button>
+                  )}
+                </div>
                 <div className="flex items-center gap-2">
                   <input
                     type="date"
-                    max={today}
+                    aria-label="Registered from"
+                    max={dateRange.endDate || today}
                     value={dateRange.startDate}
-                    onChange={(e) => setDateRange({ ...dateRange, startDate: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-neutral-300 rounded focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
+                    onChange={(e) => changeDateRange({ ...dateRange, startDate: e.target.value })}
+                    className="flex-1 min-w-0 h-10 px-3 text-sm border border-neutral-300 rounded bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
                   />
-                  <span className="text-neutral-500">-</span>
+                  <span className="text-sm text-neutral-500">to</span>
                   <input
                     type="date"
+                    aria-label="Registered to"
+                    min={dateRange.startDate || undefined}
                     max={today}
                     value={dateRange.endDate}
-                    onChange={(e) => setDateRange({ ...dateRange, endDate: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-neutral-300 rounded focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
+                    onChange={(e) => changeDateRange({ ...dateRange, endDate: e.target.value })}
+                    className="flex-1 min-w-0 h-10 px-3 text-sm border border-neutral-300 rounded bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
                   />
                 </div>
               </div>
@@ -284,7 +253,7 @@ export default function AdminManageCustomer() {
                     setStatusFilter(val === "All" ? undefined : (val as "Active" | "Inactive"));
                     setCurrentPage(1);
                   }}
-                  className="w-full px-3 py-2 text-sm border border-neutral-300 rounded focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white">
+                  className="w-full h-10 px-3 text-sm border border-neutral-300 rounded focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white">
                   <option value="All">All</option>
                   <option value="Active">Active</option>
                   <option value="Inactive">Inactive</option>
@@ -300,18 +269,19 @@ export default function AdminManageCustomer() {
                     setEntriesPerPage(e.target.value);
                     setCurrentPage(1);
                   }}
-                  className="w-full px-3 py-2 text-sm border border-neutral-300 rounded focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white">
+                  className="w-full h-10 px-3 text-sm border border-neutral-300 rounded focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 bg-white">
                   <option value="10">10</option>
                   <option value="20">20</option>
                   <option value="50">50</option>
                   <option value="100">100</option>
                 </select>
               </div>
-              <div className="flex items-end">
+              <div className="flex items-end sm:col-span-2 xl:col-span-1">
                 <button
                   onClick={handleExport}
-                  className="w-full bg-teal-600 hover:bg-teal-700 text-white px-4 py-2 rounded text-sm font-medium transition-colors flex items-center justify-center gap-2">
-                  Export
+                  disabled={exporting}
+                  className="w-full h-10 bg-teal-600 hover:bg-teal-700 text-white px-6 rounded text-sm font-medium disabled:opacity-60 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2">
+                  {exporting ? "Exporting..." : "Export"}
                   <svg
                     width="14"
                     height="14"
@@ -426,7 +396,7 @@ export default function AdminManageCustomer() {
                       {error}
                     </td>
                   </tr>
-                ) : displayedCustomers.length === 0 ? (
+                ) : customers.length === 0 ? (
                   <tr>
                     <td
                       colSpan={9}
@@ -435,7 +405,7 @@ export default function AdminManageCustomer() {
                     </td>
                   </tr>
                 ) : (
-                  displayedCustomers.map((customer) => (
+                  customers.map((customer) => (
                     <tr
                       key={customer._id}
                       className="hover:bg-neutral-50 transition-colors text-sm text-neutral-700">
@@ -484,12 +454,13 @@ export default function AdminManageCustomer() {
           {/* Pagination */}
           <div className="px-4 sm:px-6 py-3 border-t border-neutral-200 flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-0">
             <div className="text-xs sm:text-sm text-neutral-700">
-              Showing {startIndex + 1} to{" "}
-              {Math.min(endIndex, filteredAndSortedCustomers.length)} of{" "}
-              {filteredAndSortedCustomers.length} entries
+              Showing {totalCustomers === 0 ? 0 : startIndex + 1} to{" "}
+              {Math.min(startIndex + Number(entriesPerPage), totalCustomers)} of{" "}
+              {totalCustomers} entries
             </div>
             <div className="flex items-center gap-2">
               <button
+                aria-label="Previous page"
                 onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
                 disabled={currentPage === 1}
                 className={`p-2 border border-teal-600 rounded ${currentPage === 1
@@ -506,15 +477,16 @@ export default function AdminManageCustomer() {
                   <path d="M15 18L9 12L15 6"></path>
                 </svg>
               </button>
-              <button className="px-3 py-1.5 border border-teal-600 bg-teal-600 text-white rounded font-medium text-sm">
-                {currentPage}
-              </button>
+              <span className="px-2 text-sm font-medium text-neutral-700">
+                Page {currentPage} of {totalPages}
+              </span>
               <button
                 onClick={() =>
                   setCurrentPage((prev) => Math.min(totalPages, prev + 1))
                 }
-                disabled={currentPage === totalPages}
-                className={`p-2 border border-teal-600 rounded ${currentPage === totalPages
+                aria-label="Next page"
+                disabled={currentPage >= totalPages}
+                className={`p-2 border border-teal-600 rounded ${currentPage >= totalPages
                   ? "text-neutral-400 cursor-not-allowed bg-neutral-50"
                   : "text-teal-600 hover:bg-teal-50"
                   }`}>

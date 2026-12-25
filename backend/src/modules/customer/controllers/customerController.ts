@@ -3,6 +3,7 @@ import { Request, Response } from "express";
 import Customer from "../../../models/Customer";
 import Policy from "../../../models/Policy";
 import AppSettings from "../../../models/AppSettings";
+import { getStatsOfCustomer } from "../../../services/orderStatsService";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import AuditLog from "../../../models/AuditLog";
 import { sendSmsOtp, verifySmsOtp } from "../../../services/otpService";
@@ -48,8 +49,7 @@ export const getProfile = asyncHandler(async (req: Request, res: Response) => {
       status: customer.status,
       refCode: customer.refCode,
       walletAmount: customer.walletAmount,
-      totalOrders: customer.totalOrders,
-      totalSpent: customer.totalSpent,
+      ...(await getStatsOfCustomer(customer._id)),
       latitude: customer.latitude,
       longitude: customer.longitude,
       address: customer.address,
@@ -143,8 +143,7 @@ export const updateProfile = asyncHandler(
         status: customer.status,
         refCode: customer.refCode,
         walletAmount: customer.walletAmount,
-        totalOrders: customer.totalOrders,
-        totalSpent: customer.totalSpent,
+        ...(await getStatsOfCustomer(customer._id)),
         latitude: customer.latitude,
         longitude: customer.longitude,
         address: customer.address,
@@ -389,8 +388,7 @@ export const deleteAccount = asyncHandler(async (req: Request, res: Response) =>
     details: {
       reason: "User requested deletion",
       registrationDate: customer.registrationDate,
-      totalOrders: customer.totalOrders,
-      totalSpent: customer.totalSpent,
+      ...(await getStatsOfCustomer(customer._id)),
     },
     ipAddress: req.ip,
     userAgent: req.headers["user-agent"],

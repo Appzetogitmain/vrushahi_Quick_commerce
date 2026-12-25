@@ -61,13 +61,14 @@ export const getFinancialDashboard = asyncHandler(async (_req: Request, res: Res
     ]),
     // Online liquidity (Payments already received by platform)
     Order.aggregate([
-      { $match: { paymentStatus: 'Paid', paymentMethod: { $ne: 'COD' } } },
+      { $match: { paymentStatus: 'Paid', paymentMethod: { $ne: 'COD' }, isParent: { $ne: true } } },
       { $group: { _id: null, total: { $sum: '$total' } } }
     ]),
     // 7-Day Performance Trend
     Order.aggregate([
       { $match: { 
           status: 'Delivered', 
+          isParent: { $ne: true },
           deliveredAt: { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) } 
       }},
       { $group: { 
@@ -394,7 +395,7 @@ export const getSellerSettlementStats = asyncHandler(async (req: Request, res: R
     onlineReceived = onlineResult[0]?.total || 0;
   } else {
     const onlineResult = await Order.aggregate([
-      { $match: { paymentMethod: { $ne: 'COD' }, paymentStatus: 'Paid', status: 'Delivered' } },
+      { $match: { paymentMethod: { $ne: 'COD' }, paymentStatus: 'Paid', status: 'Delivered', isParent: { $ne: true } } },
       { $group: { _id: null, total: { $sum: '$total' } } }
     ]);
     onlineReceived = onlineResult[0]?.total || 0;
@@ -428,7 +429,7 @@ export const getSellerSettlementStats = asyncHandler(async (req: Request, res: R
     pendingCod = pendingCodResult[0]?.total || 0;
   } else {
     const pendingCodResult = await Order.aggregate([
-      { $match: { status: 'Delivered', paymentMethod: 'COD', paymentStatus: 'Pending' } },
+      { $match: { status: 'Delivered', paymentMethod: 'COD', paymentStatus: 'Pending', isParent: { $ne: true } } },
       { $group: { _id: null, total: { $sum: '$total' } } }
     ]);
     pendingCod = pendingCodResult[0]?.total || 0;
@@ -473,7 +474,7 @@ export const processSellerSettlement = asyncHandler(async (req: Request, res: Re
     { $group: { _id: null, total: { $sum: '$amount' } } }
   ]);
   const onlineResult = await Order.aggregate([
-    { $match: { paymentMethod: { $ne: 'COD' }, paymentStatus: 'Paid', status: 'Delivered' } },
+    { $match: { paymentMethod: { $ne: 'COD' }, paymentStatus: 'Paid', status: 'Delivered', isParent: { $ne: true } } },
     { $group: { _id: null, total: { $sum: '$total' } } }
   ]);
   const paidResult = await WalletTransaction.aggregate([

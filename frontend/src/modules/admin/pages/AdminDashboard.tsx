@@ -496,7 +496,7 @@ export default function AdminDashboard() {
           title="Pending Orders"
           value={stats.pendingOrders}
           accentColor="#a855f7"
-          onClick={() => navigate("/admin/orders/pending")}
+          onClick={() => navigate("/admin/orders/all")}
         />
         <DashboardCard
           icon={cancelledOrdersIcon}

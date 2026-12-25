@@ -90,6 +90,12 @@ export interface Order {
   commissions?: any[];
   adminRefundStatus?: "Not Applicable" | "Pending" | "Refunded";
   adminRefundReference?: string;
+  /** What was refunded so far */
+  adminRefundAmount?: number;
+  /** Razorpay refunds of this store order, also failed ones */
+  gatewayRefunds?: GatewayRefund[];
+  /** The customer's whole order, when it had several stores */
+  parentOrder?: string | { _id: string; orderNumber: string };
   adminRefundedAt?: string;
   adminRefundNotes?: string;
   // Store to customer; rider pay is based on it
@@ -101,6 +107,15 @@ export interface Order {
   noRiderAlertAt?: string;
   noRiderReason?: string;
   riderJourney?: RiderJourney | null;
+}
+
+export interface GatewayRefund {
+  refundId: string;
+  paymentId?: string;
+  amount: number;
+  status: "pending" | "processed" | "failed";
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface GetOrdersParams {

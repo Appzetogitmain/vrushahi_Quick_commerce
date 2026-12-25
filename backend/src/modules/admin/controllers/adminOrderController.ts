@@ -10,6 +10,7 @@ import Return from "../../../models/Return";
 import Commission from "../../../models/Commission";
 import { debitWallet, creditWallet } from "../../../services/walletManagementService";
 import { deductRefundFromPlatformWallet } from "../../../services/platformRefundService";
+import { getGatewayRefundedAmount, REFUND_LOCK, REFUND_LOCK_MS } from "../../../services/refundTrackingService";
 import { processCustomerWalletTransaction } from "../../../services/walletService";
 import { notifySellersOfOrderUpdate } from "../../../services/sellerNotificationService";
 import { notifyDeliveryBoysOfReturnPickup } from "../../../services/returnNotificationService";
@@ -59,6 +60,12 @@ export const getAllOrders = asyncHandler(
         { customerName: { $regex: search as string, $options: "i" } },
         { customerEmail: { $regex: search as string, $options: "i" } },
         { customerPhone: { $regex: search as string, $options: "i" } },
+        ...(adminRefundStatus
+          ? [
+              { adminRefundReference: { $regex: search as string, $options: "i" } },
+              { "gatewayRefunds.refundId": { $regex: search as string, $options: "i" } },
+            ]
+          : []),
       ];
     }
 
@@ -79,7 +86,15 @@ export const getAllOrders = asyncHandler(
       Order.find(query)
         .populate("customer", "name email phone")
         .populate("deliveryBoy", "name mobile")
-        .populate("items")
+        // The refund list names the store and the main order of each refund
+        .populate(
+          adminRefundStatus
+            ? [
+                { path: "items", populate: { path: "seller", select: "storeName" } },
+                { path: "parentOrder", select: "orderNumber" },
+              ]
+            : [{ path: "items" }]
+        )
         .sort(sort)
         .skip(skip)
         .limit(parseInt(limit as string)),
@@ -110,6 +125,7 @@ export const getOrderById = asyncHandler(
     const order = await Order.findById(id)
       .populate("customer", "name email phone bankDetails")
       .populate("deliveryBoy", "name mobile email")
+      .populate("parentOrder", "orderNumber")
       .populate({
         path: "items",
         populate: [
@@ -814,6 +830,8 @@ export const processReturnRequest = asyncHandler(
             ? commission?.orderAmount
             : returnRequest.refundAmount) ||
           (returnRequest.quantity || 1) * (item?.unitPrice || 0);
+        // Kept for the customer's spending total
+        await Return.updateOne({ _id: id }, { $set: { refundAmount: refunded } });
         await deductRefundFromPlatformWallet({
           orderId: String(returnRequest.order),
           amount: refunded,
@@ -1110,16 +1128,57 @@ export const processRefund = asyncHandler(
       });
     }
 
-    order.adminRefundStatus = "Refunded";
-    order.paymentStatus = "Refunded";
-    order.adminRefundReference = refundReference;
-    order.adminRefundNotes = refundNotes || "";
-    order.adminRefundedAt = new Date();
+    const reference = String(refundReference).trim();
+    // All stores of an order share one payment, so check that this refund isn't another store's
+    const usedBy = reference.startsWith("rfnd_")
+      ? await Order.findOne({
+          _id: { $ne: order._id },
+          $or: [{ adminRefundReference: reference }, { "gatewayRefunds.refundId": reference }],
+        }).select("orderNumber")
+      : null;
+    if (usedBy) {
+      return res.status(400).json({
+        success: false,
+        message: `Refund ${reference} belongs to order ${usedBy.orderNumber}`,
+      });
+    }
 
-    await order.save();
+    // Part of the amount may have gone back through Razorpay before
+    const amount = order.total - getGatewayRefundedAmount(order);
+    const refunded = await Order.findOneAndUpdate(
+      {
+        _id: order._id,
+        adminRefundStatus: "Pending",
+        updatedAt: order.updatedAt,
+        // Not while the automatic refund is being sent
+        $or: [
+          { adminRefundReference: { $ne: REFUND_LOCK } },
+          { refundClaimedAt: { $exists: false } },
+          { refundClaimedAt: { $lt: new Date(Date.now() - REFUND_LOCK_MS) } },
+        ],
+      },
+      {
+        $set: {
+          adminRefundStatus: "Refunded",
+          paymentStatus: "Refunded",
+          adminRefundReference: reference,
+          adminRefundAmount: order.total,
+          adminRefundNotes: refundNotes || "",
+          adminRefundedAt: new Date(),
+        },
+      },
+      { new: true }
+    );
+    if (!refunded) {
+      return res.status(409).json({
+        success: false,
+        message: "This order's automatic refund is in progress or its refund just changed. Reload the page before trying again.",
+      });
+    }
+
     await deductRefundFromPlatformWallet({
       orderId: String(order._id),
-      amount: order.total,
+      amount,
       source: "admin",
       key: `order:${order._id}`,
     }).catch((err) => console.error(`Refund of order ${order._id} not deducted from the admin wallet:`, err));
@@ -1127,7 +1186,7 @@ export const processRefund = asyncHandler(
     return res.status(200).json({
       success: true,
       message: "Order refund processed successfully",
-      data: order,
+      data: refunded,
     });
   }
 );

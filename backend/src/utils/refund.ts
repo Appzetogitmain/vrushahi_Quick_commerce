@@ -6,7 +6,8 @@ export const getCustomerRefund = (order: any) => {
   const reference = isRefunded ? order.adminRefundReference || "" : "";
   return {
     status,
-    amount: order.adminRefundAmount ?? order.total ?? 0,
+    // While pending, what was refunded so far is already back
+    amount: isRefunded ? order.adminRefundAmount ?? order.total ?? 0 : (order.total ?? 0) - (order.adminRefundAmount ?? 0),
     reference,
     refundedAt: isRefunded ? order.adminRefundedAt || null : null,
     // Razorpay refunds go back to where the customer paid from; the admin sends the others by hand

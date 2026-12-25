@@ -6,6 +6,13 @@ import {
   type Order,
 } from "../../../services/api/admin/adminOrderService";
 import { useAuth } from "../../../context/AuthContext";
+import {
+  GATEWAY_REFUND_LABELS,
+  getMainOrderNumber,
+  getRefundAmount,
+  getStoreNames,
+  isRefundInProgress,
+} from "../utils/refund";
 
 type SortField =
   | "orderId"
@@ -17,6 +24,7 @@ type SortDirection = "asc" | "desc";
 export default function AdminPendingRefundOrders() {
   const { isAuthenticated, token } = useAuth();
   const [orders, setOrders] = useState<Order[]>([]);
+  const [view, setView] = useState<"Pending" | "Refunded">("Pending");
   const [dateRange, setDateRange] = useState("");
   const [entriesPerPage, setEntriesPerPage] = useState("10");
   const [searchQuery, setSearchQuery] = useState("");
@@ -47,7 +55,7 @@ export default function AdminPendingRefundOrders() {
       const params: any = {
         page: currentPage,
         limit: parseInt(entriesPerPage),
-        adminRefundStatus: "Pending",
+        adminRefundStatus: view,
       };
 
       if (searchQuery && searchQuery.trim().length >= 1) {
@@ -86,7 +94,7 @@ export default function AdminPendingRefundOrders() {
 
   useEffect(() => {
     fetchOrders();
-  }, [isAuthenticated, token, currentPage, entriesPerPage, searchQuery, dateRange]);
+  }, [isAuthenticated, token, currentPage, entriesPerPage, searchQuery, dateRange, view]);
 
   const handleClearDate = () => {
     setDateRange("");
@@ -124,8 +132,8 @@ export default function AdminPendingRefundOrders() {
             bValue = b.orderDate || "";
             break;
           case "refundAmount":
-            aValue = a.total || 0;
-            bValue = b.total || 0;
+            aValue = getRefundAmount(a);
+            bValue = getRefundAmount(b);
             break;
           default:
             return 0;
@@ -197,7 +205,7 @@ export default function AdminPendingRefundOrders() {
       <div className="bg-white border-b border-neutral-200 px-3 sm:px-4 md:px-6 py-3 sm:py-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 sm:gap-0">
           <h1 className="text-xl sm:text-2xl font-bold text-neutral-900">
-            Pending Refunds
+            Refunds
           </h1>
 
           <div className="flex items-center gap-2 text-xs sm:text-sm">
@@ -205,7 +213,7 @@ export default function AdminPendingRefundOrders() {
               Dashboard
             </Link>
             <span className="text-neutral-500">/</span>
-            <span className="text-neutral-700">Pending Refunds</span>
+            <span className="text-neutral-700">Refunds</span>
           </div>
         </div>
       </div>
@@ -213,10 +221,28 @@ export default function AdminPendingRefundOrders() {
       {/* Main Content */}
       <div className="px-3 sm:px-4 md:px-6">
         <div className="bg-white rounded-lg shadow-sm border border-neutral-200 overflow-hidden">
-          <div className="bg-red-600 text-white px-4 sm:px-6 py-2 sm:py-3">
+          <div className="bg-red-600 text-white px-4 sm:px-6 py-2 sm:py-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base sm:text-lg font-semibold">
-              Pending Customer Refunds (Online Payments Only)
+              {view === "Pending" ? "Pending Customer Refunds" : "Completed Customer Refunds"} (Online Payments Only)
             </h2>
+            <div className="flex rounded bg-white/20 p-0.5" role="group" aria-label="Show refunds">
+              {(["Pending", "Refunded"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={view === option}
+                  onClick={() => {
+                    setView(option);
+                    setCurrentPage(1);
+                  }}
+                  className={`px-3 py-1 rounded text-xs sm:text-sm font-semibold transition-colors ${
+                    view === option ? "bg-white text-red-700" : "text-white hover:bg-white/10"
+                  }`}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Filter Bar */}
@@ -292,7 +318,7 @@ export default function AdminPendingRefundOrders() {
                     setCurrentPage(1);
                   }}
                   className="flex-1 w-full sm:w-auto px-3 py-2 border border-neutral-300 rounded text-xs sm:text-sm text-neutral-900 bg-white focus:outline-none"
-                  placeholder="Search by Order ID or Customer"
+                  placeholder="Search by order ID, refund ID or customer"
                 />
               </div>
             </div>
@@ -307,7 +333,10 @@ export default function AdminPendingRefundOrders() {
                     onClick={() => handleSort("orderId")}
                     className="px-4 sm:px-6 py-3 text-left text-xs font-medium text-neutral-500 uppercase tracking-wider cursor-pointer hover:bg-neutral-100"
                   >
-                    Order ID
+                    Store Order
+                  </th>
+                  <th className="px-4 sm:px-6 py-3 text-left text-xs font-medium text-neutral-500 uppercase tracking-wider">
+                    Main Order ID
                   </th>
                   <th
                     onClick={() => handleSort("customerDetails")}
@@ -328,7 +357,7 @@ export default function AdminPendingRefundOrders() {
                     Order Date
                   </th>
                   <th className="px-4 sm:px-6 py-3 text-left text-xs font-medium text-neutral-500 uppercase tracking-wider">
-                    Status
+                    Refund ID &amp; Status
                   </th>
                   <th className="px-4 sm:px-6 py-3 text-left text-xs font-medium text-neutral-500 uppercase tracking-wider">
                     Actions
@@ -338,27 +367,31 @@ export default function AdminPendingRefundOrders() {
               <tbody className="bg-white divide-y divide-neutral-200">
                 {loading ? (
                   <tr>
-                    <td colSpan={6} className="px-4 sm:px-6 py-8 text-center text-sm text-neutral-500">
-                      Loading pending refunds...
+                    <td colSpan={7} className="px-4 sm:px-6 py-8 text-center text-sm text-neutral-500">
+                      Loading refunds...
                     </td>
                   </tr>
                 ) : error ? (
                   <tr>
-                    <td colSpan={6} className="px-4 sm:px-6 py-8 text-center text-sm text-red-600">
+                    <td colSpan={7} className="px-4 sm:px-6 py-8 text-center text-sm text-red-600">
                       {error}
                     </td>
                   </tr>
                 ) : filteredAndSortedOrders.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 sm:px-6 py-8 text-center text-sm text-neutral-500">
-                      No pending refunds found
+                    <td colSpan={7} className="px-4 sm:px-6 py-8 text-center text-sm text-neutral-500">
+                      No {view === "Pending" ? "pending" : "completed"} refunds found
                     </td>
                   </tr>
                 ) : (
                   filteredAndSortedOrders.map((order) => (
                     <tr key={order._id} className="hover:bg-neutral-50">
                       <td className="px-4 sm:px-6 py-3 text-sm font-semibold text-neutral-900">
-                        {order.orderNumber}
+                        <div className="whitespace-nowrap">{order.orderNumber}</div>
+                        <div className="text-xs font-normal text-neutral-500">{getStoreNames(order) || "Store unknown"}</div>
+                      </td>
+                      <td className="px-4 sm:px-6 py-3 text-sm text-neutral-600 whitespace-nowrap">
+                        {getMainOrderNumber(order)}
                       </td>
                       <td className="px-4 sm:px-6 py-3 text-sm text-neutral-600">
                         <div>
@@ -373,24 +406,51 @@ export default function AdminPendingRefundOrders() {
                         </div>
                       </td>
                       <td className="px-4 sm:px-6 py-3 text-sm font-bold text-red-600">
-                        ₹{order.total?.toFixed(2) || "0.00"}
+                        ₹{getRefundAmount(order).toFixed(2)}
                       </td>
                       <td className="px-4 sm:px-6 py-3 text-sm text-neutral-600">
                         {order.orderDate ? new Date(order.orderDate).toLocaleDateString() : "-"}
                       </td>
                       <td className="px-4 sm:px-6 py-3">
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800">
-                          {order.status}
-                        </span>
+                        <div className="space-y-1.5 text-xs max-w-xs">
+                          {(order.gatewayRefunds || []).map((refund) => (
+                            <div key={refund.refundId}>
+                              <span className="font-mono text-neutral-800 select-all">{refund.refundId}</span>
+                              <span className="text-neutral-500"> ₹{refund.amount.toFixed(2)}</span>
+                              <span className={`ml-1 inline-block px-2 py-0.5 rounded-full font-semibold ${GATEWAY_REFUND_LABELS[refund.status].className}`}>
+                                {GATEWAY_REFUND_LABELS[refund.status].text}
+                              </span>
+                            </div>
+                          ))}
+                          {order.adminRefundStatus === "Refunded" &&
+                            !order.gatewayRefunds?.some((refund) => refund.refundId === order.adminRefundReference) && (
+                              <div>
+                                <span className="font-mono text-neutral-800 select-all">{order.adminRefundReference}</span>
+                                <span className="ml-1 inline-block px-2 py-0.5 rounded-full font-semibold bg-green-100 text-green-800">
+                                  Refunded
+                                </span>
+                              </div>
+                            )}
+                          {order.adminRefundStatus === "Pending" && (
+                            <>
+                              <span className="inline-block px-2 py-0.5 rounded-full font-semibold bg-red-100 text-red-800">
+                                {isRefundInProgress(order) ? "Being refunded" : "Refund pending"}
+                              </span>
+                              {order.adminRefundNotes && <div className="text-neutral-600">{order.adminRefundNotes}</div>}
+                            </>
+                          )}
+                        </div>
                       </td>
                       <td className="px-4 sm:px-6 py-3">
                         <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => handleOpenRefundModal(order)}
-                            className="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold py-1.5 px-3 rounded shadow transition-colors"
-                          >
-                            Quick Refund
-                          </button>
+                          {order.adminRefundStatus === "Pending" && !isRefundInProgress(order) && (
+                            <button
+                              onClick={() => handleOpenRefundModal(order)}
+                              className="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold py-1.5 px-3 rounded shadow transition-colors"
+                            >
+                              Quick Refund
+                            </button>
+                          )}
                           <Link to={`/admin/orders/${order._id}`}>
                             <button
                               className="bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-xs font-semibold py-1.5 px-3 rounded border border-neutral-300 transition-colors"
@@ -411,8 +471,8 @@ export default function AdminPendingRefundOrders() {
           {/* Pagination */}
           <div className="px-4 sm:px-6 py-3 bg-neutral-50 border-t border-neutral-200 flex flex-col sm:flex-row items-center justify-between gap-2">
             <div className="text-xs sm:text-sm text-neutral-700">
-              Showing {filteredAndSortedOrders.length === 0 ? 0 : startIndex + 1} to{" "}
-              {Math.min(endIndex, filteredAndSortedOrders.length)} of {filteredAndSortedOrders.length} entries
+              Showing {filteredAndSortedOrders.length === 0 ? 0 : startIndex + 1} to {endIndex} of{" "}
+              {paginationData.total} entries
             </div>
             <div className="flex items-center gap-1">
               <button
@@ -508,7 +568,7 @@ export default function AdminPendingRefundOrders() {
               {/* Amount Info */}
               <div className="flex justify-between items-center text-sm font-semibold border-b pb-3">
                 <span className="text-neutral-600">Amount to Refund:</span>
-                <span className="text-lg text-red-600 font-bold">₹{selectedOrder.total?.toFixed(2) || "0.00"}</span>
+                <span className="text-lg text-red-600 font-bold">₹{getRefundAmount(selectedOrder).toFixed(2)}</span>
               </div>
 
               {/* Inputs */}

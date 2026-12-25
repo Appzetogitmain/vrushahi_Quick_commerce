@@ -8,6 +8,8 @@ import OrderItem from "../../../models/OrderItem";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import mongoose from "mongoose";
 import { getOrderNumber } from "../../../utils/orderNumber";
+import { countOrdersByDate, getOrderCounts } from "../../../services/orderStatsService";
+import { getIndiaDay } from "../../../services/riderEarningsService";
 
 /**
  * Get seller's dashboard statistics
@@ -21,21 +23,19 @@ export const getDashboardStats = asyncHandler(
         const sellerOrderItems = await OrderItem.find({ seller: sellerId }).select('order');
         const sellerOrderIds = [...new Set(sellerOrderItems.map(item => item.order.toString()))];
 
+        const isSellerOrder = { _id: { $in: sellerOrderIds.map(id => new mongoose.Types.ObjectId(id)) } };
+
         // 1. KPI Metrics
         const [
-            totalOrders,
-            completedOrders,
-            pendingOrders,
-            cancelledOrders,
+            orderCounts,
+            allOrders,
             totalProduct,
             totalCategoryCount,
             totalSubcategoryCount,
             totalCustomerCount,
         ] = await Promise.all([
+            getOrderCounts(isSellerOrder),
             Order.countDocuments({ _id: { $in: sellerOrderIds } }),
-            Order.countDocuments({ _id: { $in: sellerOrderIds }, status: "Delivered" }),
-            Order.countDocuments({ _id: { $in: sellerOrderIds }, status: "Pending" }),
-            Order.countDocuments({ _id: { $in: sellerOrderIds }, status: "Cancelled" }),
             Product.countDocuments({ seller: sellerId }), // Note: Product model uses 'seller' (ref) or 'sellerId'? Checking schema... Product.ts usually uses 'seller' as ref. Checking prev file... Product.countDocuments({ sellerId }) was used. Let's verify Product model.
             Product.distinct("category", { seller: sellerId }).then(ids => ids.length),
             Product.distinct("subcategory", { seller: sellerId }).then(ids => ids.length),
@@ -76,62 +76,26 @@ export const getDashboardStats = asyncHandler(
             amount: order.total,
         }));
 
-        const totalNewOrders = totalOrders; // totalOrders was already calculated in KPI Metrics
+        const totalNewOrders = allOrders; // the table also lists cancelled and unpaid orders
 
-        // 4. Chart Data (Last 12 months)
-        const currentYear = new Date().getFullYear();
-        const monthlyStats = await Order.aggregate([
-            {
-                $match: {
-                    _id: { $in: sellerOrderIds.map(id => new mongoose.Types.ObjectId(id)) },
-                    orderDate: {
-                        $gte: new Date(`${currentYear}-01-01`),
-                        $lte: new Date(`${currentYear}-12-31`)
-                    }
-                }
-            },
-            {
-                $group: {
-                    _id: { $month: "$orderDate" },
-                    count: { $sum: 1 }
-                }
-            },
-            { $sort: { "_id": 1 } }
-        ]);
+        // 4. Chart data: orders per month of this year and per day of this month
+        const [currentYear, currentMonth] = getIndiaDay().split("-");
+        const daysInMonth = new Date(Number(currentYear), Number(currentMonth), 0).getDate();
+        const ordersByDay = await countOrdersByDate("%Y-%m-%d", {
+            ...isSellerOrder,
+            orderDate: { $gte: new Date(`${currentYear}-01-01T00:00:00+05:30`) },
+        });
 
         const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-        const yearlyOrderData = months.map((month, index) => {
-            const monthStat = monthlyStats.find(s => s._id === index + 1);
-            return { date: month, value: monthStat ? monthStat.count : 0 };
+        const yearlyOrderData = months.map((date) => ({ date, value: 0 }));
+        ordersByDay.forEach((count, day) => {
+            yearlyOrderData[Number(day.slice(5, 7)) - 1].value += count;
         });
 
-        // 5. Daily Chart Data (Current Month)
-        const currentMonth = new Date().getMonth();
-        const dailyStats = await Order.aggregate([
-            {
-                $match: {
-                    _id: { $in: sellerOrderIds.map(id => new mongoose.Types.ObjectId(id)) },
-                    orderDate: {
-                        $gte: new Date(currentYear, currentMonth, 1),
-                        $lte: new Date(currentYear, currentMonth + 1, 0)
-                    }
-                }
-            },
-            {
-                $group: {
-                    _id: { $dayOfMonth: "$orderDate" },
-                    count: { $sum: 1 }
-                }
-            },
-            { $sort: { "_id": 1 } }
-        ]);
-
-        const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
-        const dailyOrderData = Array.from({ length: daysInMonth }, (_, i) => {
-            const day = i + 1;
-            const dayStat = dailyStats.find(s => s._id === day);
-            return { date: day.toString(), value: dayStat ? dayStat.count : 0 };
-        });
+        const dailyOrderData = Array.from({ length: daysInMonth }, (_, i) => ({
+            date: String(i + 1),
+            value: ordersByDay.get(`${currentYear}-${currentMonth}-${String(i + 1).padStart(2, "0")}`) || 0,
+        }));
 
         return res.status(200).json({
             success: true,
@@ -142,10 +106,10 @@ export const getDashboardStats = asyncHandler(
                     totalCategory: totalCategoryCount,
                     totalSubcategory: totalSubcategoryCount,
                     totalProduct,
-                    totalOrders,
-                    completedOrders,
-                    pendingOrders,
-                    cancelledOrders,
+                    totalOrders: orderCounts.total,
+                    completedOrders: orderCounts.completed,
+                    pendingOrders: orderCounts.pending,
+                    cancelledOrders: orderCounts.cancelled,
                     soldOutProducts,
                     lowStockProducts,
                     yearlyOrderData,

@@ -2,6 +2,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { canChangeOrderStatus } from '../../../utils/orderStatus';
 import { getOrderById, updateOrderStatus, processAdminRefund, Order } from '../../../services/api/admin/adminOrderService';
+import { GATEWAY_REFUND_LABELS, getMainOrderNumber, getRefundAmount, getStoreNames, isRefundInProgress } from '../utils/refund';
 import RiderJourneyPanel from '../../../components/RiderJourneyPanel';
 import AssignDeliveryBoyModal from '../components/AssignDeliveryBoyModal';
 
@@ -107,7 +108,8 @@ export default function AdminOrderDetail() {
         refundNotes: refundNotes.trim(),
       });
       if (response.success && response.data) {
-        setOrder(response.data);
+        const updated = await getOrderById(order._id);
+        if (updated.success) setOrder(updated.data);
         alert('Refund processed successfully');
       } else {
         alert(response.message || 'Failed to process refund');
@@ -612,9 +614,32 @@ export default function AdminOrderDetail() {
                       ? 'bg-green-100 text-green-800'
                       : 'bg-red-100 text-red-800'
                   }`}>
-                    {order.adminRefundStatus}
+                    {isRefundInProgress(order) ? 'Being refunded' : order.adminRefundStatus}
                   </span>
                 </div>
+
+                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+                  <dt className="text-neutral-600">Store:</dt>
+                  <dd className="font-semibold">{getStoreNames(order) || 'Unknown'}</dd>
+                  <dt className="text-neutral-600">Store Order ID:</dt>
+                  <dd className="font-semibold">{order.orderNumber}</dd>
+                  <dt className="text-neutral-600">Main Order ID:</dt>
+                  <dd>{getMainOrderNumber(order)}</dd>
+                  <dt className="text-neutral-600">{order.adminRefundStatus === 'Refunded' ? 'Refunded:' : 'To refund:'}</dt>
+                  <dd className="font-bold text-red-600">₹{getRefundAmount(order).toFixed(2)}</dd>
+                </dl>
+
+                {(order.gatewayRefunds || []).map((refund) => (
+                  <div key={refund.refundId} className="text-xs">
+                    <span className="font-mono select-all">{refund.refundId}</span> ₹{refund.amount.toFixed(2)}
+                    <span className={`ml-1 inline-block px-2 py-0.5 rounded font-semibold ${GATEWAY_REFUND_LABELS[refund.status].className}`}>
+                      {GATEWAY_REFUND_LABELS[refund.status].text}
+                    </span>
+                  </div>
+                ))}
+                {order.adminRefundStatus === 'Pending' && order.adminRefundNotes && (
+                  <p className="text-xs text-neutral-600">{order.adminRefundNotes}</p>
+                )}
 
                 {/* Customer Bank/UPI details */}
                 {order.adminRefundStatus === 'Pending' && (
@@ -665,7 +690,7 @@ export default function AdminOrderDetail() {
                 )}
 
                 {/* Form to process refund */}
-                {order.adminRefundStatus === 'Pending' ? (
+                {isRefundInProgress(order) ? null : order.adminRefundStatus === 'Pending' ? (
                   <form onSubmit={handleProcessRefund} className="space-y-3 pt-2 border-t">
                     <div>
                       <label className="block text-xs font-semibold text-neutral-700 uppercase mb-1">

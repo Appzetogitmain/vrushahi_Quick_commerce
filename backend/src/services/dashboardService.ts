@@ -5,6 +5,16 @@ import SubCategory from "../models/SubCategory";
 import Product from "../models/Product";
 import Order from "../models/Order";
 import { getOrderNumber } from "../utils/orderNumber";
+import { getIndiaDay, getIndiaToday } from "./riderEarningsService";
+import {
+  countOrdersByDate,
+  getNetSales,
+  getOrderCounts,
+  getSellerSales,
+  INDIA_TIMEZONE,
+  orderTotalStages,
+  paidOrderStages,
+} from "./orderStatsService";
 // import OrderItem from "../models/OrderItem";
 // import Seller from "../models/Seller";
 
@@ -46,14 +56,11 @@ export const getDashboardStats = async (): Promise<DashboardStats> => {
       totalCategory,
       totalSubcategory,
       totalProduct,
-      totalOrders,
-      completedOrders,
-      pendingOrders,
-      cancelledOrders,
+      orderCounts,
       soldOutProducts,
       lowStockProducts,
-      revenueData,
-      avgOrderValue,
+      totalRevenue,
+      completedTotals,
     ] = await Promise.all([
       Customer.countDocuments({ status: "Active" }).catch(() => 0),
       Category.countDocuments({ parentId: null }).catch(() => 0),
@@ -62,37 +69,28 @@ export const getDashboardStats = async (): Promise<DashboardStats> => {
         SubCategory.countDocuments().catch(() => 0)
       ]).then(([newCount, oldCount]) => newCount + oldCount).catch(() => 0),
       Product.countDocuments({ status: "Active" }).catch(() => 0),
-      Order.countDocuments({ isParent: { $ne: true } }).catch(() => 0),
-      Order.countDocuments({ status: "Delivered", isParent: { $ne: true } }).catch(() => 0),
-      Order.countDocuments({
-        status: { $in: ["Received", "Pending", "Processed"] },
-        isParent: { $ne: true }
-      }).catch(() => 0),
-      Order.countDocuments({ status: "Cancelled", isParent: { $ne: true } }).catch(() => 0),
+      getOrderCounts().catch(() => ({ total: 0, completed: 0, pending: 0, cancelled: 0 })),
       Product.countDocuments({ stock: 0, status: "Active" }).catch(() => 0),
       Product.countDocuments({ stock: { $lte: 10, $gt: 0 }, status: "Active" }).catch(() => 0),
+      getNetSales().catch(() => 0),
       Order.aggregate([
-        { $match: { status: "Delivered", paymentStatus: "Paid", isParent: { $ne: true } } },
-        { $group: { _id: null, total: { $sum: { $ifNull: ["$total", 0] } } } },
-      ]).catch(() => []),
-      Order.aggregate([
-        { $match: { status: "Delivered", paymentStatus: "Paid", isParent: { $ne: true } } },
-        { $group: { _id: null, avg: { $avg: { $ifNull: ["$total", 0] } } } },
+        ...paidOrderStages({ status: { $in: ["Delivered", "Returned"] } }),
+        ...orderTotalStages(null),
       ]).catch(() => []),
     ]);
 
-    const totalRevenue = revenueData[0]?.total || 0;
-    const avgCompletedOrderValue = avgOrderValue[0]?.avg || 0;
+    const completed = completedTotals[0];
+    const avgCompletedOrderValue = completed ? completed.totalSpent / completed.totalOrders : 0;
 
     return {
       totalUser: totalUser || 0,
       totalCategory: totalCategory || 0,
       totalSubcategory: totalSubcategory || 0,
       totalProduct: totalProduct || 0,
-      totalOrders: totalOrders || 0,
-      completedOrders: completedOrders || 0,
-      pendingOrders: pendingOrders || 0,
-      cancelledOrders: cancelledOrders || 0,
+      totalOrders: orderCounts.total,
+      completedOrders: orderCounts.completed,
+      pendingOrders: orderCounts.pending,
+      cancelledOrders: orderCounts.cancelled,
       soldOutProducts: soldOutProducts || 0,
       lowStockProducts: lowStockProducts || 0,
       totalRevenue: totalRevenue || 0,
@@ -166,41 +164,22 @@ export const getSalesAnalytics = async (
       break;
   }
 
+  // Money received minus refunds, by the day the order was placed
+  const getSales = (orderDate: any) =>
+    Order.aggregate([
+      ...paidOrderStages({ orderDate }),
+      {
+        $group: {
+          _id: { $dateToString: { format: groupFormat, date: "$orderDate", timezone: INDIA_TIMEZONE } },
+          total: { $sum: "$netPaid" },
+        },
+      },
+      { $sort: { _id: 1 } },
+    ]).catch(() => []);
+
   const [thisPeriodData, lastPeriodData] = await Promise.all([
-    Order.aggregate([
-      {
-        $match: {
-          status: "Delivered",
-          paymentStatus: "Paid",
-          orderDate: { $gte: startDate },
-          isParent: { $ne: true }
-        },
-      },
-      {
-        $group: {
-          _id: { $dateToString: { format: groupFormat, date: "$orderDate" } },
-          total: { $sum: { $ifNull: ["$total", 0] } },
-        },
-      },
-      { $sort: { _id: 1 } },
-    ]).catch(() => []),
-    Order.aggregate([
-      {
-        $match: {
-          status: "Delivered",
-          paymentStatus: "Paid",
-          orderDate: { $gte: lastPeriodStart, $lt: startDate },
-          isParent: { $ne: true }
-        },
-      },
-      {
-        $group: {
-          _id: { $dateToString: { format: groupFormat, date: "$orderDate" } },
-          total: { $sum: { $ifNull: ["$total", 0] } },
-        },
-      },
-      { $sort: { _id: 1 } },
-    ]).catch(() => []),
+    getSales({ $gte: startDate }),
+    getSales({ $gte: lastPeriodStart, $lt: startDate }),
   ]);
 
   const thisPeriod = (thisPeriodData || []).map((item) => ({
@@ -227,127 +206,32 @@ export const getOrderAnalytics = async (
   period: "day" | "month" = "month"
 ): Promise<{ thisPeriod: SalesData[]; lastPeriod: SalesData[] }> => {
   try {
-    const now = new Date();
-    let startDate: Date;
-    let lastPeriodStart: Date;
+    const [year, month] = getIndiaDay().split("-").map(Number); // month is 1-12
+    const pad = (n: number) => String(n).padStart(2, "0");
 
     if (period === "day") {
-      // Current month's daily data
-      startDate = new Date(now.getFullYear(), now.getMonth(), 1);
-      lastPeriodStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-    } else {
-      // Yearly monthly data
-      startDate = new Date(now.getFullYear(), 0, 1);
-      lastPeriodStart = new Date(now.getFullYear() - 1, 0, 1);
+      // Daily data for the current and the previous month
+      const shortNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const [lastYear, lastMonth] = month === 1 ? [year - 1, 12] : [year, month - 1];
+      const counts = await countOrdersByDate("%Y-%m-%d", {
+        orderDate: { $gte: new Date(`${lastYear}-${pad(lastMonth)}-01T00:00:00+05:30`) },
+      });
+      const daysOf = (y: number, m: number): SalesData[] =>
+        Array.from({ length: new Date(y, m, 0).getDate() }, (_, i) => ({
+          date: `${pad(i + 1)}-${shortNames[m - 1]}`,
+          value: counts.get(`${y}-${pad(m)}-${pad(i + 1)}`) || 0,
+        }));
+      return { thisPeriod: daysOf(year, month), lastPeriod: daysOf(lastYear, lastMonth) };
     }
 
-    // Get all orders for the period
-    const [thisPeriodOrders, lastPeriodOrders] = await Promise.all([
-      Order.find({
-        orderDate: { $gte: startDate },
-        isParent: { $ne: true }
-      })
-        .select("orderDate")
-        .lean()
-        .catch(() => []),
-      Order.find({
-        orderDate: { $gte: lastPeriodStart, $lt: startDate },
-        isParent: { $ne: true }
-      })
-        .select("orderDate")
-        .lean()
-        .catch(() => []),
-    ]);
-
-    let thisPeriod: SalesData[] = [];
-    let lastPeriod: SalesData[] = [];
-
-    if (period === "day") {
-      // Daily data for current month
-      const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-      const daysLastMonth = new Date(now.getFullYear(), now.getMonth(), 0).getDate();
-      
-      const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-      const currentMonthName = monthNames[now.getMonth()];
-      const lastMonthName = monthNames[(now.getMonth() - 1 + 12) % 12];
-
-      // Count orders by day for current month
-      const currentMonthCounts: { [key: number]: number } = {};
-      thisPeriodOrders.forEach((order: any) => {
-        const orderDate = new Date(order.orderDate);
-        if (orderDate.getMonth() === now.getMonth() && orderDate.getFullYear() === now.getFullYear()) {
-          const day = orderDate.getDate();
-          currentMonthCounts[day] = (currentMonthCounts[day] || 0) + 1;
-        }
-      });
-
-      // Fill current month
-      thisPeriod = Array.from({ length: daysInMonth }, (_, i) => {
-        const day = i + 1;
-        return {
-          date: `${String(day).padStart(2, "0")}-${currentMonthName}`,
-          value: currentMonthCounts[day] || 0,
-        };
-      });
-
-      // Count orders by day for last month
-      const lastMonthCounts: { [key: number]: number } = {};
-      lastPeriodOrders.forEach((order: any) => {
-        const orderDate = new Date(order.orderDate);
-        const lastMonth = (now.getMonth() - 1 + 12) % 12;
-        const lastMonthYear = lastMonth === 11 ? now.getFullYear() - 1 : now.getFullYear();
-        if (orderDate.getMonth() === lastMonth && orderDate.getFullYear() === lastMonthYear) {
-          const day = orderDate.getDate();
-          lastMonthCounts[day] = (lastMonthCounts[day] || 0) + 1;
-        }
-      });
-
-      // Fill last month
-      lastPeriod = Array.from({ length: daysLastMonth }, (_, i) => {
-        const day = i + 1;
-        return {
-          date: `${String(day).padStart(2, "0")}-${lastMonthName}`,
-          value: lastMonthCounts[day] || 0,
-        };
-      });
-    } else {
-      // Monthly data for current year
-      const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-      
-      // Count orders by month for current year
-      const currentYearCounts: { [key: number]: number } = {};
-      thisPeriodOrders.forEach((order: any) => {
-        const orderDate = new Date(order.orderDate);
-        if (orderDate.getFullYear() === now.getFullYear()) {
-          const month = orderDate.getMonth();
-          currentYearCounts[month] = (currentYearCounts[month] || 0) + 1;
-        }
-      });
-
-      // Fill current year
-      thisPeriod = monthNames.map((month, index) => ({
-        date: month,
-        value: currentYearCounts[index] || 0,
-      }));
-
-      // Count orders by month for last year
-      const lastYearCounts: { [key: number]: number } = {};
-      lastPeriodOrders.forEach((order: any) => {
-        const orderDate = new Date(order.orderDate);
-        if (orderDate.getFullYear() === now.getFullYear() - 1) {
-          const month = orderDate.getMonth();
-          lastYearCounts[month] = (lastYearCounts[month] || 0) + 1;
-        }
-      });
-
-      // Fill last year
-      lastPeriod = monthNames.map((month, index) => ({
-        date: month,
-        value: lastYearCounts[index] || 0,
-      }));
-    }
-
-    return { thisPeriod, lastPeriod };
+    // Monthly data for the current and the previous year
+    const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const counts = await countOrdersByDate("%Y-%m", {
+      orderDate: { $gte: new Date(`${year - 1}-01-01T00:00:00+05:30`) },
+    });
+    const monthsOf = (y: number): SalesData[] =>
+      monthNames.map((name, i) => ({ date: name, value: counts.get(`${y}-${pad(i + 1)}`) || 0 }));
+    return { thisPeriod: monthsOf(year), lastPeriod: monthsOf(year - 1) };
   } catch (error) {
     console.error("Error fetching order analytics:", error);
     return { thisPeriod: [], lastPeriod: [] };
@@ -359,52 +243,15 @@ export const getOrderAnalytics = async (
  */
 export const getTodaySales = async (): Promise<{ salesToday: number; salesLastWeekSameDay: number }> => {
   try {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const tomorrow = new Date(today);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    
-    const lastWeekSameDay = new Date(today);
-    lastWeekSameDay.setDate(lastWeekSameDay.getDate() - 7);
-    const lastWeekNextDay = new Date(lastWeekSameDay);
-    lastWeekNextDay.setDate(lastWeekNextDay.getDate() + 1);
-    
-    // Get ALL orders booked today (any status)
-    const todayOrders = await Order.aggregate([
-      {
-        $match: {
-          orderDate: { $gte: today, $lt: tomorrow },
-          isParent: { $ne: true }
-        }
-      },
-      {
-        $group: {
-          _id: null,
-          total: { $sum: { $ifNull: ["$total", 0] } }
-        }
-      }
-    ]).catch(() => []);
-    
-    // Get orders from same day last week
-    const lastWeekOrders = await Order.aggregate([
-      {
-        $match: {
-          orderDate: { $gte: lastWeekSameDay, $lt: lastWeekNextDay },
-          isParent: { $ne: true }
-        }
-      },
-      {
-        $group: {
-          _id: null,
-          total: { $sum: { $ifNull: ["$total", 0] } }
-        }
-      }
-    ]).catch(() => []);
-    
-    return {
-      salesToday: todayOrders[0]?.total || 0,
-      salesLastWeekSameDay: lastWeekOrders[0]?.total || 0
-    };
+    const { start, end } = getIndiaToday();
+    const weekEarlier = (date: Date) => new Date(date.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+    // Money received minus refunds, for orders placed on that day
+    const [salesToday, salesLastWeekSameDay] = await Promise.all([
+      getNetSales({ orderDate: { $gte: start, $lte: end } }),
+      getNetSales({ orderDate: { $gte: weekEarlier(start), $lte: weekEarlier(end) } }),
+    ]);
+    return { salesToday, salesLastWeekSameDay };
   } catch (error) {
     console.error("Error fetching today's sales:", error);
     return {
@@ -421,79 +268,7 @@ export const getTopSellers = async (
   limit: number = 10
 ): Promise<TopSeller[]> => {
   try {
-    const topSellers = await Order.aggregate([
-      {
-        $match: {
-          status: "Delivered",
-          paymentStatus: "Paid",
-          isParent: { $ne: true }
-        },
-      },
-      {
-        $unwind: "$items",
-      },
-      {
-        $lookup: {
-          from: "orderitems",
-          localField: "items",
-          foreignField: "_id",
-          as: "orderItem",
-        },
-      },
-      {
-        $unwind: {
-          path: "$orderItem",
-          preserveNullAndEmptyArrays: false,
-        },
-      },
-      {
-        $group: {
-          _id: {
-            seller: "$orderItem.seller",
-            orderId: "$_id",
-          },
-          totalRevenue: { $sum: "$orderItem.total" },
-        },
-      },
-      {
-        $group: {
-          _id: "$_id.seller",
-          totalRevenue: { $sum: "$totalRevenue" },
-          totalOrders: { $sum: 1 },
-        },
-      },
-      {
-        $sort: { totalRevenue: -1 },
-      },
-      {
-        $limit: limit,
-      },
-      {
-        $lookup: {
-          from: "sellers",
-          localField: "_id",
-          foreignField: "_id",
-          as: "seller",
-        },
-      },
-      {
-        $unwind: {
-          path: "$seller",
-          preserveNullAndEmptyArrays: false,
-        },
-      },
-      {
-        $project: {
-          sellerId: { $toString: "$_id" },
-          sellerName: "$seller.sellerName",
-          storeName: "$seller.storeName",
-          totalRevenue: { $ifNull: ["$totalRevenue", 0] },
-          totalOrders: { $ifNull: ["$totalOrders", 0] },
-        },
-      },
-    ]);
-
-    return topSellers || [];
+    return await getSellerSales(limit);
   } catch (error) {
     console.error("Error fetching top sellers:", error);
     return [];
@@ -538,17 +313,11 @@ export const getRecentOrders = async (limit: number = 10) => {
 export const getSalesByLocation = async () => {
   try {
     const salesByLocation = await Order.aggregate([
-      {
-        $match: {
-          status: "Delivered",
-          paymentStatus: "Paid",
-          isParent: { $ne: true }
-        },
-      },
+      ...paidOrderStages(),
       {
         $group: {
           _id: "$deliveryAddress.city",
-          amount: { $sum: { $ifNull: ["$total", 0] } },
+          amount: { $sum: "$netPaid" },
         },
       },
       {
@@ -557,7 +326,7 @@ export const getSalesByLocation = async () => {
       {
         $project: {
           location: { $ifNull: ["$_id", "Unknown"] },
-          amount: { $ifNull: ["$amount", 0] },
+          amount: { $round: ["$amount", 2] },
         },
       },
     ]);

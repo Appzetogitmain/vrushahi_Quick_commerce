@@ -701,7 +701,7 @@ const menuSections: MenuSection[] = [
             ),
           },
           {
-            label: "Pending Refund",
+            label: "Refunds",
             path: "/admin/orders/pending-refund",
             icon: (
               <svg

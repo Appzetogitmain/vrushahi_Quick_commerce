@@ -3,7 +3,14 @@ import Razorpay from 'razorpay';
 import crypto from 'crypto';
 import Payment from '../models/Payment';
 import Order from '../models/Order';
-import { deductRefundFromPlatformWallet } from './platformRefundService';
+import {
+    covers,
+    findRefundOrder,
+    getGatewayRefundedAmount,
+    recordGatewayRefund,
+    REFUND_LOCK,
+    REFUND_LOCK_MS,
+} from './refundTrackingService';
 import mongoose from 'mongoose';
 import { settleRiderPayout } from './riderPayoutService';
 import { findOrderNumber } from '../utils/orderNumber';
@@ -591,83 +598,35 @@ export const capturePayment = async (
     }
 };
 
-/**
- * Process refund
- */
-export const processRefund = async (
-    paymentId: string,
-    amount?: number,
-    reason?: string
-) => {
-    try {
-        const payment = await Payment.findById(paymentId);
-        if (!payment) {
-            throw new Error('Payment not found');
-        }
-
-        if (!payment.razorpayPaymentId) {
-            throw new Error('Razorpay payment ID not found');
-        }
-
-        const razorpay = getRazorpayInstance();
-
-        const refundAmount = amount || payment.amount;
-
-        const refund = await razorpay.payments.refund(payment.razorpayPaymentId, {
-            amount: Math.round(refundAmount * 100), // Amount in paise
-            notes: {
-                reason: reason || 'Order cancelled',
-            },
-        });
-
-        // Update payment record
-        payment.status = 'Refunded';
-        payment.refundAmount = refundAmount;
-        payment.refundedAt = new Date();
-        payment.refundReason = reason;
-        await payment.save();
-
-        return {
-            success: true,
-            message: 'Refund processed successfully',
-            data: {
-                refundId: refund.id,
-                amount: refundAmount,
-            },
-        };
-    } catch (error: any) {
-        console.error('Error processing refund:', error);
-        return {
-            success: false,
-            message: error.message || 'Failed to process refund',
-        };
-    }
-};
-
-/**
- * Notify admin that an order needs a manual refund (auto refund not possible)
- */
-const notifyAdminManualRefund = async (order: any, reason: string) => {
+/** Tell the admin about a refund that needs their attention */
+const notifyAdminAboutRefund = async (title: string, message: string) => {
     try {
         const { sendBroadcastNotification } = await import('./notificationService');
-        await sendBroadcastNotification(
-            "Admin",
-            "Pending Manual Refund",
-            `Order #${order.orderNumber} needs a manual refund of ₹${Number(order.total).toFixed(2)}. Auto refund failed: ${reason}`,
-            { type: "Payment", link: "/admin/orders/pending-refund", priority: "High" }
-        );
+        await sendBroadcastNotification("Admin", title, message, {
+            type: "Payment",
+            link: "/admin/orders/pending-refund",
+            priority: "High",
+        });
     } catch (err) {
-        console.error("[AutoRefund] Failed to notify admin:", err);
+        console.error("[Refund] Failed to notify admin:", err);
     }
 };
+
+/** "ORD-1-2 (main order ORD-1)" */
+const describeOrder = async (order: any) => {
+    const main = order.parentOrder ? await findOrderNumber(order.parentOrder) : null;
+    return main ? `${order.orderNumber} (main order ${main})` : order.orderNumber;
+};
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Automatically refund a cancelled/rejected online-paid order through Razorpay.
- * Safe to call multiple times: claims the order atomically before refunding.
+ * A store of a multi-store order gets back only its own total, never the whole payment.
+ * Safe to call multiple times: claims the order atomically, and asks Razorpay what was already
+ * refunded for it before sending anything.
  */
 export const autoRefundOrder = async (orderId: string) => {
-    const LOCK = 'AUTO_REFUND_IN_PROGRESS';
-
     // Atomically claim: only one process may refund this order
     const order: any = await Order.findOneAndUpdate(
         {
@@ -676,18 +635,25 @@ export const autoRefundOrder = async (orderId: string) => {
             paymentStatus: 'Paid',
             $or: [{ adminRefundReference: { $exists: false } }, { adminRefundReference: null }, { adminRefundReference: '' }],
         },
-        { $set: { adminRefundReference: LOCK } },
+        { $set: { adminRefundReference: REFUND_LOCK, refundClaimedAt: new Date() } },
         { new: true }
     );
     if (!order) return { success: false, message: 'Order not eligible or already being refunded' };
 
     const release = async (reason: string) => {
-        await Order.updateOne(
-            { _id: orderId, adminRefundReference: LOCK },
+        const released = await Order.updateOne(
+            { _id: orderId, adminRefundReference: REFUND_LOCK },
             { $set: { adminRefundReference: '', adminRefundNotes: `Auto refund failed: ${reason}` } }
         );
         console.error(`[AutoRefund] Order ${order.orderNumber}: ${reason}`);
-        await notifyAdminManualRefund(order, reason);
+        if (released.modifiedCount) {
+            const latest: any = await Order.findById(orderId);
+            const due = Number(order.total) - getGatewayRefundedAmount(latest || order);
+            await notifyAdminAboutRefund(
+                "Pending Manual Refund",
+                `Order #${await describeOrder(order)} needs a manual refund of ₹${due.toFixed(2)}. Auto refund failed: ${reason}`
+            );
+        }
         return { success: false, message: reason };
     };
 
@@ -713,51 +679,112 @@ export const autoRefundOrder = async (orderId: string) => {
             return await release('No Razorpay payment ID on order');
         }
 
-        const payment = await fetchRazorpayPayment(razorpayPaymentId);
-        if (payment.status !== 'captured') {
-            return await release(`Razorpay payment status is '${payment.status}', cannot refund`);
-        }
-        const refundablePaise = payment.amount - (payment.amount_refunded || 0);
-        const wantedPaise = Math.round(Number(order.total) * 100);
-        const amountPaise = Math.min(wantedPaise, refundablePaise);
-        if (amountPaise <= 0) {
-            return await release('Payment already fully refunded on Razorpay');
-        }
-
         const razorpay = getRazorpayInstance();
-        const refund: any = await razorpay.payments.refund(razorpayPaymentId, {
-            amount: amountPaise,
-            speed: 'normal',
-            notes: { orderId: order._id.toString(), orderNumber: order.orderNumber, reason: `Order ${order.status}` },
-        });
+        const mainOrderId = String(order.parentOrder || order._id);
+        const mainOrderNumber = order.parentOrder ? await findOrderNumber(mainOrderId) : order.orderNumber;
+        const TRIES = 3;
+        let problem = '';
 
-        await Order.updateOne(
-            { _id: orderId },
-            {
-                $set: {
-                    adminRefundStatus: 'Refunded',
-                    paymentStatus: 'Refunded',
-                    adminRefundReference: refund.id,
-                    adminRefundAmount: amountPaise / 100,
-                    adminRefundedAt: new Date(),
-                    adminRefundNotes: `Auto refunded ₹${(amountPaise / 100).toFixed(2)} via Razorpay`,
-                },
+        // The last round only looks whether the last try got through
+        for (let attempt = 1; attempt <= TRIES + 1; attempt++) {
+            if (attempt > 1) await wait(2000);
+
+            const payment = await fetchRazorpayPayment(razorpayPaymentId);
+            if (payment.status !== 'captured' && payment.status !== 'refunded') {
+                return await release(`Razorpay payment status is '${payment.status}', cannot refund`);
             }
-        );
-        await Payment.updateOne(
-            { razorpayPaymentId },
-            { $set: { status: 'Refunded', refundAmount: amountPaise / 100, refundedAt: new Date(), refundReason: `Order ${order.status}` } }
-        );
 
-        // The refund itself went through, so a problem here must not mark it as failed
-        await deductRefundFromPlatformWallet({
-            orderId, amount: amountPaise / 100, source: 'gateway', key: refund.id, paymentId: razorpayPaymentId,
-        }).catch((err) => console.error(`[AutoRefund] Order ${order.orderNumber}: refund ${refund.id} not deducted from the admin wallet:`, err));
+            // What this payment already gave back: an earlier try may have gone through unnoticed
+            let refundedPaise = 0;
+            let lastRefundId = '';
+            const sent: any = await razorpay.payments.fetchMultipleRefund(razorpayPaymentId, { count: 100 });
+            for (const refund of sent?.items || []) {
+                if (refund.status === 'failed') continue;
+                const { order: owner } = await findRefundOrder({ ...refund, payment_id: razorpayPaymentId });
+                if (!owner) {
+                    return await release(
+                        `Refund ${refund.id} of ₹${(refund.amount / 100).toFixed(2)} on this payment names no store order. Check in Razorpay whether it was for this one`
+                    );
+                }
+                if (String(owner._id) !== String(order._id)) continue;
+                await recordGatewayRefund(orderId, { ...refund, payment_id: razorpayPaymentId });
+                refundedPaise += refund.amount;
+                lastRefundId = refund.id;
+            }
 
-        console.log(`[AutoRefund] Order ${order.orderNumber} refunded ₹${amountPaise / 100} (${refund.id})`);
-        return { success: true, message: 'Refund initiated', data: { refundId: refund.id, amount: amountPaise / 100 } };
+            const duePaise = Math.round(Number(order.total) * 100) - refundedPaise;
+            if (covers(refundedPaise / 100, Number(order.total))) {
+                console.log(`[AutoRefund] Order ${order.orderNumber} is refunded (${lastRefundId})`);
+                return { success: true, message: 'Refund initiated', data: { refundId: lastRefundId, amount: refundedPaise / 100 } };
+            }
+            if (attempt > TRIES) break;
+
+            const amountPaise = Math.min(duePaise, payment.amount - (payment.amount_refunded || 0));
+            if (!covers(amountPaise / 100, duePaise / 100)) {
+                return await release(`Only ₹${(Math.max(0, amountPaise) / 100).toFixed(2)} of this payment is left to refund`);
+            }
+
+            let refund: any;
+            try {
+                refund = await razorpay.payments.refund(razorpayPaymentId, {
+                    amount: amountPaise,
+                    speed: 'normal',
+                    notes: {
+                        orderId: order._id.toString(),
+                        storeOrderNumber: order.orderNumber,
+                        mainOrderId,
+                        mainOrderNumber,
+                        reason: `Order ${order.status}`,
+                    },
+                });
+            } catch (error: any) {
+                problem = error?.error?.description || error?.message || 'Razorpay refund error';
+                // Try again when another store's refund is being processed, or when it is unknown whether this one went through
+                const isRefused = error?.statusCode >= 400 && error.statusCode < 500 && error.statusCode !== 429;
+                if (isRefused && !/in progress|try again/i.test(problem)) return await release(problem);
+                console.warn(`[AutoRefund] Order ${order.orderNumber}: ${problem}, checking again`);
+                continue;
+            }
+
+            try {
+                const { isFailed } = await recordGatewayRefund(orderId, { ...refund, payment_id: razorpayPaymentId, amount: amountPaise });
+                if (isFailed) return await release(`Razorpay could not complete refund ${refund.id}`);
+            } catch (error) {
+                // The money is on its way: keep the order locked, recoverStuckRefunds saves it later
+                console.error(`[AutoRefund] Order ${order.orderNumber}: refund ${refund.id} was sent but not saved:`, error);
+                return { success: true, message: 'Refund sent, not saved yet', data: { refundId: refund.id, amount: amountPaise / 100 } };
+            }
+            console.log(`[AutoRefund] Order ${order.orderNumber} refunded ₹${amountPaise / 100} (${refund.id})`);
+            return { success: true, message: 'Refund initiated', data: { refundId: refund.id, amount: amountPaise / 100 } };
+        }
+        return await release(problem);
     } catch (error: any) {
-        return await release(error?.error?.description || error?.message || 'Razorpay refund error');
+        const reason = error?.error?.description || error?.message || 'Razorpay refund error';
+        return await release(`${reason}. Check in Razorpay that nothing was refunded before sending it by hand`);
+    }
+};
+
+/** Finish refunds that were cut off, for example by a server restart */
+export const recoverStuckRefunds = async () => {
+    const now = Date.now();
+    const stuck = await Order.find({
+        adminRefundStatus: 'Pending',
+        paymentStatus: 'Paid',
+        $or: [
+            { adminRefundReference: REFUND_LOCK, refundClaimedAt: { $lt: new Date(now - REFUND_LOCK_MS) } },
+            { adminRefundReference: '', refundClaimedAt: { $exists: false }, refundRequestedAt: { $lt: new Date(now - 60 * 1000) } },
+        ],
+    }).select('adminRefundReference refundClaimedAt').limit(50).lean();
+
+    for (const order of stuck as any[]) {
+        if (order.adminRefundReference === REFUND_LOCK) {
+            const freed = await Order.updateOne(
+                { _id: order._id, adminRefundReference: REFUND_LOCK, refundClaimedAt: order.refundClaimedAt },
+                { $set: { adminRefundReference: '' } }
+            );
+            if (!freed.modifiedCount) continue;
+        }
+        await autoRefundOrder(String(order._id));
     }
 };
 
@@ -821,7 +848,13 @@ export const handleWebhook = async (
                 break;
 
             case 'refund.created':
-                await handleRefundCreated(body.payload.refund.entity);
+            case 'refund.processed':
+            case 'refund.failed': {
+                const refund = body.payload.refund.entity;
+                const status = event === 'refund.created' ? refund.status : event.replace('refund.', '');
+                await handleRefundEvent({ ...refund, status });
+                break;
+            }
                 break;
 
             default:
@@ -873,7 +906,7 @@ const handlePaymentCaptured = async (payload: any, io?: any) => {
 
         if (order) {
             // Customer checkout payment; /verify handles the full capture flow
-            if (order.paymentStatus === "Paid") {
+            if (order.paymentStatus === "Paid" || order.paymentStatus === "Refunded") {
                 return;
             }
 
@@ -1037,50 +1070,30 @@ const handlePaymentFailed = async (payload: any) => {
     }
 };
 
-const handleRefundCreated = async (payload: any) => {
-    try {
-        const razorpayPaymentId = payload.payment_id;
+/** Save a refund, or what became of it, on the store order it belongs to. Errors make Razorpay send it again. */
+const handleRefundEvent = async (refund: any) => {
+    const { order, storeCount } = await findRefundOrder(refund);
+    const amount = (refund.amount / 100).toFixed(2);
 
-        // Find payment record
-        const payment = await Payment.findOne({ razorpayPaymentId });
+    if (!order) {
+        console.warn(`[Refund] ${refund.id} on payment ${refund.payment_id} matches no store order`);
+        if (storeCount < 2) return;
+        // Made in the Razorpay dashboard without saying for which store; tell the admin once
+        const Notification = (await import('../models/Notification')).default;
+        if (await Notification.exists({ recipientType: 'Admin', message: { $regex: refund.id } })) return;
+        const store: any = await Order.findOne({ paymentId: refund.payment_id, isParent: { $ne: true } }).select('parentOrder');
+        await notifyAdminAboutRefund(
+            "Refund Without Store Order",
+            `Refund ${refund.id} of ₹${amount} for main order #${await findOrderNumber(store.parentOrder)} does not say which of its ${storeCount} stores it is for, so no order was updated.`
+        );
+        return;
+    }
 
-        if (payment) {
-            payment.status = 'Refunded';
-            payment.refundAmount = payload.amount / 100; // Convert from paise
-            payment.refundedAt = new Date();
-            await payment.save();
-        }
-
-        // Auto refunds carry the orderId in notes; otherwise only map when exactly one order uses this payment
-        let targetOrderId = payload.notes?.orderId;
-        if (!targetOrderId) {
-            const orders = await Order.find({ paymentId: razorpayPaymentId, isParent: { $ne: true } }).select('_id').limit(2);
-            if (orders.length === 1) targetOrderId = orders[0]._id;
-            else if (!orders.length && payment) targetOrderId = payment.order;
-        }
-
-        if (targetOrderId) {
-            await Order.updateOne(
-                { _id: targetOrderId, adminRefundStatus: { $ne: 'Refunded' } },
-                {
-                    $set: {
-                        paymentStatus: 'Refunded',
-                        adminRefundStatus: 'Refunded',
-                        adminRefundReference: payload.id,
-                        adminRefundAmount: payload.amount / 100,
-                        adminRefundedAt: new Date(),
-                    },
-                }
-            );
-            await deductRefundFromPlatformWallet({
-                orderId: String(targetOrderId),
-                amount: payload.amount / 100,
-                source: 'gateway',
-                key: payload.id,
-                paymentId: razorpayPaymentId,
-            });
-        }
-    } catch (error) {
-        console.error('Error handling refund created:', error);
+    const { failedNow } = await recordGatewayRefund(String(order._id), refund);
+    if (failedNow) {
+        await notifyAdminAboutRefund(
+            "Refund Failed",
+            `Razorpay could not complete refund ${refund.id} of ₹${amount} for order #${await describeOrder(order)}.`
+        );
     }
 };

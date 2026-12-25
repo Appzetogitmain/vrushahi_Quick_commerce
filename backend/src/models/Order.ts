@@ -142,6 +142,18 @@ export interface IOrder extends Document {
   adminRefundAmount?: number;
   adminRefundedAt?: Date;
   adminRefundNotes?: string;
+  /** Every Razorpay refund of this store order, also those that failed */
+  gatewayRefunds?: {
+    refundId: string;
+    paymentId: string;
+    amount: number;
+    status: "pending" | "processed" | "failed";
+    createdAt?: Date;
+    updatedAt?: Date;
+  }[];
+  /** When the automatic refund was asked for, and when it was started */
+  refundRequestedAt?: Date;
+  refundClaimedAt?: Date;
 
   createdAt: Date;
   updatedAt: Date;
@@ -510,6 +522,23 @@ const OrderSchema = new Schema<IOrder>(
       type: String,
       default: "",
     },
+    gatewayRefunds: [
+      {
+        _id: false,
+        refundId: { type: String, required: true },
+        paymentId: { type: String },
+        amount: { type: Number, required: true },
+        status: { type: String, enum: ["pending", "processed", "failed"], default: "pending" },
+        createdAt: { type: Date },
+        updatedAt: { type: Date },
+      },
+    ],
+    refundRequestedAt: {
+      type: Date,
+    },
+    refundClaimedAt: {
+      type: Date,
+    },
   },
   {
     timestamps: true,
@@ -528,9 +557,17 @@ OrderSchema.pre("validate", async function (this: IOrder, next) {
 // Pre-save hook to trigger manual refund tracking for online paid orders
 OrderSchema.pre("save", function (next) {
   const order = this as any;
-  if (order.isModified("status") && ["Cancelled", "Rejected", "Failed"].includes(order.status)) {
-    if (order.paymentMethod === "Online" && order.paymentStatus === "Paid" && order.adminRefundStatus === "Not Applicable") {
+  const isCancelled = ["Cancelled", "Rejected", "Failed"].includes(order.status);
+  // A store order can also be cancelled before the payment for all stores arrives
+  if (isCancelled && (order.isModified("status") || order.isModified("paymentStatus"))) {
+    // Part of the amount may have been refunded before; the rest is still due
+    const isPartlyRefunded = order.adminRefundStatus === "Refunded" && order.adminRefundAmount < order.total - 0.05;
+    if (order.paymentMethod === "Online" && order.paymentStatus === "Paid" && (order.adminRefundStatus === "Not Applicable" || isPartlyRefunded)) {
       order.adminRefundStatus = "Pending";
+      order.adminRefundReference = "";
+      order.adminRefundNotes = "";
+      order.refundRequestedAt = new Date();
+      order.refundClaimedAt = undefined;
       // Auto-refund via Razorpay runs after the save commits (see post-save hook)
       order.$locals.triggerAutoRefund = true;
     }
@@ -572,6 +609,8 @@ OrderSchema.index({ customer: 1, orderDate: -1 });
 OrderSchema.index({ status: 1 });
 OrderSchema.index({ orderDate: -1 });
 OrderSchema.index({ deliveryBoy: 1 });
+OrderSchema.index({ paymentId: 1 }, { sparse: true });
+OrderSchema.index({ "gatewayRefunds.refundId": 1 }, { sparse: true });
 
 const Order = (mongoose.models.Order as mongoose.Model<IOrder>) || mongoose.model<IOrder>("Order", OrderSchema);
 

@@ -31,6 +31,9 @@ export interface GetCustomersParams {
   limit?: number;
   status?: "Active" | "Inactive";
   search?: string;
+  /** Registered on or after / on or before this day (YYYY-MM-DD) */
+  dateFrom?: string;
+  dateTo?: string;
   sortBy?: string;
   sortOrder?: "asc" | "desc";
 }

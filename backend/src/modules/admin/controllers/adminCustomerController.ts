@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { getStatsOfCustomer, orderTotalStages, paidOrderStages } from "../../../services/orderStatsService";
 import { Request, Response } from "express";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import Customer from "../../../models/Customer";
@@ -7,6 +8,17 @@ import Order from "../../../models/Order";
 /**
  * Get all customers with filters
  */
+const CUSTOMER_SORT_FIELDS: Record<string, string> = {
+  id: "_id",
+  name: "name",
+  email: "email",
+  phone: "phone",
+  registrationDate: "registrationDate",
+  status: "status",
+  totalOrders: "totalOrders",
+  totalSpent: "totalSpent",
+};
+
 export const getAllCustomers = asyncHandler(
   async (req: Request, res: Response) => {
     const {
@@ -14,6 +26,8 @@ export const getAllCustomers = asyncHandler(
       limit = 10,
       status,
       search,
+      dateFrom,
+      dateTo,
       sortBy = "registrationDate",
       sortOrder = "desc",
     } = req.query;
@@ -21,6 +35,14 @@ export const getAllCustomers = asyncHandler(
     const query: any = { status: { $ne: "Deleted" } };
 
     if (status) query.status = status;
+    // Whole days in India, both included (YYYY-MM-DD)
+    const isDay = (value: unknown) => /^\d{4}-\d{2}-\d{2}$/.test(String(value));
+    if (isDay(dateFrom) || isDay(dateTo)) {
+      query.registrationDate = {
+        ...(isDay(dateFrom) && { $gte: new Date(`${dateFrom}T00:00:00.000+05:30`) }),
+        ...(isDay(dateTo) && { $lte: new Date(`${dateTo}T23:59:59.999+05:30`) }),
+      };
+    }
     if (search) {
       query.$or = [
         { name: { $regex: search as string, $options: "i" } },
@@ -30,45 +52,55 @@ export const getAllCustomers = asyncHandler(
       ];
     }
 
-    const sort: any = {};
-    sort[sortBy as string] = sortOrder === "asc" ? 1 : -1;
-
-    const skip = (parseInt(page as string) - 1) * parseInt(limit as string);
+    const pageNumber = Math.max(1, parseInt(page as string) || 1);
+    const pageSize = Math.max(1, parseInt(limit as string) || 10);
+    const sortField = CUSTOMER_SORT_FIELDS[sortBy as string] || "registrationDate";
+    const direction = sortOrder === "asc" ? 1 : -1;
+    // _id keeps equal values in the same order on every page
+    const pageStages: any[] = [
+      { $sort: { [sortField]: direction, ...(sortField !== "_id" && { _id: direction }) } },
+      { $skip: (pageNumber - 1) * pageSize },
+      { $limit: pageSize },
+    ];
+    // Order totals come from the orders, not from the customer
+    const statsStages: any[] = [
+      {
+        $lookup: {
+          from: Order.collection.name,
+          localField: "_id",
+          foreignField: "customer",
+          pipeline: [...paidOrderStages(), ...orderTotalStages(null)],
+          as: "orderStats",
+        },
+      },
+      {
+        $set: {
+          totalOrders: { $ifNull: [{ $first: "$orderStats.totalOrders" }, 0] },
+          totalSpent: { $ifNull: [{ $first: "$orderStats.totalSpent" }, 0] },
+        },
+      },
+      { $unset: "orderStats" },
+    ];
+    const sortsByStats = sortField === "totalOrders" || sortField === "totalSpent";
 
     const [customers, total] = await Promise.all([
-      Customer.find(query)
-        .sort(sort)
-        .skip(skip)
-        .limit(parseInt(limit as string))
-        .lean(),
+      Customer.aggregate([
+        { $match: query },
+        // Work out the totals of every customer only when sorting by them
+        ...(sortsByStats ? [...statsStages, ...pageStages] : [...pageStages, ...statsStages]),
+      ]).collation({ locale: "en", strength: 2 }), // sort names without regard to upper or lower case
       Customer.countDocuments(query),
     ]);
-
-    // Calculate actual totalOrders and totalSpent from Orders collection
-    const customerIds = customers.map(c => c._id);
-    const customerStats = await Order.aggregate([
-      { $match: { customer: { $in: customerIds } } },
-      { $group: { _id: "$customer", totalOrders: { $sum: 1 }, totalSpent: { $sum: "$total" } } }
-    ]);
-
-    const formattedCustomers = customers.map(customer => {
-      const stats = customerStats.find(s => s._id?.toString() === customer._id?.toString());
-      return {
-        ...customer,
-        totalOrders: stats ? stats.totalOrders : 0,
-        totalSpent: stats ? stats.totalSpent : 0,
-      };
-    });
 
     return res.status(200).json({
       success: true,
       message: "Customers fetched successfully",
-      data: formattedCustomers,
+      data: customers,
       pagination: {
-        page: parseInt(page as string),
-        limit: parseInt(limit as string),
+        page: pageNumber,
+        limit: pageSize,
         total,
-        pages: Math.ceil(total / parseInt(limit as string)),
+        pages: Math.ceil(total / pageSize),
       },
     });
   }
@@ -93,7 +125,7 @@ export const getCustomerById = asyncHandler(
     return res.status(200).json({
       success: true,
       message: "Customer fetched successfully",
-      data: customer,
+      data: { ...customer.toObject(), ...(await getStatsOfCustomer(customer._id)) },
     });
   }
 );
@@ -142,7 +174,7 @@ export const getCustomerOrders = asyncHandler(
     const { id } = req.params;
     const { page = 1, limit = 10, status } = req.query;
 
-    const query: any = { customer: id };
+    const query: any = { customer: id, isParent: { $ne: true } }; // one entry per store, like the other order lists
     if (status) query.status = status;
 
     const skip = (parseInt(page as string) - 1) * parseInt(limit as string);
