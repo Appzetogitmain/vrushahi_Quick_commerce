@@ -43,9 +43,9 @@ export default function SellerTermsConditions() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-blue-50 via-slate-50 to-indigo-50 flex flex-col font-sans pb-20">
-      {/* Top Header */}
-      <div className="bg-white/80 backdrop-blur-md border-b border-blue-100/50 pb-4 pt-6 px-6 flex items-center gap-4 sticky top-0 z-10 shadow-sm">
+    <div className="fixed inset-0 bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-blue-50 via-slate-50 to-indigo-50 flex flex-col font-sans">
+      {/* Header stays in place while the content below scrolls */}
+      <div className="shrink-0 bg-white border-b border-blue-100/50 pb-4 pt-[calc(1.5rem+var(--status-bar-height))] px-6 flex items-center gap-4 z-10 shadow-sm">
         <button
           onClick={handleBack}
           aria-label="Go back"
@@ -63,7 +63,8 @@ export default function SellerTermsConditions() {
       </div>
 
       {/* Content Area */}
-      <div className="flex-1 max-w-3xl w-full mx-auto px-6 py-8">
+      <div className="flex-1 min-h-0 overflow-y-auto">
+        <div className="max-w-3xl w-full mx-auto px-6 pt-8 pb-20">
         <div className="bg-white rounded-[2rem] border border-blue-100/50 shadow-[0_15px_30px_rgba(0,0,0,0.02)] p-6 sm:p-10">
           {loading ? (
             <div className="flex flex-col items-center justify-center py-24">
@@ -101,6 +102,7 @@ export default function SellerTermsConditions() {
               <p className="text-neutral-500 font-medium">Terms & Conditions are currently unavailable.</p>
             </div>
           )}
+        </div>
         </div>
       </div>
     </div>

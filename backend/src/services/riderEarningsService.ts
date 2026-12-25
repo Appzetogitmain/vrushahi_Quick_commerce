@@ -9,6 +9,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const getIndiaDay = (date: Date = new Date()): string =>
   new Date(date.getTime() + INDIA_OFFSET_MS).toISOString().slice(0, 10);
 
+/** Date and time in India (YYYY-MM-DD HH:mm:ss) */
+export const getIndiaDateTime = (date: Date): string =>
+  new Date(date.getTime() + INDIA_OFFSET_MS).toISOString().replace("T", " ").slice(0, 19);
+
 /** First and last moment of today in India */
 export const getIndiaToday = () => {
   const start = new Date(new Date(`${getIndiaDay()}T00:00:00.000Z`).getTime() - INDIA_OFFSET_MS);

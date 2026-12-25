@@ -254,9 +254,8 @@ export default function DeliveryOrderDetail() {
                 ? await markCashPaid(id, otpValue)
                 : await verifyDeliveryOtp(id, otpValue);
             alert(result.message || 'OTP verified successfully. Order marked as delivered.');
-            await fetchOrder(); // Refresh order data
-            setShowOtpInput(false);
-            setOtpValue('');
+            // Replace this page, so Back doesn't return to the finished order
+            navigate('/delivery', { replace: true });
         } catch (err: any) {
             alert(err.message || 'Failed to verify OTP');
         } finally {

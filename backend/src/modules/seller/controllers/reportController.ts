@@ -1,7 +1,9 @@
 // @ts-nocheck
 import { Request, Response } from "express";
+import Order from "../../../models/Order";
 import OrderItem from "../../../models/OrderItem";
 import { asyncHandler } from "../../../utils/asyncHandler";
+import { getIndiaDateTime } from "../../../services/riderEarningsService";
 
 /**
  * Turn a stored OrderItem.variation into a short, human-readable label.
@@ -64,17 +66,24 @@ export const getSalesReport = asyncHandler(
         // Build query - filter by authenticated seller
         const query: any = { seller: sellerId };
 
-        // Date range filter
+        // Cancelled and rejected orders are not sales. The order has to be checked:
+        // its items usually keep their old status when it is cancelled.
+        const sellerOrderIds = await OrderItem.distinct("order", { seller: sellerId });
+        const cancelledOrderIds = await Order.distinct("_id", {
+            _id: { $in: sellerOrderIds },
+            status: { $in: ["Cancelled", "Rejected"] },
+        });
+        query.order = { $nin: cancelledOrderIds };
+        query.status = { $ne: "Cancelled" };
+
+        // Date range filter (whole days in India)
         if (fromDate || toDate) {
             query.createdAt = {};
             if (fromDate) {
-                query.createdAt.$gte = new Date(fromDate as string);
+                query.createdAt.$gte = new Date(`${fromDate}T00:00:00.000+05:30`);
             }
             if (toDate) {
-                // Set to end of day
-                const endDay = new Date(toDate as string);
-                endDay.setHours(23, 59, 59, 999);
-                query.createdAt.$lte = endDay;
+                query.createdAt.$lte = new Date(`${toDate}T23:59:59.999+05:30`);
             }
         }
 
@@ -116,7 +125,7 @@ export const getSalesReport = asyncHandler(
             product: item.productName,
             variant: resolveVariantLabel(item),
             total: item.total,
-            date: item.createdAt.toISOString().replace("T", " ").split(".")[0], // YYYY-MM-DD HH:mm:ss
+            date: getIndiaDateTime(item.createdAt),
         }));
 
         return res.status(200).json({

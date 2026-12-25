@@ -48,13 +48,13 @@ export default function DeliverySellersInRange() {
         <div className="flex items-center mb-6">
           <button
             onClick={() => navigate(-1)}
-            className="mr-3 p-2 hover:bg-neutral-200 rounded-full transition-colors bg-white shadow-sm border border-neutral-200"
+            className="mr-3 shrink-0 p-2 hover:bg-neutral-200 rounded-full transition-colors bg-white shadow-sm border border-neutral-200"
           >
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M15 18L9 12L15 6" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
-          <div>
+          <div className="min-w-0">
             <h2 className="text-neutral-900 text-xl font-bold">Sellers in Range</h2>
             <p className="text-xs text-neutral-500">Showing stores that include your current location</p>
           </div>
@@ -104,19 +104,19 @@ export default function DeliverySellersInRange() {
                 className="bg-white rounded-2xl p-4 shadow-sm border border-neutral-100 hover:border-teal-200 transition-all group"
               >
                 <div className="flex items-start justify-between">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2 mb-1">
-                      <h3 className="text-neutral-900 font-bold text-base">{seller.storeName}</h3>
-                      <span className="px-2 py-0.5 bg-teal-50 text-teal-600 text-[10px] font-bold rounded-full border border-teal-100">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1">
+                      <h3 className="min-w-0 text-neutral-900 font-bold text-base break-words">{seller.storeName}</h3>
+                      <span className="shrink-0 px-2 py-0.5 bg-teal-50 text-teal-600 text-[10px] font-bold rounded-full border border-teal-100">
                         IN RANGE
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5 text-neutral-500 text-xs mb-2">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <div className="flex items-start gap-1.5 text-neutral-500 text-xs mb-2">
+                      <svg className="shrink-0 mt-px" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                         <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
                         <circle cx="12" cy="10" r="3" />
                       </svg>
-                      <span className="truncate">{seller.address || 'Address not available'}</span>
+                      <span className="min-w-0 break-words">{seller.address || 'Address not available'}</span>
                     </div>
 
                     <div className="flex items-center gap-4 mt-3 pt-3 border-t border-neutral-50">
@@ -135,7 +135,7 @@ export default function DeliverySellersInRange() {
                     </div>
                   </div>
 
-                  <div className="ml-4">
+                  <div className="ml-4 shrink-0">
                     <div className="w-12 h-12 bg-neutral-50 rounded-xl flex items-center justify-center text-teal-600 group-hover:bg-teal-50 transition-colors">
                       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                         <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />

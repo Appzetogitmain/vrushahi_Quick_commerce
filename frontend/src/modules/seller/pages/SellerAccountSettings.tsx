@@ -794,20 +794,6 @@ const SellerAccountSettings = () => {
                           <InputGroup label="Full Name" name="sellerName" value={sellerData.sellerName} onChange={handleInputChange} disabled={!isEditing} autoComplete="name" />
                           <InputGroup label="Email Address" name="email" value={sellerData.email} onChange={handleInputChange} disabled={!isEditing} type="email" autoComplete="email" />
                           <InputGroup label="Mobile Number" name="mobile" value={sellerData.mobile} onChange={handleInputChange} disabled={!isEditing} type="tel" autoComplete="tel" />
-
-                          <div className="space-y-1.5">
-                            <label className="text-sm font-semibold text-gray-700 ml-1">Password</label>
-                            <div className="relative">
-                              <input
-                                type="password"
-                                autoComplete="new-password"
-                                placeholder="••••••••"
-                                disabled={!isEditing}
-                                className="w-full px-4 py-2.5 rounded-lg border border-gray-300 focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 outline-none disabled:bg-gray-50/50 disabled:text-gray-500 transition-all placeholder:text-gray-300"
-                              />
-                            </div>
-                            {isEditing && <p className="text-xs text-gray-400 ml-1">Leave blank to keep current password</p>}
-                          </div>
                         </div>
 
                         {/* Danger Zone */}

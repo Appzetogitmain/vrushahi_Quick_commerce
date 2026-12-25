@@ -2,6 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { getSalesReport, SalesReport } from '../../../services/api/reportService';
 
+// Today on the seller's own clock (YYYY-MM-DD); toISOString() would give the UTC day
+const getToday = () => new Date().toLocaleDateString('en-CA');
+
 export default function SellerSalesReport() {
     const [reports, setReports] = useState<SalesReport[]>([]);
     const [loading, setLoading] = useState(true);
@@ -122,7 +125,7 @@ export default function SellerSalesReport() {
                                 <input
                                     type="date"
                                     value={fromDate}
-                                    max={toDate || new Date().toISOString().split("T")[0]}
+                                    max={toDate || getToday()}
                                     onChange={(e) => {
                                         const newFrom = e.target.value;
                                         if (toDate && newFrom && newFrom > toDate) return;
@@ -135,7 +138,7 @@ export default function SellerSalesReport() {
                                     type="date"
                                     value={toDate}
                                     min={fromDate}
-                                    max={new Date().toISOString().split("T")[0]}
+                                    max={getToday()}
                                     onChange={(e) => {
                                         const newTo = e.target.value;
                                         if (fromDate && newTo && newTo < fromDate) return;
@@ -191,7 +194,7 @@ export default function SellerSalesReport() {
                                     const link = document.createElement('a');
                                     const url = URL.createObjectURL(blob);
                                     link.setAttribute('href', url);
-                                    link.setAttribute('download', `sales_report_${new Date().toISOString().split('T')[0]}.csv`);
+                                    link.setAttribute('download', `sales_report_${getToday()}.csv`);
                                     link.style.visibility = 'hidden';
                                     document.body.appendChild(link);
                                     link.click();

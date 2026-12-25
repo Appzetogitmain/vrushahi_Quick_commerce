@@ -606,8 +606,8 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
                 <ImageIcon className="mr-2 text-teal-600" size={20} />
                 Product Media
               </h3>
-              <div className="bg-purple-100 text-purple-700 px-3 py-2 rounded-lg text-xs font-semibold mt-1 mb-3 inline-flex items-center w-max border border-purple-200">
-                <Info size={14} className="mr-1.5 flex-shrink-0" />
+              <div className="bg-purple-100 text-purple-700 px-3 py-2 rounded-lg text-xs font-semibold mt-1 mb-3 flex items-start w-fit max-w-full border border-purple-200">
+                <Info size={14} className="mr-1.5 mt-px flex-shrink-0" />
                 Recommended: 800x800px (1:1 ratio) with white background. Max 1MB.
               </div>
               <div className="grid grid-cols-1 md:grid-cols-4 gap-6">

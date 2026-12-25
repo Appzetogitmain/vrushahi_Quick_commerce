@@ -35,12 +35,13 @@ export default function SellerSupport() {
   }, []);
 
   return (
-    <div className="p-4 sm:p-6 bg-gray-50 min-h-screen">
-      <div className="max-w-4xl mx-auto">
-        <div className="flex items-center gap-4 mb-6">
+    <div className="fixed inset-0 bg-gray-50 flex flex-col">
+      {/* Header stays in place while the content below scrolls */}
+      <div className="shrink-0 bg-white border-b border-gray-200 shadow-sm z-10 px-4 sm:px-6 pb-4 pt-[calc(1rem+var(--status-bar-height))]">
+        <div className="max-w-4xl mx-auto flex items-center gap-4">
           <button
             onClick={() => navigate(-1)}
-            className="p-2.5 rounded-full bg-white border border-gray-200 text-gray-600 hover:bg-teal-50 hover:text-teal-600 transition-all active:scale-95 shadow-sm"
+            className="shrink-0 p-2.5 rounded-full bg-white border border-gray-200 text-gray-600 hover:bg-teal-50 hover:text-teal-600 transition-all active:scale-95 shadow-sm"
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M15 18L9 12L15 6" />
@@ -53,7 +54,10 @@ export default function SellerSupport() {
             </p>
           </div>
         </div>
+      </div>
 
+      <div className="flex-1 min-h-0 overflow-y-auto">
+        <div className="max-w-4xl mx-auto p-4 sm:p-6 pb-20 sm:pb-20">
         {/* Top Info Banner */}
         <div className="bg-gradient-to-r from-teal-600 to-emerald-600 rounded-3xl p-6 sm:p-8 text-white mb-8 shadow-lg relative overflow-hidden">
           <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full blur-2xl -mr-10 -mt-10" />
@@ -119,6 +123,7 @@ export default function SellerSupport() {
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   );
