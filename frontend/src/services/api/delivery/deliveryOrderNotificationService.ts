@@ -20,6 +20,8 @@ export interface OrderNotificationData {
     createdAt: string;
     expiresAt?: string;
     type?: 'ORDER' | 'RETURN';
+    /** When this device received it live */
+    receivedAt?: number;
 }
 
 /**
@@ -50,8 +52,31 @@ export interface ReturnNotificationData {
     images: string[];
     expectedEarning: number;
     createdAt: string;
+    expiresAt?: string;
     type?: 'RETURN';
 }
+
+/** A return pickup in the shape the popup queue uses */
+export const toReturnNotification = (data: ReturnNotificationData): OrderNotificationData => {
+    const earning = data.expectedEarning || 20;
+    return {
+        ...data,
+        orderId: data.returnId,
+        total: earning,
+        subtotal: earning,
+        shipping: 0,
+        expectedEarning: earning,
+        createdAt: data.createdAt || new Date().toISOString(),
+        images: data.images || [],
+        type: 'RETURN',
+    } as OrderNotificationData;
+};
+
+/** Return pickups this rider can still accept or reject */
+export const getAvailableReturns = async (): Promise<OrderNotificationData[]> => {
+    const response = await api.get('/delivery/orders/available-returns');
+    return (response.data?.data || []).map(toReturnNotification);
+};
 
 export interface AcceptOrderResponse {
     success: boolean;

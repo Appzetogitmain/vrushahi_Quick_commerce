@@ -264,7 +264,7 @@ export default function OrderNotificationCard({
                             {isReturn ? 'New Return Pickup!' : 'New Order!'}
                         </h3>
                     </div>
-                    {!isReturn && notification.expiresAt && (
+                    {notification.expiresAt && (
                         <OfferCountdown
                             expiresAt={notification.expiresAt}
                             onExpire={() => onExpire?.(notification.orderId)}

@@ -20,7 +20,7 @@ import { canChangeOrderStatus, getStatusChangeError, saveIfStatusIs } from "../.
 import { getOrderEtas, requestPickupOtp } from "../../../services/riderTrackingService";
 import { sendNotification, sendOrderStatusNotification } from "../../../services/notificationService";
 import Return from "../../../models/Return";
-import { handleReturnPickupAcceptance, handleReturnPickupRejection } from "../../../services/returnNotificationService";
+import { getAvailableReturnPickups, handleReturnPickupAcceptance, handleReturnPickupRejection } from "../../../services/returnNotificationService";
 import AppSettings from "../../../models/AppSettings";
 import { getAvailableOrdersForRider } from "../../../services/orderNotificationService";
 import Delivery from "../../../models/Delivery";
@@ -218,6 +218,14 @@ export const getAvailableOrders = asyncHandler(async (req: Request, res: Respons
 });
 
 /**
+ * Return pickups still open for this rider to accept or reject
+ */
+export const getAvailableReturns = asyncHandler(async (req: Request, res: Response) => {
+    const returns = await getAvailableReturnPickups(String(req.user?.userId));
+    return res.status(200).json({ success: true, data: returns });
+});
+
+/**
  * Get Specific Order Details
  */
 export const getOrderDetails = asyncHandler(async (req: Request, res: Response) => {
@@ -336,7 +344,8 @@ export const getReturnOrders = asyncHandler(async (req: Request, res: Response) 
     ]);
 
     // Items this rider collects from customers; the ones still to do come first
-    const isOpen = (r: any) => ["Assigned", "Picked Up"].includes(r.pickupStatus);
+    const isOpen = (r: any) =>
+        r.pickupStatus === "Picked Up" || (r.pickupStatus === "Assigned" && r.status === "Approved");
     const formattedPickups = returnPickups
         .filter((r: any) => r.order)
         .sort((a: any, b: any) => Number(isOpen(b)) - Number(isOpen(a)))
@@ -348,7 +357,8 @@ export const getReturnOrders = asyncHandler(async (req: Request, res: Response) 
                 orderId: getOrderNumber(r.order),
                 customerName: r.order.customerName,
                 customerPhone: r.order.customerPhone,
-                status: r.pickupStatus,
+                // Rejected before the rider collected it: nothing to pick up any more
+                status: r.status === "Rejected" && r.pickupStatus === "Assigned" ? "Cancelled" : r.pickupStatus,
                 address: `${r.order.deliveryAddress?.address || ''}, ${r.order.deliveryAddress?.city || ''}`,
                 items: mapOrderItems([{ ...r.orderItem, quantity: r.quantity, total: amount }]),
                 totalAmount: amount,

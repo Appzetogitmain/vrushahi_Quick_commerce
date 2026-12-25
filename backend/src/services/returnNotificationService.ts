@@ -24,14 +24,61 @@ const NO_RIDER_TEXT = {
     not_accepted: 'No rider accepted it in time.',
 };
 
-export interface ReturnNotificationState {
-    returnId: string;
-    notifiedDeliveryBoys: Set<string>;
-    rejectedDeliveryBoys: Set<string>;
-    acceptedBy: string | null;
+/** A pickup riders can still accept */
+const OPEN_OFFER = { status: 'Approved', deliveryBoy: null, pickupStatus: 'Pending' };
+
+const populateOffer = (query: any) =>
+    query
+        .populate('order', 'orderNumber customerName customerPhone deliveryAddress pickupLocations')
+        .populate('orderItem', 'productName variation quantity price seller')
+        .populate('customer', 'name phone email')
+        .lean();
+
+/** What the rider's Accept/Reject popup shows for a return pickup */
+function buildReturnOffer(returnRequest: any, returnPickupFee: number) {
+    const { order, orderItem: item, customer } = returnRequest;
+    return {
+        returnId: String(returnRequest._id),
+        orderNumber: order.orderNumber,
+        customerName: order.customerName || customer?.name || 'Customer',
+        customerPhone: order.customerPhone || customer?.phone || '',
+        deliveryAddress: {
+            address: order.deliveryAddress?.address,
+            city: order.deliveryAddress?.city,
+            state: order.deliveryAddress?.state,
+            pincode: order.deliveryAddress?.pincode,
+        },
+        productName: item?.productName || 'Product',
+        variation: getOrderItemVariationName(item),
+        quantity: returnRequest.quantity || item?.quantity || 1,
+        reason: returnRequest.reason || 'Return',
+        description: returnRequest.description || '',
+        images: returnRequest.images || [],
+        expectedEarning: returnPickupFee,
+        createdAt: returnRequest.createdAt,
+        expiresAt: new Date(new Date(returnRequest.pickupOfferedAt).getTime() + OFFER_WINDOW_MS),
+    };
 }
 
-export const returnNotificationStates = new Map<string, ReturnNotificationState>();
+/**
+ * Return pickups this rider was offered and can still accept, so the popup comes back
+ * after the app is reopened or refreshed.
+ */
+export async function getAvailableReturnPickups(riderId: string) {
+    if (!(await Delivery.exists({ _id: riderId, isOnline: true, status: 'Active' }))) return [];
+    const [returns, settings] = await Promise.all([
+        populateOffer(Return.find({
+            ...OPEN_OFFER,
+            pickupOfferedAt: { $gt: new Date(Date.now() - OFFER_WINDOW_MS) },
+            offeredToDeliveryBoys: riderId,
+            rejectedByDeliveryBoys: { $ne: riderId },
+        }).sort({ pickupOfferedAt: 1 })),
+        AppSettings.getSettings(),
+    ]);
+    return returns
+        .filter((r: any) => r.order)
+        .map((r: any) => buildReturnOffer(r, settings.returnPickupFee || 20));
+}
 
 /**
  * Mark a pickup nobody took as Unassigned and tell every admin. Does nothing if a
@@ -40,7 +87,7 @@ export const returnNotificationStates = new Map<string, ReturnNotificationState>
 async function markReturnUnassigned(returnId: string, reason: keyof typeof NO_RIDER_TEXT): Promise<boolean> {
     try {
         const returnRequest: any = await Return.findOneAndUpdate(
-            { _id: returnId, status: 'Approved', deliveryBoy: null, pickupStatus: 'Pending' },
+            { _id: returnId, ...OPEN_OFFER },
             { $set: { pickupStatus: 'Unassigned', noRiderReason: NO_RIDER_TEXT[reason] } },
             { new: true }
         ).populate('order', 'orderNumber').lean();
@@ -65,14 +112,11 @@ async function markReturnUnassigned(returnId: string, reason: keyof typeof NO_RI
  */
 export async function processExpiredReturnOffers(): Promise<void> {
     const expired = await Return.find({
-        status: 'Approved',
-        deliveryBoy: null,
-        pickupStatus: 'Pending',
+        ...OPEN_OFFER,
         pickupOfferedAt: { $lte: new Date(Date.now() - OFFER_WINDOW_MS) },
     }).select('_id').lean();
     for (const { _id } of expired) {
         await markReturnUnassigned(String(_id), 'not_accepted');
-        returnNotificationStates.delete(String(_id));
     }
 }
 
@@ -93,11 +137,10 @@ export async function notifyReturnRiderChange(
         );
 
         if (riderId) {
-            const asked = returnNotificationStates.get(returnId)?.notifiedDeliveryBoys || [];
+            const asked = (returnRequest.offeredToDeliveryBoys || []).map(String);
             for (const id of new Set([...asked, riderId])) {
                 io?.to(`delivery-${id}`).emit('return-pickup-accepted', { returnId, acceptedBy: riderId });
             }
-            returnNotificationStates.delete(returnId);
         }
 
         const messages = [];
@@ -139,15 +182,14 @@ export async function notifyDeliveryBoysOfReturnPickup(
 
         const returnId = String(returnRequest._id);
         // Start of the offer. No match means a rider already has it.
-        const populatedReturn: any = await Return.findOneAndUpdate(
+        const populatedReturn: any = await populateOffer(Return.findOneAndUpdate(
             { _id: returnId, status: 'Approved', deliveryBoy: null },
-            { $set: { pickupStatus: 'Pending', pickupOfferedAt: new Date() }, $unset: { noRiderReason: 1 } },
+            {
+                $set: { pickupStatus: 'Pending', pickupOfferedAt: new Date() },
+                $unset: { noRiderReason: 1, offeredToDeliveryBoys: 1, rejectedByDeliveryBoys: 1 },
+            },
             { new: true }
-        )
-            .populate('order', 'orderNumber customerName customerPhone deliveryAddress pickupLocations')
-            .populate('orderItem', 'productName variation quantity price seller')
-            .populate('customer', 'name phone email')
-            .lean();
+        ));
         if (!populatedReturn) return;
 
         const order = populatedReturn.order;
@@ -200,87 +242,52 @@ export async function notifyDeliveryBoysOfReturnPickup(
         const settings = await AppSettings.getSettings();
         const returnPickupFee = settings.returnPickupFee || 20;
 
-        const returnNotificationData = {
-            returnId: populatedReturn._id.toString(),
-            orderNumber: order.orderNumber,
-            customerName: order.customerName || populatedReturn.customer?.name || "Customer",
-            customerPhone: order.customerPhone || populatedReturn.customer?.phone || "",
-            deliveryAddress: {
-                address: order.deliveryAddress.address,
-                city: order.deliveryAddress.city,
-                state: order.deliveryAddress.state,
-                pincode: order.deliveryAddress.pincode,
-            },
-            productName: item?.productName || "Product",
-            variation: getOrderItemVariationName(item),
-            quantity: populatedReturn.quantity || item?.quantity || 1,
-            reason: populatedReturn.reason || "Return",
-            description: populatedReturn.description || "",
-            images: populatedReturn.images || [],
-            expectedEarning: returnPickupFee,
-            createdAt: populatedReturn.createdAt
-        };
-
-        const notifiedIds = new Set<string>();
+        const offer = buildReturnOffer(populatedReturn, returnPickupFee);
 
         const deliveryBoys = await Delivery.find({
             _id: { $in: nearbyBoyIds }
         }).select('_id fcmTokens fcmTokenMobile name');
 
-        const deliveryBoyMap = new Map(deliveryBoys.map(db => [db._id.toString(), db]));
+        // Riders with the app open get the popup, the others a push
+        const recipients = deliveryBoys
+            .map((rider: any) => ({
+                id: String(rider._id),
+                isConnected: (io.sockets.adapter.rooms.get(`delivery-${rider._id}`)?.size || 0) > 0,
+                tokens: [...new Set([...(rider.fcmTokenMobile || []), ...(rider.fcmTokens || [])])],
+            }))
+            .filter((r) => r.isConnected || r.tokens.length > 0);
 
-        // Broadcast to individual delivery boy rooms
-        for (const id of nearbyBoyIds) {
-            const idString = id.toString().trim();
-            const roomName = `delivery-${idString}`;
-            const room = io.sockets.adapter.rooms.get(roomName);
-            const deliveryBoy = deliveryBoyMap.get(idString);
-
-            if (room && room.size > 0) {
-                notifiedIds.add(idString);
-                io.to(roomName).emit('new-return-pickup', returnNotificationData);
-                console.log(`✅ Emitted new-return-pickup to room: ${roomName}`);
-            } else {
-                console.log(`ℹ️ Room ${roomName} is empty or does not exist. Fallback to FCM for return pickup.`);
-                if (deliveryBoy) {
-                    const tokens = [
-                        ...(deliveryBoy.fcmTokenMobile || []),
-                        ...(deliveryBoy.fcmTokens || [])
-                    ];
-
-                    if (tokens.length > 0) {
-                        notifiedIds.add(idString);
-                        sendPushNotification(tokens, {
-                            title: 'Return Pickup Available! 🔄',
-                            body: `Return pickup for order #${order.orderNumber} is available. Earn ₹${returnPickupFee}.`,
-                            data: {
-                                type: 'new_return_pickup',
-                                returnId: populatedReturn._id.toString(),
-                                orderNumber: order.orderNumber,
-                                expectedEarning: returnPickupFee.toString(),
-                                click_action: 'FLUTTER_NOTIFICATION_CLICK'
-                            }
-                        }).catch(err => console.error(`Failed to send FCM to delivery boy ${idString}:`, err));
-                        
-                        console.log(`📱 Sent FCM fallback for return pickup to delivery boy: ${deliveryBoy?.name || idString}`);
-                    }
-                }
-            }
-        }
-
-        if (notifiedIds.size === 0) {
+        if (recipients.length === 0) {
             await markReturnUnassigned(returnId, 'not_reachable');
             return;
         }
 
-        returnNotificationStates.set(returnId, {
-            returnId,
-            notifiedDeliveryBoys: notifiedIds,
-            rejectedDeliveryBoys: new Set(),
-            acceptedBy: null
-        });
+        // Saved before sending, so a rider who answers at once is recognised
+        await Return.updateOne(
+            { _id: returnId },
+            { $set: { offeredToDeliveryBoys: recipients.map((r) => r.id) } }
+        );
 
-        console.log(`📢 Broadcasted return pickup ${populatedReturn._id} to ${notifiedIds.size} riders`);
+        for (const { id, isConnected, tokens } of recipients) {
+            if (isConnected) {
+                io.to(`delivery-${id}`).emit('new-return-pickup', offer);
+                continue;
+            }
+            sendPushNotification(tokens, {
+                title: 'Return Pickup Available! 🔄',
+                body: `Return pickup for order #${order.orderNumber} is available. Earn ₹${returnPickupFee}.`,
+                data: {
+                    type: 'new_return_pickup',
+                    returnId,
+                    orderNumber: order.orderNumber,
+                    expectedEarning: returnPickupFee.toString(),
+                    link: '/delivery',
+                    click_action: 'FLUTTER_NOTIFICATION_CLICK'
+                }
+            }).catch(err => console.error(`Failed to send FCM to delivery boy ${id}:`, err));
+        }
+
+        console.log(`📢 Broadcasted return pickup ${returnId} to ${recipients.length} riders`);
     } catch (error) {
         console.error('Error in notifyDeliveryBoysOfReturnPickup:', error);
     }
@@ -295,46 +302,35 @@ export async function handleReturnPickupAcceptance(
     deliveryBoyId: string
 ): Promise<{ success: boolean; message: string }> {
     try {
-        const state = returnNotificationStates.get(returnId);
         const normalizedDeliveryBoyId = String(deliveryBoyId).trim();
 
-        if (state) {
-            if (state.acceptedBy) {
-                return { success: false, message: 'Return pickup already accepted by another rider' };
-            }
-            if (!state.notifiedDeliveryBoys.has(normalizedDeliveryBoyId)) {
-                return { success: false, message: 'You were not notified about this return pickup' };
-            }
-            if (state.rejectedDeliveryBoys.has(normalizedDeliveryBoyId)) {
-                return { success: false, message: 'You already rejected this return pickup' };
-            }
-            state.acceptedBy = normalizedDeliveryBoyId;
-        }
-
-        const returnReq = await Return.findById(returnId);
+        // One atomic update, so two riders can never both get it
+        const returnReq = await Return.findOneAndUpdate(
+            {
+                _id: returnId,
+                status: 'Approved',
+                deliveryBoy: null,
+                offeredToDeliveryBoys: normalizedDeliveryBoyId,
+                rejectedByDeliveryBoys: { $ne: normalizedDeliveryBoyId },
+            },
+            {
+                $set: {
+                    deliveryBoy: new mongoose.Types.ObjectId(normalizedDeliveryBoyId),
+                    pickupStatus: 'Assigned',
+                    assignedAt: new Date(),
+                },
+            },
+            { new: true }
+        );
         if (!returnReq) {
-            return { success: false, message: 'Return request not found' };
+            const current = await Return.findById(returnId).select('status deliveryBoy').lean();
+            if (!current) return { success: false, message: 'Return request not found' };
+            if (current.deliveryBoy) return { success: false, message: 'Return pickup already accepted by another rider' };
+            return { success: false, message: 'This return pickup is no longer available' };
         }
 
-        if (returnReq.deliveryBoy) {
-            return { success: false, message: 'Return pickup already assigned' };
-        }
-
-        returnReq.deliveryBoy = new mongoose.Types.ObjectId(normalizedDeliveryBoyId);
-        returnReq.pickupStatus = 'Assigned';
-        returnReq.assignedAt = new Date();
-        await returnReq.save();
-
-        if (state) {
-            for (const notifiedId of state.notifiedDeliveryBoys) {
-                io.to(`delivery-${notifiedId}`).emit('return-pickup-accepted', {
-                    returnId,
-                    acceptedBy: normalizedDeliveryBoyId
-                });
-            }
-            returnNotificationStates.delete(returnId);
-        } else {
-            io.to(`delivery-${normalizedDeliveryBoyId}`).emit('return-pickup-accepted', {
+        for (const riderId of returnReq.offeredToDeliveryBoys || []) {
+            io.to(`delivery-${riderId}`).emit('return-pickup-accepted', {
                 returnId,
                 acceptedBy: normalizedDeliveryBoyId
             });
@@ -357,24 +353,19 @@ export async function handleReturnPickupRejection(
     deliveryBoyId: string
 ): Promise<{ success: boolean; message: string; allRejected: boolean }> {
     try {
-        const state = returnNotificationStates.get(returnId);
-        if (!state) {
-            return { success: false, message: 'Return pickup notification not found', allRejected: false };
+        const riderId = String(deliveryBoyId).trim();
+        const returnReq = await Return.findOneAndUpdate(
+            { _id: returnId, ...OPEN_OFFER, offeredToDeliveryBoys: riderId },
+            { $addToSet: { rejectedByDeliveryBoys: riderId } },
+            { new: true }
+        ).select('offeredToDeliveryBoys rejectedByDeliveryBoys').lean();
+        if (!returnReq) {
+            return { success: false, message: 'Return pickup is no longer available', allRejected: false };
         }
 
-        if (state.acceptedBy) {
-            return { success: false, message: 'Already accepted', allRejected: false };
-        }
-
-        const normalizedDeliveryBoyId = String(deliveryBoyId).trim();
-        state.rejectedDeliveryBoys.add(normalizedDeliveryBoyId);
-
-        const allRejected = state.rejectedDeliveryBoys.size === state.notifiedDeliveryBoys.size;
-        if (allRejected) {
-            returnNotificationStates.delete(returnId);
-            console.log(`🚫 All riders rejected return pickup ${returnId}`);
-            await markReturnUnassigned(returnId, 'all_declined');
-        }
+        const rejected = new Set(returnReq.rejectedByDeliveryBoys.map(String));
+        const allRejected = returnReq.offeredToDeliveryBoys.every((id: any) => rejected.has(String(id)));
+        if (allRejected) await markReturnUnassigned(returnId, 'all_declined');
 
         return { success: true, message: 'Return pickup rejected', allRejected };
     } catch (error) {

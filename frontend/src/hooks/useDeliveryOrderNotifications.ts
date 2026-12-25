@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { useAuth } from '../context/AuthContext';
 import { OrderNotificationData, acceptReturnPickupSocket, rejectReturnPickupSocket } from '../services/api/delivery/deliveryOrderNotificationService';
-import { acceptOrder, rejectOrder, getAvailableOrders } from '../services/api/delivery/deliveryOrderNotificationService';
+import { acceptOrder, rejectOrder, getAvailableOrders, getAvailableReturns, toReturnNotification } from '../services/api/delivery/deliveryOrderNotificationService';
 import { getSocketBaseURL } from '../services/api/config';
 
 interface NotificationState {
@@ -19,6 +19,14 @@ const AVAILABLE_ORDERS_POLL_MS = 30000;
 
 const isExpired = (n: OrderNotificationData) =>
     !!n.expiresAt && new Date(n.expiresAt).getTime() <= Date.now();
+
+/** Take one offer out, wherever it is in the queue */
+const withoutNotification = (prev: NotificationState, orderId: string): NotificationState => {
+    const left = [prev.currentNotification, ...prev.notificationQueue].filter(
+        n => n && n.orderId !== orderId,
+    ) as OrderNotificationData[];
+    return { ...prev, currentNotification: left[0] || null, notificationQueue: left.slice(1) };
+};
 
 export const useDeliveryOrderNotifications = () => {
     const { isAuthenticated, user } = useAuth();
@@ -45,22 +53,29 @@ export const useDeliveryOrderNotifications = () => {
     const isDeliveryUser = isAuthenticated && !!user?.id && (!user?.userType || user.userType === 'Delivery');
 
     /**
-     * Load orders still open for this rider from the server, so a rider who
-     * opens the app after an order was sent still gets the Accept/Reject popup.
+     * Load orders and return pickups still open for this rider from the server, so a
+     * rider who opens or refreshes the app still gets the Accept/Reject popup.
      */
     const syncAvailableOrders = useCallback(async () => {
         if (!isDeliveryUser) return;
         try {
-            const list = await getAvailableOrders();
-            const fresh = list.filter(o => !dismissedRef.current.has(o.orderId) && !isExpired(o));
+            const startedAt = Date.now();
+            const [orders, returns] = await Promise.all([
+                getAvailableOrders(),
+                // null: could not be loaded, so leave the shown ones alone
+                getAvailableReturns().catch(() => null),
+            ]);
+            const fresh = [...orders, ...(returns || [])].filter(o => !dismissedRef.current.has(o.orderId) && !isExpired(o));
             const freshIds = new Set(fresh.map(o => o.orderId));
 
             setState(prev => {
                 const shown = [prev.currentNotification, ...prev.notificationQueue].filter(
                     Boolean,
                 ) as OrderNotificationData[];
-                // Keep return pickups as they are; keep orders the server still offers
-                const kept = shown.filter(n => n.type === 'RETURN' || freshIds.has(n.orderId));
+                // Keep what the server still offers, and returns that came in while it was asked
+                const kept = shown.filter(n =>
+                    freshIds.has(n.orderId) ||
+                    (n.type === 'RETURN' && (!returns || (n.receivedAt || 0) >= startedAt)));
                 const keptIds = new Set(kept.map(n => n.orderId));
                 const merged = [...kept, ...fresh.filter(o => !keptIds.has(o.orderId))];
                 return {
@@ -198,39 +213,15 @@ export const useDeliveryOrderNotifications = () => {
 
         socket.on('new-return-pickup', (returnData: any) => {
             console.log('📦 New return pickup notification received:', returnData);
-            const formatted: any = {
-                orderId: returnData.returnId, // Map returnId to orderId for queue compatibility
-                orderNumber: returnData.orderNumber,
-                customerName: returnData.customerName,
-                customerPhone: returnData.customerPhone,
-                deliveryAddress: returnData.deliveryAddress,
-                total: returnData.expectedEarning || 20,
-                subtotal: returnData.expectedEarning || 20,
-                shipping: 0,
-                expectedEarning: returnData.expectedEarning || 20,
-                createdAt: returnData.createdAt || new Date().toISOString(),
-                type: 'RETURN',
-                // Extra return fields
-                returnId: returnData.returnId,
-                productName: returnData.productName,
-                variation: returnData.variation,
-                quantity: returnData.quantity,
-                reason: returnData.reason,
-                description: returnData.description,
-                images: returnData.images || []
-            };
+            const formatted = { ...toReturnNotification(returnData), receivedAt: Date.now() };
+            // A new offer, even if this rider let an earlier one pass
+            dismissedRef.current.delete(formatted.orderId);
 
             setState(prev => {
-                if (prev.currentNotification) {
-                    return {
-                        ...prev,
-                        notificationQueue: [...prev.notificationQueue, formatted],
-                    };
-                }
-                return {
-                    ...prev,
-                    currentNotification: formatted,
-                };
+                const { currentNotification: current, notificationQueue: queue } = withoutNotification(prev, formatted.orderId);
+                return current
+                    ? { ...prev, currentNotification: current, notificationQueue: [...queue, formatted] }
+                    : { ...prev, currentNotification: formatted, notificationQueue: [] };
             });
         });
 
@@ -261,22 +252,7 @@ export const useDeliveryOrderNotifications = () => {
         socket.on('return-pickup-accepted', (data: { returnId: string; acceptedBy: string }) => {
             console.log('✅ Return pickup accepted by another delivery boy:', data);
 
-            setState(prev => {
-                if (prev.currentNotification?.orderId === data.returnId) {
-                    const nextNotification = prev.notificationQueue[0] || null;
-                    return {
-                        ...prev,
-                        currentNotification: nextNotification,
-                        notificationQueue: prev.notificationQueue.slice(1),
-                    };
-                }
-                return {
-                    ...prev,
-                    notificationQueue: prev.notificationQueue.filter(
-                        notif => notif.orderId !== data.returnId
-                    ),
-                };
-            });
+            setState(prev => withoutNotification(prev, data.returnId));
         });
 
         socket.on('order-rejected-by-all', (data: { orderId: string }) => {
@@ -368,15 +344,8 @@ export const useDeliveryOrderNotifications = () => {
 
             if (result.success) {
                 dismissedRef.current.add(orderId);
-                // Clear current notification and show next from queue
-                setState(prev => {
-                    const nextNotification = prev.notificationQueue[0] || null;
-                    return {
-                        ...prev,
-                        currentNotification: nextNotification,
-                        notificationQueue: prev.notificationQueue.slice(1),
-                    };
-                });
+                // The server may have closed it already, so never just drop the first one
+                setState(prev => withoutNotification(prev, orderId));
 
                 // Navigate to order detail page
                 if (navigate) {
@@ -386,17 +355,10 @@ export const useDeliveryOrderNotifications = () => {
                         navigate(`/delivery/orders/${orderId}`);
                     }
                 }
-            } else if (result.message === 'Order notification not found' || result.message?.includes('not found')) {
+            } else if (result.message === 'Order notification not found' || result.message?.includes('not found') || result.message?.includes('no longer available')) {
                 // If notification is not found on server (stale), clear it from UI too
                 console.warn('⚠️ clearing stale notification:', orderId);
-                setState(prev => {
-                    const nextNotification = prev.notificationQueue[0] || null;
-                    return {
-                        ...prev,
-                        currentNotification: nextNotification,
-                        notificationQueue: prev.notificationQueue.slice(1),
-                    };
-                });
+                setState(prev => withoutNotification(prev, orderId));
             }
 
             return result;
@@ -414,14 +376,7 @@ export const useDeliveryOrderNotifications = () => {
         dismissedRef.current.add(orderId);
 
         // Immediately clear the notification from UI
-        setState(prev => {
-            const nextNotification = prev.notificationQueue[0] || null;
-            return {
-                ...prev,
-                currentNotification: nextNotification,
-                notificationQueue: prev.notificationQueue.slice(1),
-            };
-        });
+        setState(prev => withoutNotification(prev, orderId));
 
         try {
             let result;
@@ -450,13 +405,11 @@ export const useDeliveryOrderNotifications = () => {
 
     // Drop a popup whose time is over, and show the next one
     const expireNotification = useCallback((orderId: string) => {
-        dismissedRef.current.add(orderId);
-        setState(prev => {
-            const all = [prev.currentNotification, ...prev.notificationQueue].filter(
-                n => n && n.orderId !== orderId,
-            ) as OrderNotificationData[];
-            return { ...prev, currentNotification: all[0] || null, notificationQueue: all.slice(1) };
-        });
+        // A return pickup can be offered to the same rider again later
+        const { currentNotification, notificationQueue } = stateRef.current;
+        const expired = [currentNotification, ...notificationQueue].find(n => n?.orderId === orderId);
+        if (expired?.type !== 'RETURN') dismissedRef.current.add(orderId);
+        setState(prev => withoutNotification(prev, orderId));
     }, []);
 
     // Re-check on a timer and whenever the app comes back to the foreground

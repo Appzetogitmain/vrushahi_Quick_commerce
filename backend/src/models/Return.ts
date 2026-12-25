@@ -43,6 +43,9 @@ export interface IReturn extends Document {
   assignedAt?: Date;
   /** When riders were last offered this pickup */
   pickupOfferedAt?: Date;
+  /** Riders the current offer was sent to, and those who declined it */
+  offeredToDeliveryBoys?: mongoose.Types.ObjectId[];
+  rejectedByDeliveryBoys?: mongoose.Types.ObjectId[];
   /** Why no rider has this pickup yet, for the admin */
   noRiderReason?: string;
   pickupStatus?: "Pending" | "Assigned" | "Picked Up" | "Returned to Seller" | "QC Failed" | "Unassigned";
@@ -172,6 +175,8 @@ const ReturnSchema = new Schema<IReturn>(
       type: Date,
     },
     pickupOfferedAt: { type: Date },
+    offeredToDeliveryBoys: { type: [{ type: Schema.Types.ObjectId, ref: "Delivery" }], default: undefined },
+    rejectedByDeliveryBoys: { type: [{ type: Schema.Types.ObjectId, ref: "Delivery" }], default: undefined },
     noRiderReason: { type: String },
     pickupStatus: {
       type: String,

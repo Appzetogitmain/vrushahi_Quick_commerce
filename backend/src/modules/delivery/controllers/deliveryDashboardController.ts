@@ -203,7 +203,7 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
     // Return pickups this rider still has to finish
     const openReturnPickups = await Return.countDocuments({
         deliveryBoy: objectId,
-        pickupStatus: { $in: ["Assigned", "Picked Up"] }
+        $or: [{ pickupStatus: "Picked Up" }, { pickupStatus: "Assigned", status: "Approved" }]
     });
 
     return res.status(200).json({
