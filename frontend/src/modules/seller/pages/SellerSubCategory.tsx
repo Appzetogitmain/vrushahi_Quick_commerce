@@ -3,6 +3,7 @@ import { getImageUrl } from "../../../services/api/uploadService";
 import { Link, useNavigate } from 'react-router-dom';
 import { getAllSubcategories, SubCategory } from '../../../services/api/categoryService';
 import { shortId } from "../../../utils/displayId";
+import PageNumbers from '../../../components/PageNumbers';
 
 export default function SellerSubCategory() {
     const navigate = useNavigate();
@@ -171,7 +172,7 @@ export default function SellerSubCategory() {
                         </select>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 w-full sm:w-auto">
                         <div className="relative">
                             <button
                                 onClick={() => setIsExportDropdownOpen(!isExportDropdownOpen)}
@@ -183,7 +184,7 @@ export default function SellerSubCategory() {
                             </button>
                             
                             {isExportDropdownOpen && (
-                                <div className="absolute right-0 mt-1 w-32 bg-white rounded-md shadow-lg border border-neutral-200 z-10">
+                                <div className="absolute left-0 sm:left-auto sm:right-0 mt-1 w-32 bg-white rounded-md shadow-lg border border-neutral-200 z-10">
                                     <button 
                                         onClick={handleExport}
                                         className="w-full text-left px-4 py-2 text-sm text-neutral-700 hover:bg-neutral-100 first:rounded-t-md last:rounded-b-md"
@@ -194,10 +195,10 @@ export default function SellerSubCategory() {
                             )}
                         </div>
 
-                        <div className="relative">
+                        <div className="relative flex-1 min-w-0">
                             <input
                                 type="text"
-                                className="px-3 py-1.5 bg-neutral-100 border-none rounded text-sm focus:ring-1 focus:ring-teal-500 w-48 placeholder-neutral-400"
+                                className="px-3 py-1.5 bg-neutral-100 border-none rounded text-sm focus:ring-1 focus:ring-teal-500 w-full sm:w-48 placeholder-neutral-400"
                                 value={searchTerm}
                                 onChange={(e) => {
                                     setSearchTerm(e.target.value);
@@ -215,7 +216,7 @@ export default function SellerSubCategory() {
                         <div className="text-sm text-neutral-600">
                             Showing {displayStartIndex + 1} to {displayEndIndex} of {displayTotalItems} entries
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap justify-center items-center gap-1 sm:gap-2">
                             <button
                                 onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
                                 disabled={currentPage === 1}
@@ -229,19 +230,7 @@ export default function SellerSubCategory() {
                                     <path d="M15 18L9 12L15 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                                 </svg>
                             </button>
-                            {Array.from({ length: displayTotalPages }, (_, i) => i + 1).map(page => (
-                                <button
-                                    key={page}
-                                    onClick={() => setCurrentPage(page)}
-                                    className={`px-3 py-1.5 border border-teal-600 rounded font-medium text-sm ${
-                                        currentPage === page
-                                            ? 'bg-teal-600 text-white'
-                                            : 'text-teal-600 hover:bg-teal-50'
-                                    }`}
-                                >
-                                    {page}
-                                </button>
-                            ))}
+                            <PageNumbers currentPage={currentPage} totalPages={displayTotalPages} onChange={setCurrentPage} />
                             <button
                                 onClick={() => setCurrentPage(prev => Math.min(displayTotalPages, prev + 1))}
                                 disabled={currentPage === displayTotalPages}

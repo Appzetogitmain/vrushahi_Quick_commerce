@@ -4,6 +4,7 @@ import { getProducts, updateStock, Product } from '../../../services/api/product
 import { getCategories } from '../../../services/api/categoryService';
 import { useAuth } from '../../../context/AuthContext';
 import { shortId } from "../../../utils/displayId";
+import PageNumbers from '../../../components/PageNumbers';
 
 interface StockItem {
     variationId: string;
@@ -512,7 +513,7 @@ export default function SellerStockManagement() {
                     <div className="text-sm text-neutral-700 text-center sm:text-left">
                         Showing {(currentPage - 1) * rowsPerPage + 1} to {Math.min(currentPage * rowsPerPage, filteredItems.length)} of {filteredItems.length} entries
                     </div>
-                    <div className="flex flex-wrap justify-center items-center gap-2">
+                    <div className="flex flex-wrap justify-center items-center gap-1 sm:gap-2">
                         <button
                             onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
                             disabled={currentPage === 1}
@@ -526,18 +527,7 @@ export default function SellerStockManagement() {
                                 <path d="M15 18L9 12L15 6" />
                             </svg>
                         </button>
-                        {Array.from({ length: totalPages }, (_, i) => i + 1).map(page => (
-                            <button
-                                key={page}
-                                onClick={() => setCurrentPage(page)}
-                                className={`px-3 py-1.5 border border-teal-600 rounded font-medium text-sm ${currentPage === page
-                                    ? 'bg-teal-600 text-white'
-                                    : 'text-teal-600 hover:bg-teal-50'
-                                    }`}
-                            >
-                                {page}
-                            </button>
-                        ))}
+                        <PageNumbers currentPage={currentPage} totalPages={totalPages} onChange={setCurrentPage} />
                         <button
                             onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
                             disabled={currentPage === totalPages}

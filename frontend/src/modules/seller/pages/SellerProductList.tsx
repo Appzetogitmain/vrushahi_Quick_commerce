@@ -17,6 +17,7 @@ import {
 import { useAuth } from "../../../context/AuthContext";
 import { getImageUrl } from "../../../services/api/uploadService";
 import { shortId } from "../../../utils/displayId";
+import PageNumbers from '../../../components/PageNumbers';
 
 // ... (interfaces remain same)
 
@@ -955,7 +956,7 @@ export default function SellerProductList() {
               : filteredVariations.length}{" "}
             entries
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap justify-center items-center gap-1 sm:gap-2">
             <button
               onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
               disabled={currentPage === 1}
@@ -980,20 +981,7 @@ export default function SellerProductList() {
                 />
               </svg>
             </button>
-            {Array.from({ length: displayTotalPages }, (_, i) => i + 1).map(
-              (page) => (
-                <button
-                  key={page}
-                  onClick={() => setCurrentPage(page)}
-                  className={`px-3 py-1.5 border border-teal-600 rounded font-medium text-sm ${
-                    currentPage === page
-                      ? "bg-teal-600 text-white"
-                      : "text-teal-600 hover:bg-teal-50"
-                  }`}>
-                  {page}
-                </button>
-              )
-            )}
+            <PageNumbers currentPage={currentPage} totalPages={displayTotalPages} onChange={setCurrentPage} />
             <button
               onClick={() =>
                 setCurrentPage((prev) => Math.min(displayTotalPages, prev + 1))

@@ -162,29 +162,29 @@ const menuSections: MenuSection[] = [
               </svg>
             ),
           },
-          {
-            label: "Taxes",
-            path: "/admin/product/taxes",
-            icon: (
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round">
-                <ellipse cx="12" cy="18" rx="4" ry="2"></ellipse>
-                <ellipse cx="12" cy="14" rx="3.5" ry="1.8"></ellipse>
-                <ellipse cx="12" cy="10" rx="3" ry="1.5"></ellipse>
-                <circle cx="9" cy="9" r="1" fill="currentColor"></circle>
-                <line x1="7" y1="7" x2="11" y2="11" strokeWidth="2"></line>
-                <circle cx="15" cy="11" r="1" fill="currentColor"></circle>
-              </svg>
-            ),
-          },
         ],
+      },
+      {
+        label: "Taxes",
+        path: "/admin/product/taxes",
+        icon: (
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round">
+            <ellipse cx="12" cy="18" rx="4" ry="2"></ellipse>
+            <ellipse cx="12" cy="14" rx="3.5" ry="1.8"></ellipse>
+            <ellipse cx="12" cy="10" rx="3" ry="1.5"></ellipse>
+            <circle cx="9" cy="9" r="1" fill="currentColor"></circle>
+            <line x1="7" y1="7" x2="11" y2="11" strokeWidth="2"></line>
+            <circle cx="15" cy="11" r="1" fill="currentColor"></circle>
+          </svg>
+        ),
       },
       {
         label: "Manage Seller",
@@ -969,6 +969,10 @@ export default function AdminSidebar({ onClose }: AdminSidebarProps) {
     if (path === "/admin") {
       return location.pathname === "/admin" || location.pathname === "/admin/";
     }
+    // Taxes has its own menu item, although its address is under /admin/product
+    if (path === "/admin/product" && location.pathname.startsWith("/admin/product/taxes")) {
+      return false;
+    }
     return location.pathname.startsWith(path);
   };
 
@@ -1010,12 +1014,17 @@ export default function AdminSidebar({ onClose }: AdminSidebarProps) {
     );
   };
 
-  // Filter menu items based on search query
+  const query = searchQuery.trim().toLowerCase();
+  const matchesQuery = (label: string) => label.toLowerCase().includes(query);
+  const hasSubmenuMatch = (item: MenuItem) =>
+    query !== "" && !!item.submenuItems?.some((sub) => matchesQuery(sub.label));
+
+  // Filter menu items based on search query, including pages inside submenus
   const filteredSections = menuSections
     .map((section) => ({
       ...section,
-      items: section.items.filter((item) =>
-        item.label.toLowerCase().includes(searchQuery.toLowerCase())
+      items: section.items.filter(
+        (item) => matchesQuery(item.label) || hasSubmenuMatch(item)
       ),
     }))
     .filter((section) => section.items.length > 0);
@@ -1113,7 +1122,7 @@ export default function AdminSidebar({ onClose }: AdminSidebarProps) {
             </h3>
             <ul className="space-y-1 px-2">
               {section.items.map((item) => {
-                const expanded = isExpanded(item.path);
+                const expanded = isExpanded(item.path) || hasSubmenuMatch(item);
                 const active =
                   isActive(item.path) || isSubmenuActive(item.submenuItems);
 
