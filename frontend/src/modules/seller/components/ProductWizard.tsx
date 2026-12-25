@@ -25,6 +25,7 @@ import {
 import { getImageUrl } from "../../../services/api/uploadService";
 import { useToast } from "../../../context/ToastContext";
 import { useNavigate } from "react-router-dom";
+import { useKeyboardOpen } from "../../../hooks/useKeyboardOpen";
 
 interface ProductWizardProps {
   formData: any;
@@ -86,6 +87,7 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
   const [currentStep, setCurrentStep] = useState(1);
   const [mode, setMode] = useState<"wizard" | "single">("wizard");
   const totalSteps = 5;
+  const isKeyboardOpen = useKeyboardOpen();
 
   // Inline "create new category / sub-category" state
   const [showNewCategory, setShowNewCategory] = useState(false);
@@ -1065,7 +1067,8 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
           {renderStepContent(5)}
         </section>
 
-        <div className="sticky bottom-0 bg-white border-t border-neutral-200 p-4 shadow-2xl flex justify-center z-40 -mx-3 sm:-mx-4 md:-mx-6 -mb-3 sm:-mb-4 md:-mb-6 mt-8">
+        {/* Not sticky while typing, or it would sit above the keyboard and cover the form */}
+        <div className={`${isKeyboardOpen ? "" : "sticky bottom-0"} bg-white border-t border-neutral-200 p-4 shadow-2xl flex justify-center z-40 -mx-3 sm:-mx-4 md:-mx-6 -mb-3 sm:-mb-4 md:-mb-6 mt-8`}>
             <div className="max-w-4xl w-full flex flex-col sm:flex-row gap-3 sm:gap-4 sm:space-x-0">
                <button
                  type="button"
