@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import AppSettings from "../../../models/AppSettings";
 import { notifySellersOfMaxRadius } from "../../../services/radiusSettingsService";
+import { isValidGstin, normalizeGstin } from "../../../utils/gst";
 import PaymentMethod from "../../../models/PaymentMethod";
 
 /**
@@ -46,6 +47,16 @@ export const updateAppSettings = asyncHandler(
         success: false,
         message: "Rider priority radius cannot be more than the maximum search radius",
       });
+    }
+
+    if (updateData.companyGstin !== undefined) {
+      updateData.companyGstin = normalizeGstin(updateData.companyGstin);
+      if (updateData.companyGstin && !isValidGstin(updateData.companyGstin)) {
+        return res.status(400).json({
+          success: false,
+          message: "Your GST number is not valid. Please check it against your GST certificate.",
+        });
+      }
     }
 
     if (!settings) {

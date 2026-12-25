@@ -27,6 +27,7 @@ export default function AdminBillingSettings() {
     const [googleMapsKey, setGoogleMapsKey] = useState<string>('');
     const [supportEmail, setSupportEmail] = useState<string>('');
     const [supportPhone, setSupportPhone] = useState<string>('');
+    const [companyGstin, setCompanyGstin] = useState<string>('');
     const [riderCashLimit, setRiderCashLimit] = useState<number>(500);
     const [riderPoliceVerificationDays, setRiderPoliceVerificationDays] = useState<number>(30);
     const [riderMaxConcurrentOrders, setRiderMaxConcurrentOrders] = useState<number>(1);
@@ -73,6 +74,7 @@ export default function AdminBillingSettings() {
 
                 setSupportEmail(data.supportEmail || '');
                 setSupportPhone(data.supportPhone || '');
+                setCompanyGstin(data.companyGstin || '');
                 setRiderCashLimit(data.riderCashLimit || 500);
                 setRiderPoliceVerificationDays(data.riderPoliceVerificationDays || 30);
                 setRiderMaxConcurrentOrders(data.riderMaxConcurrentOrders || 1);
@@ -122,6 +124,7 @@ export default function AdminBillingSettings() {
                 },
                 supportEmail,
                 supportPhone,
+                companyGstin,
                 riderCashLimit,
                 riderPoliceVerificationDays,
                 riderMaxConcurrentOrders,
@@ -567,6 +570,28 @@ export default function AdminBillingSettings() {
                         </div>
 
 
+                    </div>
+                </div>
+
+                {/* GST Section */}
+                <div className="bg-white rounded-xl shadow-sm border border-neutral-200 p-6">
+                    <h2 className="text-lg font-semibold text-gray-900 mb-4 pb-2 border-b">GST on Invoices</h2>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <label htmlFor="companyGstin" className="block text-sm font-medium text-gray-700 mb-1">
+                                Your GST Number
+                            </label>
+                            <input
+                                id="companyGstin"
+                                type="text"
+                                maxLength={15}
+                                value={companyGstin}
+                                onChange={(e) => setCompanyGstin(e.target.value.toUpperCase().replace(/[^0-9A-Z]/g, ''))}
+                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-green-500 focus:border-green-500"
+                                placeholder="15-character GSTIN"
+                            />
+                            <p className="mt-1 text-xs text-gray-500">Shown on invoices for items from sellers who sell under your GST. Sellers with their own GST number have theirs shown instead.</p>
+                        </div>
                     </div>
                 </div>
 

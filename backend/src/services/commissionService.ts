@@ -15,6 +15,14 @@ import { getOrderNumber } from "../utils/orderNumber";
 // Used only when the admin has never saved a global rate (the billing page shows the same value)
 const DEFAULT_GLOBAL_COMMISSION = 10;
 
+const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/** Commission is charged on the item price without GST: the GST is nobody's income */
+const getItemCommission = (item: any, rate: number) => {
+    const taxableAmount = round(item.total - (item.taxAmount || 0));
+    return { taxableAmount, commissionAmount: round((taxableAmount * rate) / 100) };
+};
+
 const getGlobalCommission = async () => {
     const settings = await AppSettings.findOne();
     return {
@@ -228,7 +236,7 @@ export const calculateOrderCommissions = async (orderId: string) => {
             // Get commission rate for this item
             const commissionInfo = await getOrderItemCommissionRate(orderItem.product.toString(), sellerId);
             const commissionRate = commissionInfo.rate;
-            const commissionAmount = (itemTotal * commissionRate) / 100;
+            const { commissionAmount } = getItemCommission(orderItem, commissionRate);
 
             if (sellerCommissions.has(sellerId)) {
                 const existing = sellerCommissions.get(sellerId)!;
@@ -311,7 +319,7 @@ export const createPendingCommissions = async (orderId: string) => {
                 item.seller.toString()
             );
             const commissionRate = commissionInfo.rate; // Will be 0 for subscription sellers
-            const commissionAmount = (item.total * commissionRate) / 100;
+            const { taxableAmount, commissionAmount } = getItemCommission(item, commissionRate);
             const netEarning = item.total - commissionAmount; // Full amount for subscription sellers
 
             console.log(
@@ -328,6 +336,7 @@ export const createPendingCommissions = async (orderId: string) => {
                 seller: item.seller,
                 type: "SELLER",
                 orderAmount: item.total,
+                taxableAmount,
                 commissionRate,
                 commissionAmount,
                 status: isCOD ? "Pending" : "Paid",
@@ -720,6 +729,8 @@ export const getCommissionSummary = async (
                 rate: c.commissionRate,
                 rateSource: getRateSourceText(c.commissionSourceType, c.commissionSourceLabel),
                 orderAmount: c.orderAmount,
+                // Older commissions were charged on the full price
+                taxableAmount: c.taxableAmount ?? null,
                 status: c.status,
                 paidAt: c.paidAt,
                 createdAt: c.createdAt,
@@ -900,7 +911,9 @@ export const calculateOrderBreakdown = async (
                 : (await getOrderItemCommissionRate(item.product.toString(), item.seller.toString())).rate;
 
             // Calculate commission and seller earning for this item
-            const itemCommission = (item.total * commissionRate) / 100;
+            const itemCommission = recorded
+                ? recorded.commissionAmount
+                : getItemCommission(item, commissionRate).commissionAmount;
             const itemSellerEarning = item.total - itemCommission;
 
             breakdown.adminProductCommission += itemCommission;
@@ -1067,7 +1080,7 @@ export const processCODOrderDelivery = async (orderId: string): Promise<void> =>
             for (const item of orderItems) {
                 const commissionInfo = await getOrderItemCommissionRate(item.product.toString(), item.seller.toString());
                 const commRate = commissionInfo.rate; // 0 for subscription sellers
-                const itemCommission = (item.total * commRate) / 100;
+                const { taxableAmount, commissionAmount: itemCommission } = getItemCommission(item, commRate);
                 const netEarning = item.total - itemCommission; // Full amount for subscription sellers
 
                 console.log(
@@ -1080,6 +1093,7 @@ export const processCODOrderDelivery = async (orderId: string): Promise<void> =>
                     seller: sellerId,
                     type: "SELLER",
                     orderAmount: item.total,
+                    taxableAmount,
                     commissionRate: commRate,
                     commissionAmount: itemCommission,
                     status: isOnlineQR ? "Paid" : "Pending",
@@ -1161,7 +1175,7 @@ export const settleSellerDeliveredOrder = async (orderId: string): Promise<void>
         if (await Commission.exists({ orderItem: item._id, type: "SELLER" })) continue;
 
         const info = await getOrderItemCommissionRate(item.product.toString(), item.seller.toString());
-        const commissionAmount = Math.round(item.total * info.rate) / 100;
+        const { taxableAmount, commissionAmount } = getItemCommission(item, info.rate);
 
         // The record and the deduction are saved together or not at all
         await mongoose.connection.transaction(async (session) => {
@@ -1171,6 +1185,7 @@ export const settleSellerDeliveredOrder = async (orderId: string): Promise<void>
                 seller: item.seller,
                 type: "SELLER",
                 orderAmount: item.total,
+                taxableAmount,
                 commissionRate: info.rate,
                 commissionAmount,
                 status: "Paid",

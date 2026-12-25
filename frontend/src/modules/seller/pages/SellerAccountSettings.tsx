@@ -34,6 +34,13 @@ const VERIFICATION_FIELDS = [
 ] as const;
 const REVERIFY_FROM_STATUSES = ['Approved', 'Payment Pending'];
 
+// The GST number may have been saved in either field; the form edits gstNumber
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const withGstNumber = (data: any) => {
+  const gstNumber = data.gstNumber || data.taxNumber || '';
+  return { ...data, gstNumber, taxNumber: gstNumber };
+};
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const snapshotVerificationFields = (data: any): Record<string, string> =>
   Object.fromEntries(
@@ -249,7 +256,7 @@ const SellerAccountSettings = () => {
       setLoading(true);
       const response = await getSellerProfile();
       if (response.success) {
-        const data = response.data;
+        const data = withGstNumber(response.data);
         // Map location data to state
         const locationCoords = data.location?.coordinates || [];
         setSellerData({
@@ -283,6 +290,12 @@ const SellerAccountSettings = () => {
 
     if (name === 'panCard') {
       setSellerData(prev => ({ ...prev, panCard: value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) }));
+      return;
+    }
+
+    if (name === 'gstNumber') {
+      const gstNumber = value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15);
+      setSellerData(prev => ({ ...prev, gstNumber, taxNumber: gstNumber }));
       return;
     }
 
@@ -465,7 +478,7 @@ const SellerAccountSettings = () => {
         return;
       }
 
-      if ((sellerData.taxNumber || sellerData.gstNumber) && !sellerData.gstDocument) {
+      if (sellerData.gstNumber && !sellerData.gstDocument) {
         showToast('Please upload your GST certificate for the GST number provided (Bank & Tax → Legal Documents)', 'error');
         setSaveLoading(false);
         return;
@@ -477,7 +490,11 @@ const SellerAccountSettings = () => {
         return;
       }
 
-      if (sellerData.taxNumber && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[A-Z0-9]{3}$/.test(sellerData.taxNumber)) {
+      if (
+        sellerData.gstNumber &&
+        sellerData.gstNumber !== savedVerificationRef.current.gstNumber &&
+        !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(sellerData.gstNumber)
+      ) {
         showToast('GSTIN is invalid. Must be exactly 15 characters (e.g., 22AAAAA0000A1Z5)', 'error');
         setSaveLoading(false);
         return;
@@ -537,7 +554,7 @@ const SellerAccountSettings = () => {
       const response = await updateSellerProfile(updateData);
       if (response.success) {
         setIsEditing(false);
-        const data = response.data;
+        const data = withGstNumber(response.data);
         const locationCoords = data.location?.coordinates || [];
         setSellerData({
           ...data,
@@ -1084,7 +1101,7 @@ const SellerAccountSettings = () => {
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-8 bg-gray-50/50 p-6 rounded-xl border border-gray-100">
                             <InputGroup label="PAN Card Number" name="panCard" value={sellerData.panCard} onChange={handleInputChange} disabled={!isEditing} />
                             <InputGroup label="Aadhaar Number" name="aadharNumber" value={(sellerData.aadharNumber || '').replace(/(\d{4})(?=\d)/g, '$1 ')} onChange={handleInputChange} disabled={!isEditing} placeholder="XXXX XXXX XXXX" autoComplete="off" />
-                            <InputGroup label="Tax Number (GST)" name="taxNumber" value={sellerData.taxNumber} onChange={handleInputChange} disabled={!isEditing} />
+                            <InputGroup label="GST Number (leave empty to use the admin's GST)" name="gstNumber" value={sellerData.gstNumber} onChange={handleInputChange} disabled={!isEditing} />
                             <InputGroup label="TAN Number" name="tanNumber" value={sellerData.tanNumber} onChange={handleInputChange} disabled={!isEditing} />
                             <InputGroup label="FSSAI License No." name="fssaiLicNo" value={sellerData.fssaiLicNo} onChange={handleInputChange} disabled={!isEditing} placeholder="For food categories" />
                           </div>

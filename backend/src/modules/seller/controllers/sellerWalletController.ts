@@ -1,10 +1,10 @@
 import { Request, Response } from 'express';
 import {
-    getWalletBalance,
     getWalletTransactions,
     createWithdrawalRequest,
     getWithdrawalRequests,
 } from '../../../services/walletManagementService';
+import { getSellerFunds } from '../../../services/gstService';
 import { getCommissionSummary } from '../../../services/commissionService';
 
 /**
@@ -13,11 +13,11 @@ import { getCommissionSummary } from '../../../services/commissionService';
 export const getBalance = async (req: Request, res: Response) => {
     try {
         const sellerId = req.user!.userId;
-        const balance = await getWalletBalance(sellerId, 'SELLER');
+        const { balance, gstOnHold, withdrawable } = await getSellerFunds(sellerId);
 
         return res.status(200).json({
             success: true,
-            data: { balance },
+            data: { balance, gstOnHold, withdrawable },
         });
     } catch (error: any) {
         console.error('Error getting wallet balance:', error);

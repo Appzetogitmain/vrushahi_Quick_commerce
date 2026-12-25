@@ -96,6 +96,7 @@ export interface AppSettings {
   };
   gstEnabled: boolean;
   gstRate?: number;
+  companyGstin?: string;
   privacyPolicy?: string;
   termsOfService?: string;
   returnPolicy?: string;

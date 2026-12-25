@@ -1,3 +1,4 @@
+import { fixGstPayerOfPastItems } from "../../../services/gstService";
 import { parseSellerRadius } from "../../../services/radiusSettingsService";
 import { Request, Response } from "express";
 import Seller from "../../../models/Seller";
@@ -200,6 +201,10 @@ export const updateSeller = asyncHandler(
     ) {
       // If empty string or null is sent, remove it from updates to keep existing value
       delete updateData.serviceRadiusKm;
+    }
+
+    if (["gstNumber", "taxNumber", "gstDocument"].some((key) => updateData[key] !== undefined)) {
+      await fixGstPayerOfPastItems(id);
     }
 
     const previous = updateData.status

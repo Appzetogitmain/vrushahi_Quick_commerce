@@ -13,6 +13,8 @@ export function getOrderNumber(order: any): string {
 /** Order number when only the order's database id is at hand */
 export async function findOrderNumber(orderId: any): Promise<string> {
   const id = orderId?._id || orderId;
+  // Subscription and GST payments use a receipt number here, not an order
+  if (!mongoose.isValidObjectId(id)) return getOrderNumber(id);
   const order = await mongoose.model("Order").findById(id).select("orderNumber").lean();
   return getOrderNumber(order || id);
 }

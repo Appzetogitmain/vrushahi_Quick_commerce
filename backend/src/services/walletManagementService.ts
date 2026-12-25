@@ -5,6 +5,7 @@ import Delivery from '../models/Delivery';
 import AppSettings from '../models/AppSettings';
 import PlatformWallet from '../models/PlatformWallet';
 import mongoose from 'mongoose';
+import { getSellerFunds } from './gstService';
 import { withReadableDescriptions } from "../utils/orderNumber";
 
 /**
@@ -324,6 +325,15 @@ export const validateWithdrawal = async (
                 success: false,
                 message: 'Insufficient wallet balance',
             };
+        }
+        if (userType === 'SELLER') {
+            const { withdrawable, gstOnHold } = await getSellerFunds(userId);
+            if (withdrawable < amount) {
+                return {
+                    success: false,
+                    message: `₹${gstOnHold.toFixed(2)} is on hold for pending GST. You can withdraw up to ₹${withdrawable.toFixed(2)}.`,
+                };
+            }
         }
 
         // Check for pending withdrawal requests

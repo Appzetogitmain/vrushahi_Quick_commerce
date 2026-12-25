@@ -220,7 +220,7 @@ export default function SellerDetailModal({ sellerId, onClose, onEdit, onImagePr
 
                             <Section title="Tax & License">
                                 <div className={gridClass}>
-                                    <Field label="GST Number" value={seller.gstNumber} />
+                                    <Field label="GST Number" value={seller.gstNumber || seller.taxNumber} />
                                     <Field label="FSSAI License No." value={seller.fssaiLicNo} />
                                     <Field label="PAN" value={seller.panCard} />
                                     <Field label="TAN" value={seller.tanNumber} />
@@ -245,6 +245,7 @@ export default function SellerDetailModal({ sellerId, onClose, onEdit, onImagePr
                                     <DocumentCard label="Owner Photo" url={seller.profile} onImagePreview={onImagePreview} />
                                     <DocumentCard label="Aadhar/PAN Card" url={seller.idProof} onImagePreview={onImagePreview} />
                                     <DocumentCard label="Address Proof" url={seller.addressProof} onImagePreview={onImagePreview} />
+                                    <DocumentCard label="GST Certificate" url={seller.gstDocument} onImagePreview={onImagePreview} />
                                     <DocumentCard label="Business License" url={seller.businessLicense} onImagePreview={onImagePreview} />
                                     <DocumentCard label="Store Image" url={seller.storeImage} onImagePreview={onImagePreview} />
                                     <DocumentCard label="Store Logo" url={seller.logo} onImagePreview={onImagePreview} />

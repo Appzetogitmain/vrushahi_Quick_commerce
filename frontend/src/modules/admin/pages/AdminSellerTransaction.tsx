@@ -6,6 +6,7 @@ import {
   type SellerSettlementStats,
 } from "../../../services/api/admin/adminWalletService";
 import { getAllSellers as getSellers } from "../../../services/api/sellerService";
+import { getGstOverview } from "../../../services/api/gstService";
 import { useAuth } from "../../../context/AuthContext";
 import SettlementSummaryCards from "../components/SettlementSummaryCards";
 import SettlementModal from "../components/SettlementModal";
@@ -16,6 +17,7 @@ interface Seller {
   sellerName: string;
   storeName: string;
   balance: number;
+  gstOnHold: number;
 }
 
 export default function AdminSellerTransaction() {
@@ -56,13 +58,20 @@ export default function AdminSellerTransaction() {
       setError(null);
 
       // Fetch Sellers
-      const sellersRes = await getSellers({ status: "Approved" });
+      const [sellersRes, gst] = await Promise.all([
+        getSellers({ status: "Approved" }),
+        // The server enforces the GST hold too, so the page can load without this
+        getGstOverview().catch(() => null),
+      ]);
+      const pendingGst = new Map<string, number>((gst?.sellers || []).map((s) => [s.sellerId, s.pending] as const));
       if (sellersRes.success) {
         setSellers(sellersRes.data.map((s: any) => ({
           _id: s._id,
           sellerName: s.sellerName,
           storeName: s.storeName,
-          balance: s.balance || 0
+          gstOnHold: pendingGst.get(s._id) || 0,
+          // Pending GST is held back from payouts
+          balance: Math.max(0, Math.round(((s.balance || 0) - (pendingGst.get(s._id) || 0)) * 100) / 100)
         })));
       }
 
@@ -298,7 +307,7 @@ export default function AdminSellerTransaction() {
                           : 'bg-red-50 text-red-700 border border-red-100'
                       }`}>
                         <span className={`w-1 h-1 rounded-full ${tx.type === 'Credit' ? 'bg-green-600' : 'bg-red-600'}`}></span>
-                        {tx.type === 'Credit' ? 'Earning' : 'Payout'}
+                        {tx.type === 'Credit' ? 'Earning' : tx.type === 'Settlement' ? 'GST' : 'Payout'}
                       </span>
                     </td>
                     <td className="px-6 py-4">
@@ -309,7 +318,7 @@ export default function AdminSellerTransaction() {
                     </td>
                     <td className="px-6 py-4 text-right">
                       <span className="text-sm font-bold text-red-600">
-                        {tx.type === 'Debit' ? `- ₹${tx.amount.toLocaleString()}` : ''}
+                        {tx.type !== 'Credit' ? `- ₹${tx.amount.toLocaleString()}` : ''}
                       </span>
                     </td>
                     <td className="px-6 py-4 text-right">

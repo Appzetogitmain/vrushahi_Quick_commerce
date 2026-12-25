@@ -6,7 +6,7 @@ interface SettlementModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
-  sellers: Array<{ _id: string; sellerName: string; storeName: string; balance: number }>;
+  sellers: Array<{ _id: string; sellerName: string; storeName: string; balance: number; gstOnHold: number }>;
   availableGlobal: number;
 }
 
@@ -128,6 +128,9 @@ const SettlementModal: React.FC<SettlementModalProps> = ({ isOpen, onClose, onSu
               <div className="px-4 py-2.5 bg-neutral-100 border border-neutral-200 rounded-xl text-neutral-600 font-medium">
                 ₹{maxAvailable.toLocaleString()}
               </div>
+              {!!selectedSeller?.gstOnHold && (
+                <p className="mt-1 text-xs text-neutral-500 text-left">₹{selectedSeller.gstOnHold.toLocaleString()} is held for pending GST</p>
+              )}
             </div>
           </div>
 

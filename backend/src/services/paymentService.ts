@@ -36,6 +36,22 @@ export const fetchRazorpayPayment = async (razorpayPaymentId: string) => {
     return (await razorpay.payments.fetch(razorpayPaymentId)) as any;
 };
 
+/** Payments made for a Razorpay order */
+export const fetchRazorpayOrderPayments = async (razorpayOrderId: string): Promise<any[]> => {
+    const result: any = await getRazorpayInstance().orders.fetchPayments(razorpayOrderId);
+    return result?.items || [];
+};
+
+/** The payment once its money is really taken; an authorized payment is captured first */
+export const ensurePaymentCaptured = async (razorpayPaymentId: string) => {
+    const payment = await fetchRazorpayPayment(razorpayPaymentId);
+    if (payment.status === 'captured') return payment;
+    if (payment.status !== 'authorized') {
+        throw new Error(`Payment not successful (status: ${payment.status})`);
+    }
+    return (await getRazorpayInstance().payments.capture(razorpayPaymentId, payment.amount, payment.currency)) as any;
+};
+
 /**
  * The rider a settlement payment was made for, or null when Razorpay doesn't say.
  * For QR codes the rider is noted on the QR, not always on the payment.
@@ -774,6 +790,15 @@ export const handleWebhook = async (
         if (riderPayout) {
             await handleRiderPayout(riderPayout, io);
             return { success: true, message: 'Webhook processed successfully' };
+        }
+
+        // Same here: GST a seller paid to the admin
+        if (event === 'payment.captured') {
+            const payment = body.payload.payment.entity;
+            const { completeGstPayment } = await import('./gstService');
+            if (await completeGstPayment(payment.order_id, payment.id)) {
+                return { success: true, message: 'Webhook processed successfully' };
+            }
         }
 
         // Handle different events

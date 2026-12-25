@@ -61,7 +61,9 @@ export interface WithdrawalRequest {
   accountDetails: string;
   remarks?: string;
   transactionReference?: string;
+  /** What can be paid out; a seller's pending GST is already taken off */
   availableBalance?: number;
+  gstOnHold?: number;
   createdAt: string;
   updatedAt: string;
   processedBy?: { name: string; email: string };

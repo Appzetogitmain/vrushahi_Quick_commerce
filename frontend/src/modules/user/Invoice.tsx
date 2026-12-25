@@ -72,10 +72,11 @@ export default function Invoice() {
       if (existingOrder) {
         setOrder(existingOrder);
         setLoading(false);
-        return;
+      } else {
+        setLoading(true);
       }
 
-      setLoading(true);
+      // The orders list has no GST numbers, so always load the full order
       const fetchedOrder = await fetchOrderById(id);
       if (fetchedOrder) {
         setOrder(fetchedOrder);
@@ -312,6 +313,12 @@ export default function Invoice() {
                             {getVariantName(item) && (
                               <p className="text-sm text-gray-500">
                                 {getVariantName(item)}
+                              </p>
+                            )}
+                            {item.gst && (
+                              <p className="text-xs text-gray-500 mt-0.5">
+                                GST by {item.gst.name}
+                                {item.gst.gstin && <span className="block">GSTIN: {item.gst.gstin}</span>}
                               </p>
                             )}
                           </div>

@@ -29,6 +29,9 @@ import * as notificationController from "../modules/admin/controllers/adminNotif
 import * as walletController from "../modules/admin/controllers/adminWalletController";
 import * as withdrawalController from "../modules/admin/controllers/adminWithdrawalController";
 
+// GST collection from sellers
+import * as gstController from "../modules/admin/controllers/adminGstController";
+
 // Tax Controllers
 import * as taxController from "../modules/admin/controllers/adminTaxController";
 
@@ -245,6 +248,11 @@ router.post("/wallet/withdrawal/process", walletController.processWithdrawalWrap
 // Seller Settlement Routes
 router.get("/wallet/seller-settlement/stats", walletController.getSellerSettlementStats);
 router.post("/wallet/seller-settlement/payout", walletController.processSellerSettlement);
+
+// GST collected from sellers
+router.get("/wallet/gst", gstController.getOverview);
+router.get("/wallet/gst/:sellerId", gstController.getSeller);
+router.post("/wallet/gst/:sellerId/collect", gstController.collect);
 
 // Delivery Boy Settlement Routes
 router.get("/wallet/delivery-settlement/stats", walletController.getDeliverySettlementStats);

@@ -79,6 +79,8 @@ export interface IAppSettings extends Document {
   // Tax Settings
   gstEnabled: boolean;
   gstRate?: number;
+  /** The admin's GST number, shown on invoices for sellers without their own */
+  companyGstin?: string;
 
   // Policies
   privacyPolicy?: string;
@@ -356,6 +358,10 @@ const AppSettingsSchema = new Schema<IAppSettings>(
       type: Number,
       min: [0, "GST rate cannot be negative"],
       max: [100, "GST rate cannot exceed 100%"],
+    },
+    companyGstin: {
+      type: String,
+      trim: true,
     },
 
     // Policies

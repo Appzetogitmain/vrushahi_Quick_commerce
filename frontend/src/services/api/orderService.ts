@@ -49,6 +49,8 @@ export interface OrderDetail {
   id: string;
   orderNumber?: string;
   invoiceNumber: string;
+  /** Whose GST number applies to the seller's items; the number is empty if the admin has not saved one */
+  gst?: { name: string; gstin: string } | null;
   orderDate: string;
   deliveryDate: string;
   timeSlot: string;

@@ -198,6 +198,7 @@ const AdminSellerLocation = lazyWithRetry(
   () => import("./modules/admin/pages/AdminSellerLocation"),
 );
 const AdminWallet = lazyWithRetry(() => import("./modules/admin/pages/AdminWallet"));
+const AdminGstCollection = lazyWithRetry(() => import("./modules/admin/pages/AdminGstCollection"));
 const AdminManageDeliveryBoy = lazyWithRetry(
   () => import("./modules/admin/pages/AdminManageDeliveryBoy"),
 );
@@ -703,6 +704,10 @@ function AppContent() {
                                     <Route
                                       path="wallet"
                                       element={<AdminWallet />}
+                                    />
+                                    <Route
+                                      path="gst-collection"
+                                      element={<AdminGstCollection />}
                                     />
                                     <Route
                                       path="coupon"

@@ -935,6 +935,10 @@ export default function SellerSignUp() {
                   {gstError && (
                     <p className="text-xs text-red-500 mt-1.5 font-medium ml-1">{gstError}</p>
                   )}
+                  <p className="text-xs text-neutral-500 mt-1.5 ml-1">
+                    With your own GST number you pay GST to the government yourself. Without one, you sell under the
+                    admin's GST and hand over the GST amount to the admin.
+                  </p>
                 </div>
 
                 <FileUpload

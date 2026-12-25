@@ -25,6 +25,9 @@ export interface IOrderItem extends Document {
   taxPercentage?: number;
   taxAmount?: number;
   basePrice?: number;
+  /** Whose GST number the item was sold under; that party pays the GST to the government */
+  gstPaidBy?: "Admin" | "Seller";
+  sellerGstin?: string;
 
   // Status
   status: "Pending" | "Shipped" | "Delivered" | "Cancelled" | "Returned";
@@ -116,6 +119,8 @@ const OrderItemSchema = new Schema<IOrderItem>(
       min: [0, "Base price cannot be negative"],
       default: 0,
     },
+    gstPaidBy: { type: String, enum: ["Admin", "Seller"] },
+    sellerGstin: { type: String, trim: true },
 
     // Status
     status: {

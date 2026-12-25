@@ -19,6 +19,8 @@ import { getRoadDistances, longestRoute, RouteDistance } from "../../../services
 import { getMaxSellerRadiusKm, getSellerRadiusKm } from "../../../services/radiusSettingsService";
 import { takeProductStock, returnOrderItemStock, getVariationName } from "../../../services/productStockService";
 import { getSellingPrice } from "../../../utils/productPrice";
+import { getOwnGstin } from "../../../utils/gst";
+import { getInvoiceGst } from "../../../services/gstService";
 import { checkCouponEligibility, getEligibleSubtotal, calculateCouponDiscount, claimCouponUse, releaseCouponUse } from "../../../services/couponService";
 
 // Create a new order
@@ -205,6 +207,7 @@ export const createOrder = async (req: Request, res: Response) => {
         let calculatedTax = 0;
         const orderItemIds: mongoose.Types.ObjectId[] = [];
         const sellerIds = new Set<string>(); // Track unique sellers
+        const ownGstins = new Map<string, string>(); // Seller id -> own GST number, "" if sold under the admin's
 
         for (const item of items) {
             if (!item.product || !item.product.id) {
@@ -239,6 +242,15 @@ export const createOrder = async (req: Request, res: Response) => {
             if (product.seller) {
                 sellerIds.add(product.seller.toString());
             }
+            const itemSellerId = String(product.seller);
+            if (!ownGstins.has(itemSellerId)) {
+                const itemSeller = await Seller.findById(product.seller)
+                    .select("gstNumber taxNumber gstDocument")
+                    .session(session || null)
+                    .lean();
+                ownGstins.set(itemSellerId, getOwnGstin(itemSeller));
+            }
+            const sellerGstin = ownGstins.get(itemSellerId) || "";
 
             // Determine the price based on variation and discounts
             const itemPrice = getSellingPrice(product, selectedVariation);
@@ -279,7 +291,9 @@ export const createOrder = async (req: Request, res: Response) => {
                 taxName: taxNm,
                 taxPercentage: taxPct,
                 taxAmount: itemTax,
-                basePrice: itemTotal - itemTax
+                basePrice: itemTotal - itemTax,
+                gstPaidBy: sellerGstin ? 'Seller' : 'Admin',
+                sellerGstin: sellerGstin || undefined
             };
 
             const newOrderItem = new OrderItem(newOrderItemData);
@@ -749,12 +763,15 @@ export const getOrderById = async (req: Request, res: Response) => {
             else if (lastRet.status === 'Rejected') displayStatus = 'Return Rejected';
         }
 
-        // Map items to include returnInfo
+        const invoiceGst = await getInvoiceGst(orderObj.items || []);
+
+        // Map items to include returnInfo and whose GST number applies
         const itemsWithReturn = (orderObj.items || []).map((item: any) => {
             const returnInfo = returnMap[item._id.toString()];
             return {
                 ...item,
-                returnInfo: returnInfo || null
+                returnInfo: returnInfo || null,
+                gst: invoiceGst.get(item._id.toString()) || null
             };
         });
 

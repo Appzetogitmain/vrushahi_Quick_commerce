@@ -8,6 +8,7 @@ import Seller from "../../../models/Seller";
 import { settleSellerDeliveredOrder } from "../../../services/commissionService";
 import { notifyDeliveryBoysOfNewOrder } from "../../../services/orderNotificationService";
 import { getPendingSellerOrderAlerts } from "../../../services/sellerNotificationService";
+import { getInvoiceGst } from "../../../services/gstService";
 import { getRiderJourney } from "../../../services/riderTrackingService";
 import { sendOrderStatusNotification } from "../../../services/notificationService";
 import { Server as SocketIOServer } from "socket.io";
@@ -247,8 +248,12 @@ export const getOrderById = asyncHandler(
       };
     });
 
+    // All of a seller's items in one order use the same GST number
+    const [gst = null] = (await getInvoiceGst(orderItems)).values();
+
     // Format order data for frontend
     const orderDetail = {
+      gst,
       id: order._id,
       orderNumber: getOrderNumber(order),
       invoiceNumber: order.invoiceNumber || getOrderNumber(order),

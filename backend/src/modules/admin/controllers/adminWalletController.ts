@@ -10,6 +10,7 @@ import WalletTransaction from '../../../models/WalletTransaction';
 import WithdrawRequest from '../../../models/WithdrawRequest';
 import PlatformWallet from '../../../models/PlatformWallet';
 import { asyncHandler } from '../../../utils/asyncHandler';
+import { getSellerFunds } from '../../../services/gstService';
 import { approveWithdrawal, rejectWithdrawal, completeWithdrawal } from './adminWithdrawalController';
 import { withReadableDescriptions } from "../../../utils/orderNumber";
 
@@ -495,6 +496,13 @@ export const processSellerSettlement = asyncHandler(async (req: Request, res: Re
     return res.status(400).json({
       success: false,
       message: `Amount exceeds seller's wallet balance (₹${seller.balance.toFixed(2)})`
+    });
+  }
+  const { withdrawable, gstOnHold } = await getSellerFunds(sellerId);
+  if (amount > withdrawable) {
+    return res.status(400).json({
+      success: false,
+      message: `₹${gstOnHold.toFixed(2)} is on hold for this seller's pending GST. You can pay up to ₹${withdrawable.toFixed(2)}.`
     });
   }
 

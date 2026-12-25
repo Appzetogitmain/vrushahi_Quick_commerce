@@ -208,6 +208,14 @@ export default function SellerOrderDetail() {
     doc.text("Email: info@vrushahi.com", margin, yPos);
     yPos += 5;
     doc.text("Website: https://vrumarket.com", margin, yPos);
+    if (orderDetail.gst) {
+      yPos += 6;
+      doc.text(`GST by: ${orderDetail.gst.name}`, margin, yPos);
+      if (orderDetail.gst.gstin) {
+        yPos += 6;
+        doc.text(`GSTIN: ${orderDetail.gst.gstin}`, margin, yPos);
+      }
+    }
     yPos += 12;
 
     // Invoice Details (Right aligned)
@@ -614,6 +622,16 @@ export default function SellerOrderDetail() {
                   <span className="font-medium">Website:</span>{" "}
                   https://vrumarket.com
                 </div>
+                {orderDetail.gst && (
+                  <div>
+                    <span className="font-medium">GST by:</span> {orderDetail.gst.name}
+                  </div>
+                )}
+                {orderDetail.gst?.gstin && (
+                  <div>
+                    <span className="font-medium">GSTIN:</span> {orderDetail.gst.gstin}
+                  </div>
+                )}
               </div>
             </div>
 

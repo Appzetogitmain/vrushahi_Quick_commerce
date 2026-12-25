@@ -1,3 +1,4 @@
+import { getPendingGstBySeller, getSellerFunds } from '../../../services/gstService';
 import { Request, Response } from 'express';
 import WithdrawRequest from '../../../models/WithdrawRequest';
 import mongoose from 'mongoose';
@@ -59,6 +60,8 @@ export const getAllWithdrawals = async (req: Request, res: Response) => {
         const sellerMap = new Map(sellers.map(s => [s._id.toString(), s]));
         const deliveryMap = new Map(deliveryBoys.map(d => [d._id.toString(), d]));
 
+        const pendingGst = sellerMap.size > 0 ? await getPendingGstBySeller() : new Map<string, number>();
+
         let formattedRequests = requests.map((r: any) => {
             let user: any = null;
             if (r.userType === 'SELLER') {
@@ -69,7 +72,8 @@ export const getAllWithdrawals = async (req: Request, res: Response) => {
 
             const requestObj = r.toObject();
             requestObj.userId = user || r.userId;
-            requestObj.availableBalance = user?.balance || 0;
+            requestObj.gstOnHold = r.userType === 'SELLER' ? pendingGst.get(r.userId.toString()) || 0 : 0;
+            requestObj.availableBalance = Math.max(0, Math.round(((user?.balance || 0) - requestObj.gstOnHold) * 100) / 100);
             return requestObj;
         });
 
@@ -205,6 +209,16 @@ export const approveWithdrawal = async (req: Request, res: Response) => {
                 success: false,
                 message: `Insufficient balance. Available: ₹${user.balance}, Requested: ₹${request.amount}`
             });
+        }
+        if (request.userType === 'SELLER') {
+            const { withdrawable, gstOnHold } = await getSellerFunds(String(request.userId), session);
+            if (withdrawable < request.amount) {
+                await session.abortTransaction();
+                return res.status(400).json({
+                    success: false,
+                    message: `₹${gstOnHold.toFixed(2)} is on hold for this seller's pending GST. They can withdraw up to ₹${withdrawable.toFixed(2)}. Collect the GST first or reject this request.`
+                });
+            }
         }
 
         // Deduct from user wallet

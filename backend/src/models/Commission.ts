@@ -11,6 +11,7 @@ export interface ICommission extends Document {
 
   // Commission Info
   orderAmount: number;
+  taxableAmount?: number; // price without GST, which the commission is charged on
   commissionRate: number; // Percentage
   commissionAmount: number;
   deliveryBasePay?: number;
@@ -81,6 +82,9 @@ const CommissionSchema = new Schema<ICommission>(
       type: Number,
       required: [true, "Order amount is required"],
       min: [0, "Order amount cannot be negative"],
+    },
+    taxableAmount: {
+      type: Number,
     },
     commissionRate: {
       type: Number,

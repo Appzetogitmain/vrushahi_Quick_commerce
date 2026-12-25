@@ -11,6 +11,8 @@ import {
 import { generateToken } from "../../../services/jwtService";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import { notifyAdminsOfApprovalRequest, sendBroadcastNotification } from "../../../services/notificationService";
+import { getGstinProblem, getSavedGstin, normalizeGstin } from "../../../utils/gst";
+import { fixGstPayerOfPastItems } from "../../../services/gstService";
 import { isValidAadhaarNumber, normalizeAadhaarNumber } from "../../../utils/aadhaar";
 
 /**
@@ -231,13 +233,9 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
 
   // Validate GST Number if provided
   if (gstNumber) {
-    const gstUpper = gstNumber.trim().toUpperCase();
-    const gstRegex = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
-    if (!gstRegex.test(gstUpper)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid GST Number format",
-      });
+    const gstProblem = getGstinProblem(gstNumber, panCard);
+    if (gstProblem) {
+      return res.status(400).json({ success: false, message: gstProblem });
     }
   }
 
@@ -320,7 +318,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     businessLicense,
     fssaiLicNo,
     fssaiLicense,
-    gstNumber: gstNumber ? gstNumber.trim().toUpperCase() : undefined,
+    gstNumber: normalizeGstin(gstNumber) || undefined,
     aadharNumber: normalizeAadhaarNumber(aadharNumber),
     aadharDocument,
     aadharDocumentBack,
@@ -500,6 +498,24 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response) =>
     }
   }
 
+  // One GST number, kept the same in both fields it has been saved in
+  const savedGstin = getSavedGstin(current);
+  const newGstin = normalizeGstin(updates.gstNumber ?? updates.taxNumber ?? savedGstin);
+  const gstinChanged = newGstin !== savedGstin;
+  if (gstinChanged) {
+    updates.gstNumber = newGstin;
+    updates.taxNumber = newGstin;
+  } else {
+    delete updates.gstNumber;
+    delete updates.taxNumber;
+  }
+  if (gstinChanged && newGstin) {
+    const gstProblem = getGstinProblem(newGstin, updates.panCard ?? current.panCard);
+    if (gstProblem) {
+      return res.status(400).json({ success: false, message: gstProblem });
+    }
+  }
+
   const pick = (key: "gstNumber" | "taxNumber" | "gstDocument" | "panDocument") =>
     updates[key] !== undefined ? String(updates[key] || "").trim() : String(current[key] || "").trim();
 
@@ -532,7 +548,8 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response) =>
   // An approved seller who changes a verification document or number goes
   // back to "Pending" so an admin re-checks it before the store is live again.
   const changedFields = Object.keys(VERIFICATION_FIELDS).filter((key) => {
-    if (updates[key] === undefined) return false;
+    if (updates[key] === undefined || key === "taxNumber") return false;
+    if (key === "gstNumber") return gstinChanged;
     return normalizeVerificationValue(key, updates[key]) !==
       normalizeVerificationValue(key, (current as any)[key]);
   });
@@ -545,6 +562,10 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response) =>
       changedFields: changedFields.map((key) => VERIFICATION_FIELDS[key]),
       requestedAt: new Date(),
     };
+  }
+
+  if (changedFields.includes("gstNumber") || changedFields.includes("gstDocument")) {
+    await fixGstPayerOfPastItems(sellerId);
   }
 
   const seller = await Seller.findByIdAndUpdate(sellerId, updates, {

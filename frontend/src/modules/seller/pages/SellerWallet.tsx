@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { useToast } from '../../../context/ToastContext';
+import SellerGstTab from '../components/SellerGstTab';
 import {
   getSellerWalletBalance,
   getSellerWalletTransactions,
@@ -9,12 +10,14 @@ import {
   getSellerCommissions,
 } from '../../../services/api/sellerWalletService';
 
-type Tab = 'transactions' | 'withdrawals' | 'commissions';
+type Tab = 'transactions' | 'withdrawals' | 'commissions' | 'gst';
 
 export default function SellerWallet() {
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<Tab>('transactions');
   const [balance, setBalance] = useState(0);
+  const [gstOnHold, setGstOnHold] = useState(0);
+  const [withdrawable, setWithdrawable] = useState(0);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [withdrawals, setWithdrawals] = useState<any[]>([]);
   const [commissions, setCommissions] = useState<any>({ commissions: [], total: 0, paid: 0, pending: 0 });
@@ -28,6 +31,22 @@ export default function SellerWallet() {
     fetchWalletData();
   }, []);
 
+  const showFunds = (funds: { balance: number; gstOnHold: number; withdrawable: number }) => {
+    setBalance(funds.balance);
+    setGstOnHold(funds.gstOnHold);
+    setWithdrawable(funds.withdrawable);
+  };
+
+  // Paying GST releases the amount on hold
+  const refreshFunds = async () => {
+    try {
+      const response = await getSellerWalletBalance();
+      if (response.success) showFunds(response.data);
+    } catch (error) {
+      console.error('Failed to refresh wallet balance:', error);
+    }
+  };
+
   const fetchWalletData = async () => {
     try {
       setLoading(true);
@@ -38,7 +57,7 @@ export default function SellerWallet() {
         getSellerCommissions(),
       ]);
 
-      if (balanceRes.success) setBalance(balanceRes.data.balance);
+      if (balanceRes.success) showFunds(balanceRes.data);
       if (transactionsRes.success) setTransactions(transactionsRes.data.transactions || []);
       if (withdrawalsRes.success) setWithdrawals(withdrawalsRes.data || []);
       if (commissionsRes.success) setCommissions(commissionsRes.data);
@@ -57,8 +76,8 @@ export default function SellerWallet() {
         return;
       }
 
-      if (amount > balance) {
-        showToast('Insufficient balance', 'error');
+      if (amount > withdrawable) {
+        showToast(`You can withdraw up to ₹${withdrawable.toFixed(2)}`, 'error');
         return;
       }
 
@@ -110,6 +129,18 @@ export default function SellerWallet() {
           {balance < 0 && (
             <p className="text-sm mb-4">Commission due on cash orders. It will be adjusted from your next earnings.</p>
           )}
+        {gstOnHold > 0 && (
+          <div className="mb-4 grid grid-cols-2 gap-3 rounded-lg bg-white/15 p-3 text-sm">
+            <div>
+              <p className="opacity-90">On hold for GST</p>
+              <p className="text-lg font-bold">₹{gstOnHold.toFixed(2)}</p>
+            </div>
+            <div>
+              <p className="opacity-90">You can withdraw</p>
+              <p className="text-lg font-bold">₹{withdrawable.toFixed(2)}</p>
+            </div>
+          </div>
+        )}
         <button
           onClick={() => setShowWithdrawModal(true)}
           className="bg-white text-blue-600 px-6 py-2.5 rounded-lg font-semibold hover:bg-blue-50 transition-all shadow-md"
@@ -148,6 +179,15 @@ export default function SellerWallet() {
               }`}
           >
             Commissions
+          </button>
+          <button
+            onClick={() => setActiveTab('gst')}
+            className={`flex-1 py-3 text-sm font-semibold transition-colors ${activeTab === 'gst'
+              ? 'text-blue-600 border-b-2 border-blue-600'
+              : 'text-gray-600'
+              }`}
+          >
+            GST
           </button>
         </div>
 
@@ -253,11 +293,13 @@ export default function SellerWallet() {
             </div>
           )}
 
+          {activeTab === 'gst' && <SellerGstTab onPaid={refreshFunds} />}
+
           {/* Commissions Tab */}
           {activeTab === 'commissions' && (
             <div className="space-y-3">
               <p className="text-xs text-gray-500">
-                Each order keeps the rate that applied when its commission was recorded. Later rate changes affect new orders only.
+                Each order keeps the rate that applied when its commission was recorded. Later rate changes affect new orders only. Commission is charged on the item price without GST.
               </p>
               {commissions.commissions?.length === 0 ? (
                 <p className="text-center text-gray-500 py-8">No commissions yet</p>
@@ -274,7 +316,11 @@ export default function SellerWallet() {
                       <p className="font-bold text-green-600">₹{comm.amount.toFixed(2)}</p>
                     </div>
                     <div className="flex justify-between text-xs text-gray-500">
-                      <span>Order Amount: ₹{comm.orderAmount.toFixed(2)}</span>
+                      <span>
+                        Order Amount: ₹{comm.orderAmount.toFixed(2)}
+                        {comm.taxableAmount != null && comm.taxableAmount !== comm.orderAmount &&
+                          ` · Without GST: ₹${comm.taxableAmount.toFixed(2)}`}
+                      </span>
                       <span>{new Date(comm.createdAt).toLocaleDateString('en-IN')}</span>
                     </div>
                   </div>
@@ -314,7 +360,7 @@ export default function SellerWallet() {
                     step="0.01"
                   />
                 </div>
-                <p className="text-xs text-gray-500 mt-1">Available: ₹{balance.toFixed(2)}</p>
+                <p className="text-xs text-gray-500 mt-1">Available: ₹{withdrawable.toFixed(2)}{gstOnHold > 0 && ` (₹${gstOnHold.toFixed(2)} is on hold for GST)`}</p>
               </div>
               <div className="mb-6">
                 <label className="block text-sm font-medium text-gray-700 mb-2">Payment Method</label>

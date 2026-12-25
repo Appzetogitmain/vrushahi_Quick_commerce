@@ -375,6 +375,9 @@ export default function AdminWithdrawals() {
                                             <span className={`text-xs font-bold ${req.availableBalance && req.availableBalance < req.amount ? 'text-rose-600' : 'text-emerald-600'}`}>
                                                 ₹{req.availableBalance?.toLocaleString('en-IN') || 0}
                                             </span>
+                                            {!!req.gstOnHold && (
+                                                <span className="block text-[10px] text-gray-500">₹{req.gstOnHold.toLocaleString('en-IN')} held for GST</span>
+                                            )}
                                         </td>
                                         <td className="px-6 py-4">
                                             <div className="flex items-center gap-1.5 text-xs text-gray-600 font-medium">
@@ -469,6 +472,9 @@ export default function AdminWithdrawals() {
                                 <DetailItem label="User Type" value={selectedWithdrawal.userType === 'SELLER' ? 'Seller' : 'Rider'} />
                                 <DetailItem label="Requested Amount" value={`₹${selectedWithdrawal.amount?.toLocaleString('en-IN')}`} isBold />
                                 <DetailItem label="Available Balance" value={`₹${selectedWithdrawal.availableBalance?.toLocaleString('en-IN') || 0}`} isAlert={selectedWithdrawal.availableBalance! < selectedWithdrawal.amount} />
+                                {!!selectedWithdrawal.gstOnHold && (
+                                    <DetailItem label="On Hold for GST" value={`₹${selectedWithdrawal.gstOnHold.toLocaleString('en-IN')}`} />
+                                )}
                                 <DetailItem label="Payment Method" value={selectedWithdrawal.paymentMethod} />
                                 <DetailItem 
                                     label={selectedWithdrawal.paymentMethod === 'UPI' ? 'UPI ID' : 'Bank Details'} 
