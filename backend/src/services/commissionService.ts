@@ -12,6 +12,7 @@ import WalletTransaction from "../models/WalletTransaction";
 import PlatformWallet from "../models/PlatformWallet";
 import { getOrderNumber } from "../utils/orderNumber";
 import { getOwnGstin } from "../utils/gst";
+import { DEFAULT_RETURN_DAYS, getEarningHolds, getReturnPeriodEnd } from "./earningHoldService";
 
 // Used only when the admin has never saved a global rate (the billing page shows the same value)
 const DEFAULT_GLOBAL_COMMISSION = 10;
@@ -582,114 +583,94 @@ export const distributeCommissions = async (orderId: string) => {
 };
 
 /**
- * Process pending COD commissions when delivery boy pays admin
+ * Which cash orders a rider's payments cover. Whatever the rider doesn't owe any more has
+ * been paid, in one payment or several, so part payments add up. Oldest orders come first;
+ * one that isn't fully covered yet waits without holding up smaller ones after it.
+ */
+export const getOrdersPaidByRider = <T extends { owedPart: number }>(waiting: T[], stillOwed: number): T[] => {
+    if (stillOwed <= 0.01) return waiting;
+    let paid = waiting.reduce((total, order) => total + order.owedPart, 0) - stillOwed;
+    return waiting.filter((order) => {
+        if (order.owedPart > paid + 0.01) return false;
+        paid -= order.owedPart;
+        return true;
+    });
+};
+
+/**
+ * Credit sellers for the cash orders a rider has now paid for.
+ * stillOwed is what the rider owes the admin after the payment.
  */
 export const processPendingCODPayouts = async (
     deliveryBoyId: string,
-    amountPaid: number,
-    session?: mongoose.ClientSession,
+    stillOwed: number,
+    session: mongoose.ClientSession,
 ) => {
-    try {
-        // Round amount paid for precision
-        let remainingAmount = Math.round(amountPaid * 100) / 100;
-
-        // Find all orders delivered by this delivery boy that have pending SELLER commissions
-        const pendingCommissions = await Commission.find({
-            type: "SELLER",
-            status: "Pending",
-        })
+    const pendingCommissions = (
+        await Commission.find({ type: "SELLER", status: "Pending" })
             .populate({
                 path: "order",
                 match: { deliveryBoy: deliveryBoyId, paymentMethod: "COD" },
             })
-            .session(session || null)
-            .sort({ createdAt: 1 }); // FIFO
+            .session(session)
+            .sort({ createdAt: 1 })
+    ).filter((comm) => comm.order);
 
-        // Filter out commissions where order didn't match the populate criteria
-        const validCommissions = pendingCommissions.filter(
-            (comm) => comm.order !== null,
-        );
-
-        const processedOrders = new Set<string>();
-        const PlatformWallet = (await import("../models/PlatformWallet")).default;
-        let platformWallet = await PlatformWallet.findOne().session(session || null);
-
-        for (const comm of validCommissions) {
-            if (remainingAmount <= 0.01) break; // Use small epsilon
-
-            const order = comm.order as any;
-
-            // Calculate how much this order contributes to the admin payout
-            const deliveryComm = await Commission.findOne({
-                order: order._id,
-                type: "DELIVERY_BOY",
-            }).session(session || null);
-
-            if (!deliveryComm) continue;
-
-            // Amount delivery boy owes for this order = Total - Delivery Commission
-            const orderAdminPayoutPart = Math.round((order.total - deliveryComm.commissionAmount) * 100) / 100;
-
-            // We process the commission if the amount paid covers this order's part (with small epsilon)
-            if (remainingAmount >= orderAdminPayoutPart - 0.01) {
-                comm.status = "Paid";
-                comm.paidAt = new Date();
-                comm.releaseStatus = "Locked";
-                comm.paymentType = "COD";
-                await comm.save({ session });
-
-                // Credit Seller Wallet
-                const netEarning = Math.round((comm.orderAmount - comm.commissionAmount) * 100) / 100;
-                if (comm.seller) {
-                    await creditWallet(
-                        comm.seller.toString(),
-                        "SELLER",
-                        netEarning,
-                        `Sale proceeds for COD order ${order.orderNumber} (Delivery boy payout confirmed)`,
-                        order._id.toString(),
-                        comm._id.toString(),
-                        session,
-                        undefined,
-                        true, // isLocked
-                        undefined, // lockExpiresAt (set by activateReturnWindow)
-                        "Order",
-                        order._id.toString(),
-                        "COD"
-                    );
-
-                    // Re-calculate / activate return window since order is delivered
-                    await activateReturnWindow(order._id.toString(), order.deliveredAt || new Date(), session);
-
-                    // Update platform wallet counters for this specifically processed order
-                    if (platformWallet) {
-                        const breakdown = await calculateOrderBreakdown(order._id.toString(), session);
-
-                        platformWallet.totalAdminEarning += breakdown.totalAdminEarning;
-                    }
-                }
-
-                remainingAmount -= orderAdminPayoutPart;
-                processedOrders.add(order.orderNumber);
-            }
-        }
-
-        if (platformWallet) {
-            await platformWallet.save({ session });
-        }
-
-        console.log(
-            `[COD Payout] Processed ${processedOrders.size} orders for delivery boy ${deliveryBoyId}. Remaining payment: ${remainingAmount}`,
-        );
-
-        return {
-            success: true,
-            processedCount: processedOrders.size,
-            remainingAmount: Math.max(0, remainingAmount),
-        };
-    } catch (error) {
-        console.error("Error processing pending COD payouts:", error);
-        throw error;
+    // An order can have several items, each with its own commission
+    const byOrder = new Map<string, { order: any; commissions: typeof pendingCommissions }>();
+    for (const comm of pendingCommissions) {
+        const order = comm.order as any;
+        const entry = byOrder.get(String(order._id)) || { order, commissions: [] };
+        entry.commissions.push(comm);
+        byOrder.set(String(order._id), entry);
     }
+
+    const waiting: { order: any; commissions: typeof pendingCommissions; owedPart: number }[] = [];
+    for (const entry of byOrder.values()) {
+        const riderPay = await Commission.findOne({ order: entry.order._id, type: "DELIVERY_BOY" }).session(session);
+        // The rider keeps their pay and owes the rest of the order total
+        if (riderPay) waiting.push({ ...entry, owedPart: round(entry.order.total - riderPay.commissionAmount) });
+    }
+
+    const paidOrders = getOrdersPaidByRider(waiting, stillOwed);
+    for (const { order, commissions } of paidOrders) {
+        for (const comm of commissions) {
+            comm.status = "Paid";
+            comm.paidAt = new Date();
+            comm.releaseStatus = "Locked";
+            comm.paymentType = "COD";
+            await comm.save({ session });
+
+            if (!comm.seller || !(await Seller.exists({ _id: comm.seller }).session(session))) {
+                console.warn(`[COD Payout] Order ${order.orderNumber}: the seller no longer exists, nobody was credited`);
+                continue;
+            }
+            const credit = await creditWallet(
+                comm.seller.toString(),
+                "SELLER",
+                round(comm.orderAmount - comm.commissionAmount),
+                `Sale proceeds for COD order ${order.orderNumber} (Delivery boy payout confirmed)`,
+                order._id.toString(),
+                comm._id.toString(),
+                session,
+                undefined,
+                true, // isLocked
+                undefined, // lockExpiresAt (set by activateReturnWindow)
+                "Order",
+                order._id.toString(),
+                "COD"
+            );
+            // Undo the whole payment rather than mark the order paid without crediting the seller
+            if (!credit.success) throw new Error(credit.message);
+        }
+
+        await activateReturnWindow(order._id.toString(), order.deliveredAt || new Date(), session);
+
+        const breakdown = await calculateOrderBreakdown(order._id.toString(), session);
+        await PlatformWallet.updateOne({}, { $inc: { totalAdminEarning: breakdown.totalAdminEarning } }, { session });
+    }
+
+    console.log(`[COD Payout] Credited sellers for ${paidOrders.length} of ${waiting.length} orders of rider ${deliveryBoyId}. Rider still owes ₹${stillOwed}`);
 };
 
 /**
@@ -728,6 +709,7 @@ export const getCommissionSummary = async (
             ? await Seller.findById(userId).select("gstNumber taxNumber gstDocument").lean()
             : null;
         const defaultGstPayer = getOwnGstin(seller) ? "Seller" : "Admin";
+        const holds = await getEarningHolds(commissions);
 
         const summary = {
             total: 0,
@@ -748,6 +730,8 @@ export const getCommissionSummary = async (
                 gstAmount: round((c.orderItem as any)?.taxAmount || 0),
                 gstPaidBy: (c.orderItem as any)?.gstPaidBy || defaultGstPayer,
                 status: c.status,
+                // Why the money is not in the wallet balance yet; null once it is
+                hold: holds.get(String(c._id)) || null,
                 paidAt: c.paidAt,
                 createdAt: c.createdAt,
             })),
@@ -1328,7 +1312,7 @@ export const activateReturnWindow = async (
         console.log(`[activateReturnWindow] Found ${commissions.length} seller commissions for Order ${orderId}`);
 
         for (const comm of commissions) {
-            let maxReturnDays = 7; // standard default fallback
+            let maxReturnDays = DEFAULT_RETURN_DAYS;
 
             if (comm.orderItem) {
                 const item = await (OrderItem as any).findById(comm.orderItem).session(session || null);
@@ -1341,7 +1325,7 @@ export const activateReturnWindow = async (
                 }
             }
 
-            const lockExpiresAt = new Date(deliveredAt.getTime() + maxReturnDays * 24 * 60 * 60 * 1000);
+            const lockExpiresAt = getReturnPeriodEnd(deliveredAt, maxReturnDays);
             comm.lockExpiresAt = lockExpiresAt;
             comm.releaseStatus = "Locked";
             comm.paymentType = order.paymentMethod;

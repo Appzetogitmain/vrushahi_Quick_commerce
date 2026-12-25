@@ -1,3 +1,4 @@
+import { getEarningHolds } from "../../../services/earningHoldService";
 import { releaseCouponUse } from "../../../services/couponService";
 import { Request, Response } from "express";
 import mongoose from "mongoose";
@@ -150,6 +151,7 @@ export const getOrderById = asyncHandler(
 
     const commissions = await Commission.find({ order: id })
       .populate("seller", "sellerName storeName");
+    const holds = await getEarningHolds(commissions);
 
     const orderObj = order.toObject();
     const customer = orderObj.customer as any;
@@ -168,7 +170,7 @@ export const getOrderById = asyncHandler(
       message: "Order fetched successfully",
       data: {
         ...orderObj,
-        commissions,
+        commissions: commissions.map((c) => ({ ...c.toObject(), hold: holds.get(String(c._id)) || null })),
         riderJourney: await getRiderJourney(order),
       },
     });

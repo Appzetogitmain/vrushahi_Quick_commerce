@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { canChangeOrderStatus } from '../../../utils/orderStatus';
 import { getOrderById, updateOrderStatus, processAdminRefund, Order } from '../../../services/api/admin/adminOrderService';
 import { GATEWAY_REFUND_LABELS, getMainOrderNumber, getRefundAmount, getStoreNames, isRefundInProgress } from '../utils/refund';
+import { getHoldText } from '../../../utils/earningHold';
 import RiderJourneyPanel from '../../../components/RiderJourneyPanel';
 import AssignDeliveryBoyModal from '../components/AssignDeliveryBoyModal';
 
@@ -492,7 +493,13 @@ export default function AdminOrderDetail() {
                       {comm.taxableAmount != null && comm.taxableAmount !== comm.orderAmount && ' (price without GST)'}
                       {comm.commissionSourceLabel && ` (${comm.commissionSourceLabel})`}
                     </p>
-                    <p className="mt-1 text-xs text-neutral-500">Seller earning: {comm.releaseStatus}</p>
+                    <p className="mt-1 text-xs text-neutral-500">
+                      Seller gets ₹{((comm.orderAmount || 0) - (comm.commissionAmount || 0)).toFixed(2)}
+                      {!comm.hold && ` · ${comm.releaseStatus}`}
+                    </p>
+                    {comm.hold && (
+                      <p className="mt-2 rounded bg-amber-50 px-2 py-1.5 text-xs text-amber-800">{getHoldText(comm.hold)}</p>
+                    )}
                   </div>
                 ))}
                 <div className="flex justify-between font-bold text-neutral-900">

@@ -78,17 +78,10 @@ export const creditWallet = async (
 
         // Update Platform Wallet tracking
         try {
-            const platformWallet = await PlatformWallet.getWallet();
-            if (userType === 'SELLER') {
-                platformWallet.sellerPendingPayouts += amount;
-            } else {
-                platformWallet.deliveryBoyPendingPayouts += amount;
-            }
-            if (session) {
-                await platformWallet.save({ session });
-            } else {
-                await platformWallet.save();
-            }
+            await PlatformWallet.getWallet(); // make sure it exists
+            // $inc, so several credits in one transaction all count
+            const field = userType === 'SELLER' ? 'sellerPendingPayouts' : 'deliveryBoyPendingPayouts';
+            await PlatformWallet.updateOne({}, { $inc: { [field]: amount } }, { session });
         } catch (pwError) {
             console.error("Error updating platform wallet in creditWallet:", pwError);
         }

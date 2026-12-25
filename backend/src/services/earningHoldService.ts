@@ -1,0 +1,94 @@
+import mongoose from "mongoose";
+import Commission from "../models/Commission";
+import Order from "../models/Order";
+import OrderItem from "../models/OrderItem";
+import Product from "../models/Product";
+import Return from "../models/Return";
+
+/** Return period of products that don't set their own */
+export const DEFAULT_RETURN_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export const getReturnPeriodEnd = (deliveredAt: Date, maxReturnDays?: number | null) =>
+  new Date(new Date(deliveredAt).getTime() + (maxReturnDays ?? DEFAULT_RETURN_DAYS) * DAY_MS);
+
+export interface EarningHold {
+  /** What has to happen before the seller can use the money */
+  reason: "DELIVERY" | "RIDER_CASH" | "RETURN_REQUEST" | "RETURN_PERIOD";
+  /** When the return period ends; null until the order is delivered */
+  returnPeriodEndsAt: Date | null;
+}
+
+const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/**
+ * Why sellers' earnings are not in their wallet balance yet, by commission id.
+ * Earnings already released, reversed or cancelled are left out. The seller's wallet and
+ * the admin pages both use this, so they always give the same reason.
+ */
+export async function getEarningHolds(commissions: any[]): Promise<Map<string, EarningHold>> {
+  const held = commissions.filter(
+    (c) => c.type === "SELLER" && c.releaseStatus === "Locked" && c.status !== "Cancelled",
+  );
+  const holds = new Map<string, EarningHold>();
+  if (held.length === 0) return holds;
+
+  const idOf = (ref: any) => ref?._id || ref;
+  const itemIds = held.map((c) => idOf(c.orderItem)).filter(Boolean);
+  const [orders, items, returns]: [any[], any[], any[]] = await Promise.all([
+    (Order as mongoose.Model<any>)
+      .find({ _id: { $in: held.map((c) => idOf(c.order)) } })
+      .select("status deliveredAt")
+      .lean(),
+    (OrderItem as mongoose.Model<any>).find({ _id: { $in: itemIds } }).select("product").lean(),
+    // The same requests that stop the release (see releaseExpiredEarnings)
+    (Return as mongoose.Model<any>)
+      .find({ orderItem: { $in: itemIds }, status: { $in: ["Pending", "Processing", "Approved"] } })
+      .select("orderItem")
+      .lean(),
+  ]);
+  const products: any[] = await (Product as mongoose.Model<any>)
+    .find({ _id: { $in: items.map((i) => i.product) } })
+    .select("maxReturnDays")
+    .lean();
+
+  const orderById = new Map(orders.map((o) => [String(o._id), o]));
+  const productByItem = new Map(items.map((i) => [String(i._id), String(i.product)]));
+  const daysByProduct = new Map(products.map((p) => [String(p._id), p.maxReturnDays]));
+  const itemsInReturn = new Set(returns.map((r) => String(r.orderItem)));
+
+  for (const c of held) {
+    const order = orderById.get(String(idOf(c.order)));
+    const itemId = String(idOf(c.orderItem));
+    const returnPeriodEndsAt: Date | null =
+      c.lockExpiresAt ||
+      (order?.deliveredAt
+        ? getReturnPeriodEnd(order.deliveredAt, daysByProduct.get(productByItem.get(itemId) || ""))
+        : null);
+
+    let reason: EarningHold["reason"] = "RETURN_PERIOD";
+    if (!returnPeriodEndsAt && order?.status !== "Delivered") reason = "DELIVERY";
+    else if (itemsInReturn.has(itemId)) reason = "RETURN_REQUEST";
+    else if (c.status === "Pending") reason = "RIDER_CASH";
+
+    holds.set(String(c._id), { reason, returnPeriodEndsAt });
+  }
+  return holds;
+}
+
+/** What a seller will still receive, split by what it is waiting for */
+export async function getSellerHeldEarnings(sellerId: string) {
+  const commissions = await (Commission as mongoose.Model<any>)
+    .find({ seller: sellerId, type: "SELLER", releaseStatus: "Locked", status: { $ne: "Cancelled" } })
+    .lean();
+  const holds = await getEarningHolds(commissions);
+  const totals = { total: 0, DELIVERY: 0, RIDER_CASH: 0, RETURN_REQUEST: 0, RETURN_PERIOD: 0 };
+  for (const c of commissions) {
+    const hold = holds.get(String(c._id));
+    if (!hold) continue;
+    const net = c.orderAmount - c.commissionAmount;
+    totals.total = round(totals.total + net);
+    totals[hold.reason] = round(totals[hold.reason] + net);
+  }
+  return totals;
+}

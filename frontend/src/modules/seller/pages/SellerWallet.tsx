@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { useToast } from '../../../context/ToastContext';
+import { EarningHold, getHoldText, HOLD_LABELS } from '../../../utils/earningHold';
 import SellerGstTab from '../components/SellerGstTab';
 import {
   getSellerWalletBalance,
@@ -124,6 +125,13 @@ export default function SellerWallet() {
     }
   };
 
+  // Money the seller will still get, by what it is waiting for
+  const held: Partial<Record<EarningHold['reason'], number>> = {};
+  for (const c of commissions.commissions || []) {
+    if (c.hold) held[c.hold.reason as EarningHold['reason']] = (held[c.hold.reason as EarningHold['reason']] || 0) + c.orderAmount - c.amount;
+  }
+  const heldTotal = Object.values(held).reduce((sum, value) => sum + value, 0);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-gray-50">
@@ -157,6 +165,21 @@ export default function SellerWallet() {
           {balance < 0 && (
             <p className="text-sm mb-4">Commission due on cash orders. It will be adjusted from your next earnings.</p>
           )}
+        {heldTotal > 0 && (
+          <div className="mb-4 rounded-lg bg-white/15 p-3 text-sm">
+            <div className="flex justify-between gap-3">
+              <p className="opacity-90">Coming soon (on hold)</p>
+              <p className="text-lg font-bold">₹{heldTotal.toFixed(2)}</p>
+            </div>
+            {(Object.keys(HOLD_LABELS) as EarningHold['reason'][]).filter((reason) => held[reason]).map((reason) => (
+              <div key={reason} className="mt-1 flex justify-between gap-3 text-xs opacity-90">
+                <span>{HOLD_LABELS[reason]}</span>
+                <span>₹{held[reason]!.toFixed(2)}</span>
+              </div>
+            ))}
+            <p className="mt-2 text-xs opacity-90">Added to your wallet balance after the return period ends. The date is shown on each order below.</p>
+          </div>
+        )}
         {gstOnHold > 0 && (
           <div className="mb-4 grid grid-cols-2 gap-3 rounded-lg bg-white/15 p-3 text-sm">
             <div>
@@ -263,7 +286,12 @@ export default function SellerWallet() {
                             Pending
                           </span>
                         )}
-                        {item.status === 'Completed' && (
+                        {item.status === 'Completed' && item.commission?.hold && (
+                          <span className="bg-orange-100 text-orange-700 text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap">
+                            On hold
+                          </span>
+                        )}
+                        {item.status === 'Completed' && !item.commission?.hold && (
                           <span className="bg-green-100 text-green-700 text-xs px-2 py-0.5 rounded-full font-medium">
                             Success
                           </span>
@@ -279,10 +307,13 @@ export default function SellerWallet() {
                         })}
                       </p>
                     </div>
-                    <p className={`font-bold text-lg ${item.type === 'Credit' ? 'text-green-600' : 'text-red-600'} ${item.status === 'Pending' ? 'opacity-60' : ''}`}>
+                    <p className={`font-bold text-lg ${item.type === 'Credit' ? 'text-green-600' : 'text-red-600'} ${item.status === 'Pending' || item.commission?.hold ? 'opacity-60' : ''}`}>
                       {item.type === 'Credit' ? '+' : '-'}₹{item.amount.toFixed(2)}
                     </p>
                     </div>
+                    {item.commission?.hold && (
+                      <p className="mt-2 rounded bg-orange-50 px-2 py-1.5 text-xs text-orange-800">{getHoldText(item.commission.hold)}</p>
+                    )}
                     {item.commission && <EarningBreakdown commission={item.commission} />}
                   </div>
                 ));

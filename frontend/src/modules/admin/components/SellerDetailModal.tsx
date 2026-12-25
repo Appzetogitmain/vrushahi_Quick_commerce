@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { getSellerById, Seller } from '../../../services/api/sellerService';
+import { EarningHold, HOLD_LABELS } from '../../../utils/earningHold';
 import SellerServiceMap from './SellerServiceMap';
 
 // Full seller record as returned by GET /sellers/:id
@@ -13,7 +14,7 @@ type SellerDetail = Omit<Seller, 'status' | 'workingHours'> & {
     tanNumber?: string;
     upiId?: string;
     socialLinks?: { facebook?: string; instagram?: string; twitter?: string };
-    lockedBalance?: number;
+    heldEarnings?: Record<'total' | EarningHold['reason'], number>;
     lifetimeEarnings?: number;
     isShopOpen?: boolean;
     rating?: number;
@@ -182,7 +183,21 @@ export default function SellerDetailModal({ sellerId, onClose, onEdit, onImagePr
                                     )}
                                     <Field label="Commission" value={seller.commission ? `${seller.commission}%` : seller.businessModel === 'Subscription' && seller.subscriptionStatus === 'Active' ? '0% (Subscription)' : 'Global rate'} />
                                     <Field label="Balance" value={formatMoney(seller.balance)} />
-                                    <Field label="Locked Balance" value={formatMoney(seller.lockedBalance)} />
+                                    <Field
+                                        label="On Hold"
+                                        value={
+                                            <>
+                                                {formatMoney(seller.heldEarnings?.total)}
+                                                {(Object.keys(HOLD_LABELS) as EarningHold['reason'][])
+                                                    .filter((reason) => !!seller.heldEarnings?.[reason])
+                                                    .map((reason) => (
+                                                        <p key={reason} className="text-xs font-normal text-neutral-500">
+                                                            {HOLD_LABELS[reason]}: {formatMoney(seller.heldEarnings?.[reason])}
+                                                        </p>
+                                                    ))}
+                                            </>
+                                        }
+                                    />
                                     <Field label="Lifetime Earnings" value={formatMoney(seller.lifetimeEarnings)} />
                                 </div>
                             </Section>

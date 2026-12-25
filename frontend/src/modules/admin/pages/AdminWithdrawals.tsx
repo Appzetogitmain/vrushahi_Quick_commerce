@@ -378,6 +378,9 @@ export default function AdminWithdrawals() {
                                             {!!req.gstOnHold && (
                                                 <span className="block text-[10px] text-gray-500">₹{req.gstOnHold.toLocaleString('en-IN')} held for GST</span>
                                             )}
+                                            {req.userType === 'SELLER' && (req.userId as any)?.lockedBalance > 0 && (
+                                                <span className="block text-[10px] text-gray-500">₹{(req.userId as any).lockedBalance.toLocaleString('en-IN')} on hold until return period ends</span>
+                                            )}
                                         </td>
                                         <td className="px-6 py-4">
                                             <div className="flex items-center gap-1.5 text-xs text-gray-600 font-medium">
@@ -474,6 +477,9 @@ export default function AdminWithdrawals() {
                                 <DetailItem label="Available Balance" value={`₹${selectedWithdrawal.availableBalance?.toLocaleString('en-IN') || 0}`} isAlert={selectedWithdrawal.availableBalance! < selectedWithdrawal.amount} />
                                 {!!selectedWithdrawal.gstOnHold && (
                                     <DetailItem label="On Hold for GST" value={`₹${selectedWithdrawal.gstOnHold.toLocaleString('en-IN')}`} />
+                                )}
+                                {selectedWithdrawal.userType === 'SELLER' && (selectedWithdrawal.userId as any)?.lockedBalance > 0 && (
+                                    <DetailItem label="On Hold Until Return Period Ends" value={`₹${(selectedWithdrawal.userId as any).lockedBalance.toLocaleString('en-IN')}`} />
                                 )}
                                 <DetailItem label="Payment Method" value={selectedWithdrawal.paymentMethod} />
                                 <DetailItem 

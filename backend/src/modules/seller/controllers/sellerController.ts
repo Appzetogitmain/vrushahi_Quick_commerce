@@ -1,3 +1,4 @@
+import { getSellerHeldEarnings } from "../../../services/earningHoldService";
 import { fixGstPayerOfPastItems } from "../../../services/gstService";
 import { parseSellerRadius } from "../../../services/radiusSettingsService";
 import { Request, Response } from "express";
@@ -58,7 +59,7 @@ export const getSellerById = asyncHandler(
     return res.status(200).json({
       success: true,
       message: "Seller fetched successfully",
-      data: seller,
+      data: { ...seller.toObject(), heldEarnings: await getSellerHeldEarnings(id) },
     });
   }
 );

@@ -7,16 +7,19 @@ interface SettlementSummaryCardsProps {
     alreadyPaid: number;
     availableToSettle: number;
     pendingCod: number;
+    onHold: number;
   };
+  /** One seller is selected, so the figures are only theirs */
+  forOneSeller: boolean;
   loading: boolean;
 }
 
-const SettlementSummaryCards: React.FC<SettlementSummaryCardsProps> = ({ stats, loading }) => {
+const SettlementSummaryCards: React.FC<SettlementSummaryCardsProps> = ({ stats, forOneSeller, loading }) => {
   const cards = [
     {
       title: 'Total Seller Earnings',
       value: `₹${stats.totalSellerEarnings.toLocaleString()}`,
-      description: 'System calculated earnings',
+      description: 'Added to wallets after commission, minus cancellations and returns',
       color: 'blue',
       icon: (
         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -27,7 +30,7 @@ const SettlementSummaryCards: React.FC<SettlementSummaryCardsProps> = ({ stats, 
     {
       title: 'COD/Online Received',
       value: `₹${stats.codReceived.toLocaleString()}`,
-      description: 'Cash in admin wallet',
+      description: forOneSeller ? "Value of this seller's orders paid to admin" : 'All money received from riders and online payments',
       color: 'indigo',
       icon: (
         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -38,7 +41,7 @@ const SettlementSummaryCards: React.FC<SettlementSummaryCardsProps> = ({ stats, 
     {
       title: 'Available to Settle',
       value: `₹${stats.availableToSettle.toLocaleString()}`,
-      description: 'Ready for payout',
+      description: 'Can be paid now, without pending GST',
       color: 'green',
       icon: (
         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -47,9 +50,31 @@ const SettlementSummaryCards: React.FC<SettlementSummaryCardsProps> = ({ stats, 
       )
     },
     {
-      title: 'Pending COD',
+      title: 'On Hold',
+      value: `₹${stats.onHold.toLocaleString()}`,
+      description: 'Until the return period ends',
+      color: 'indigo',
+      icon: (
+        <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+        </svg>
+      )
+    },
+    {
+      title: 'Already Paid',
+      value: `₹${stats.alreadyPaid.toLocaleString()}`,
+      description: 'Paid out to sellers',
+      color: 'indigo',
+      icon: (
+        <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
+        </svg>
+      )
+    },
+    {
+      title: 'Pending COD Cash',
       value: `₹${stats.pendingCod.toLocaleString()}`,
-      description: 'With delivery boys',
+      description: forOneSeller ? "This seller's share, not paid by riders yet" : 'Owed to admin by riders',
       color: 'red',
       icon: (
         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -60,7 +85,7 @@ const SettlementSummaryCards: React.FC<SettlementSummaryCardsProps> = ({ stats, 
   ];
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
       {cards.map((card, index) => (
         <div key={index} className="bg-white rounded-xl p-5 shadow-sm border border-neutral-100 hover:shadow-md transition-shadow duration-200">
           <div className="flex items-center justify-between mb-4">

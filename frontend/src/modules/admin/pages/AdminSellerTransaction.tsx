@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   getWalletTransactions,
   getSellerSettlementStats,
@@ -7,6 +7,7 @@ import {
 } from "../../../services/api/admin/adminWalletService";
 import { getAllSellers as getSellers } from "../../../services/api/sellerService";
 import { getGstOverview } from "../../../services/api/gstService";
+import { getHoldText } from "../../../utils/earningHold";
 import { useAuth } from "../../../context/AuthContext";
 import SettlementSummaryCards from "../components/SettlementSummaryCards";
 import SettlementModal from "../components/SettlementModal";
@@ -23,6 +24,7 @@ interface Seller {
 export default function AdminSellerTransaction() {
   const { isAuthenticated, token } = useAuth();
   const [loading, setLoading] = useState(true);
+  const [statsLoading, setStatsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   
   // Stats & Data
@@ -32,6 +34,8 @@ export default function AdminSellerTransaction() {
     alreadyPaid: 0,
     availableToSettle: 0,
     pendingCod: 0,
+    onHold: 0,
+    adminCashLeft: 0,
   });
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [sellers, setSellers] = useState<Seller[]>([]);
@@ -40,6 +44,7 @@ export default function AdminSellerTransaction() {
   const [selectedSeller, setSelectedSeller] = useState("all");
   const [selectedType, setSelectedType] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
+  const [search, setSearch] = useState(""); // searchTerm once typing stops
   const [dateRange, setDateRange] = useState({ from: "", to: "" });
   
   // Pagination
@@ -50,14 +55,21 @@ export default function AdminSellerTransaction() {
   // Modal
   const [isModalOpen, setIsModalOpen] = useState(false);
 
-  const fetchData = useCallback(async () => {
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(searchTerm.trim());
+      setCurrentPage(1);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
+
+  // Only the newest request may update the page: an older one can answer later
+  const latestStats = useRef(0);
+  const latestTransactions = useRef(0);
+
+  const fetchSellers = useCallback(async () => {
     if (!isAuthenticated || !token) return;
-
     try {
-      setLoading(true);
-      setError(null);
-
-      // Fetch Sellers
       const [sellersRes, gst] = await Promise.all([
         getSellers({ status: "Approved" }),
         // The server enforces the GST hold too, so the page can load without this
@@ -74,50 +86,76 @@ export default function AdminSellerTransaction() {
           balance: Math.max(0, Math.round(((s.balance || 0) - (pendingGst.get(s._id) || 0)) * 100) / 100)
         })));
       }
+    } catch (err) {
+      console.error("Error fetching sellers:", err);
+    }
+  }, [isAuthenticated, token]);
 
-      // Fetch Stats
+  const fetchStats = useCallback(async () => {
+    if (!isAuthenticated || !token) return;
+    const request = ++latestStats.current;
+    try {
+      setStatsLoading(true);
       const statsRes = await getSellerSettlementStats(selectedSeller === "all" ? undefined : selectedSeller);
-      if (statsRes.success) {
-        setStats(statsRes.data);
-      }
+      if (request === latestStats.current && statsRes.success) setStats(statsRes.data);
+    } catch (err: any) {
+      console.error("Error fetching settlement stats:", err);
+      if (request === latestStats.current) setError(err.response?.data?.message || "Failed to load settlement data");
+    } finally {
+      if (request === latestStats.current) setStatsLoading(false);
+    }
+  }, [isAuthenticated, token, selectedSeller]);
 
-      // Fetch Transactions (Ledger)
-      const params: any = {
+  const fetchTransactions = useCallback(async () => {
+    if (!isAuthenticated || !token) return;
+    const request = ++latestTransactions.current;
+    try {
+      setLoading(true);
+      setError(null);
+      const txRes = await getWalletTransactions({
         page: currentPage,
         limit: entriesPerPage,
         userType: "SELLER",
-      };
-      if (selectedSeller !== "all") params.userId = selectedSeller;
-      if (selectedType !== "all") params.type = selectedType;
-      // Search and date filtering would be handled by API if implemented, otherwise frontend
-      
-      const txRes = await getWalletTransactions(params);
-      if (txRes.success) {
+        userId: selectedSeller === "all" ? undefined : selectedSeller,
+        type: selectedType === "all" ? undefined : selectedType,
+        search: search || undefined,
+        from: dateRange.from || undefined,
+        to: dateRange.to || undefined,
+      });
+      if (request === latestTransactions.current && txRes.success) {
         setTransactions(txRes.data);
-        setTotalEntries(txRes.pagination?.total || txRes.data.length);
+        setTotalEntries(txRes.pagination?.total ?? txRes.data.length);
       }
     } catch (err: any) {
-      console.error("Error fetching settlement data:", err);
-      setError(err.response?.data?.message || "Failed to load settlement data");
+      console.error("Error fetching seller transactions:", err);
+      if (request === latestTransactions.current) setError(err.response?.data?.message || "Failed to load transactions");
     } finally {
-      setLoading(false);
+      if (request === latestTransactions.current) setLoading(false);
     }
-  }, [isAuthenticated, token, selectedSeller, selectedType, currentPage, entriesPerPage]);
+  }, [isAuthenticated, token, selectedSeller, selectedType, search, dateRange, currentPage, entriesPerPage]);
 
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  useEffect(() => { fetchSellers(); }, [fetchSellers]);
+  useEffect(() => { fetchStats(); }, [fetchStats]);
+  useEffect(() => { fetchTransactions(); }, [fetchTransactions]);
+
+  const fetchData = () => {
+    fetchSellers();
+    fetchStats();
+    fetchTransactions();
+  };
 
   const handleSettleSuccess = () => {
     fetchData();
   };
 
-  const filteredTransactions = transactions.filter(tx => {
-    const matchesSearch = tx.reference.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         tx.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         tx.userName?.toLowerCase().includes(searchTerm.toLowerCase());
-    return matchesSearch;
-  });
+  const getTypeLabel = (tx: WalletTransaction) => {
+    if (tx.type === 'Credit') return 'Earning';
+    if (tx.type === 'Settlement') return 'GST';
+    if (tx.referenceType === 'Refund') return 'Cancelled';
+    if (tx.referenceType === 'Return') return 'Return';
+    if (tx.referenceType === 'Order') return 'Commission';
+    return 'Payout';
+  };
 
   return (
     <div className="min-h-screen bg-neutral-50/50 p-4 sm:p-6 lg:p-8 space-y-8">
@@ -132,7 +170,7 @@ export default function AdminSellerTransaction() {
           <div className="relative group">
             <input
               type="text"
-              placeholder="Search by ID or Note..."
+              placeholder="Order, seller, ref ID or note..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-10 pr-4 py-2.5 bg-white border border-neutral-200 rounded-xl text-sm focus:ring-2 focus:ring-neutral-900 focus:border-neutral-900 outline-none w-64 transition-all shadow-sm group-hover:border-neutral-300"
@@ -165,13 +203,13 @@ export default function AdminSellerTransaction() {
           <div className="space-y-1 pr-8">
             <h3 className="text-sm font-bold text-blue-900">Admin Settlement Guide</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2 text-xs text-blue-700/80 leading-relaxed">
-              <p><span className="font-bold text-blue-800">Earnings:</span> Total money sellers earned from orders.</p>
-              <p><span className="font-bold text-blue-800">Received:</span> Real cash in your hand (Cash Collection + Online Payments).</p>
-              <p><span className="font-bold text-blue-800">Available:</span> Safe amount to pay sellers (Received - Already Paid).</p>
-              <p><span className="font-bold text-blue-800">Pending:</span> COD money currently held by delivery boys.</p>
+              <p><span className="font-bold text-blue-800">Earnings:</span> Added to seller wallets after commission, minus cancelled and returned orders.</p>
+              <p><span className="font-bold text-blue-800">Received:</span> Money paid to you by riders and online. It includes your commission, fees and GST.</p>
+              <p><span className="font-bold text-blue-800">Available:</span> Sellers' released earnings, without pending GST. Earnings are on hold until the return period ends.</p>
+              <p><span className="font-bold text-blue-800">Pending:</span> COD cash that riders still have to pay you.</p>
             </div>
             <p className="text-[10px] text-blue-500 pt-1 italic underline decoration-blue-200 underline-offset-4 font-medium">
-              Note: Payouts are strictly limited by your Available balance to maintain financial integrity.
+              Note: A payout can't be more than the seller's available balance or the money you have received.
             </p>
           </div>
         </div>
@@ -183,7 +221,7 @@ export default function AdminSellerTransaction() {
       </div>
 
       {/* Summary Cards */}
-      <SettlementSummaryCards stats={stats} loading={loading && transactions.length === 0} />
+      <SettlementSummaryCards stats={stats} forOneSeller={selectedSeller !== "all"} loading={statsLoading} />
 
       {/* Main Table Section */}
       <div className="bg-white rounded-2xl shadow-sm border border-neutral-200 overflow-hidden">
@@ -206,7 +244,9 @@ export default function AdminSellerTransaction() {
             >
               <option value="all">All Types</option>
               <option value="Credit">Order Earning</option>
-              <option value="Debit">Seller Payout</option>
+              <option value="Payout">Seller Payout</option>
+              <option value="TakenBack">Cancelled / Returned</option>
+              <option value="Settlement">GST</option>
             </select>
             
             <div className="flex items-center gap-2 bg-white border border-neutral-200 rounded-lg px-3 py-1.5">
@@ -217,6 +257,7 @@ export default function AdminSellerTransaction() {
                   const newFrom = e.target.value;
                   if (dateRange.to && newFrom && newFrom > dateRange.to) return;
                   setDateRange({...dateRange, from: newFrom});
+                  setCurrentPage(1);
                 }} 
                 className="text-xs outline-none bg-transparent" 
               />
@@ -229,6 +270,7 @@ export default function AdminSellerTransaction() {
                   const newTo = e.target.value;
                   if (dateRange.from && newTo && newTo < dateRange.from) return;
                   setDateRange({...dateRange, to: newTo});
+                  setCurrentPage(1);
                 }} 
                 className="text-xs outline-none bg-transparent" 
               />
@@ -282,14 +324,14 @@ export default function AdminSellerTransaction() {
                     <button onClick={fetchData} className="mt-2 text-sm text-neutral-900 font-bold hover:underline">Try Again</button>
                   </td>
                 </tr>
-              ) : filteredTransactions.length === 0 ? (
+              ) : transactions.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-6 py-20 text-center text-neutral-400 font-medium">
                     No transactions found for the selected filters.
                   </td>
                 </tr>
               ) : (
-                filteredTransactions.map((tx) => (
+                transactions.map((tx) => (
                   <tr key={tx._id} className="hover:bg-neutral-50/50 transition-colors group">
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="flex flex-col">
@@ -298,7 +340,7 @@ export default function AdminSellerTransaction() {
                       </div>
                     </td>
                     <td className="px-6 py-4">
-                      <span className="text-sm font-medium text-neutral-700">{tx.userName || 'Unknown'}</span>
+                      <span className="text-sm font-medium text-neutral-700">{!tx.userName || tx.userName === 'Unknown' ? 'Deleted seller' : tx.userName}</span>
                     </td>
                     <td className="px-6 py-4">
                       <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wide ${
@@ -307,7 +349,7 @@ export default function AdminSellerTransaction() {
                           : 'bg-red-50 text-red-700 border border-red-100'
                       }`}>
                         <span className={`w-1 h-1 rounded-full ${tx.type === 'Credit' ? 'bg-green-600' : 'bg-red-600'}`}></span>
-                        {tx.type === 'Credit' ? 'Earning' : tx.type === 'Settlement' ? 'GST' : tx.referenceType === 'Refund' ? 'Cancelled' : 'Payout'}
+                        {getTypeLabel(tx)}
                       </span>
                     </td>
                     <td className="px-6 py-4">
@@ -317,21 +359,22 @@ export default function AdminSellerTransaction() {
                       <p className="text-sm text-neutral-600 max-w-[200px] truncate" title={tx.description}>{tx.description}</p>
                     </td>
                     <td className="px-6 py-4 text-right">
-                      <span className="text-sm font-bold text-red-600">
+                      <span className="text-sm font-bold text-red-600 whitespace-nowrap">
                         {tx.type !== 'Credit' ? `- ₹${tx.amount.toLocaleString()}` : ''}
                       </span>
                     </td>
                     <td className="px-6 py-4 text-right">
-                      <span className="text-sm font-bold text-green-600">
+                      <span className="text-sm font-bold text-green-600 whitespace-nowrap">
                         {tx.type === 'Credit' ? `+ ₹${tx.amount.toLocaleString()}` : ''}
                       </span>
                     </td>
                     <td className="px-6 py-4 text-center">
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                        tx.status === 'Completed' ? 'text-blue-600 bg-blue-50' : 'text-yellow-600 bg-yellow-50'
+                        tx.status === 'Completed' && !tx.hold ? 'text-blue-600 bg-blue-50' : 'text-yellow-700 bg-yellow-50'
                       }`}>
-                        {tx.status}
+                        {tx.hold ? 'On hold' : tx.status}
                       </span>
+                      {tx.hold && <p className="mt-1 mx-auto max-w-[180px] text-[10px] text-neutral-500">{getHoldText(tx.hold)}</p>}
                     </td>
                   </tr>
                 ))
@@ -404,7 +447,7 @@ export default function AdminSellerTransaction() {
         onClose={() => setIsModalOpen(false)} 
         onSuccess={handleSettleSuccess}
         sellers={sellers}
-        availableGlobal={stats.availableToSettle}
+        availableGlobal={stats.adminCashLeft}
       />
     </div>
   );

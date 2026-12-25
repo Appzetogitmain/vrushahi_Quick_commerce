@@ -1,16 +1,16 @@
 import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import Order from '../../../models/Order';
-import OrderItem from '../../../models/OrderItem';
 import Seller from '../../../models/Seller';
 import Delivery from '../../../models/Delivery';
-import CashCollection from '../../../models/CashCollection';
 import Commission from '../../../models/Commission';
 import WalletTransaction from '../../../models/WalletTransaction';
 import WithdrawRequest from '../../../models/WithdrawRequest';
 import PlatformWallet from '../../../models/PlatformWallet';
 import { asyncHandler } from '../../../utils/asyncHandler';
 import { getSellerFunds } from '../../../services/gstService';
+import { getEarningHolds } from '../../../services/earningHoldService';
+import { getAdminCash, getSettlementStats, PAYOUT_QUERY, TAKEN_BACK_QUERY } from '../../../services/sellerSettlementService';
 import { approveWithdrawal, rejectWithdrawal, completeWithdrawal } from './adminWithdrawalController';
 import { withReadableDescriptions } from "../../../utils/orderNumber";
 
@@ -201,13 +201,46 @@ export const getAdminEarnings = asyncHandler(async (req: Request, res: Response)
  * Get All Wallet Transactions (Sellers & Delivery Boys)
  */
 export const getWalletTransactions = asyncHandler(async (req: Request, res: Response) => {
-  const { page = 1, limit = 20, type, userType, search: _search } = req.query;
+  const { page = 1, limit = 20, type, userType, userId, search, from, to } = req.query;
 
   const query: any = {};
-  if (type) query.type = type;
-  if (userType) query.userType = userType;
+  // "Payout" and "TakenBack" are both saved as debits
+  if (type === 'Payout') Object.assign(query, PAYOUT_QUERY);
+  else if (type === 'TakenBack') Object.assign(query, TAKEN_BACK_QUERY);
+  else if (type) query.type = String(type);
+  if (userType) query.userType = String(userType);
+  if (userId) {
+    if (!mongoose.isValidObjectId(userId)) {
+      return res.status(400).json({ success: false, message: 'Invalid user ID' });
+    }
+    query.userId = String(userId);
+  }
 
-  // Search handling not fully implemented for cross-collection ref
+  // Dates are days in India
+  const isDay = (value: unknown) => /^\d{4}-\d{2}-\d{2}$/.test(String(value));
+  if (isDay(from) || isDay(to)) {
+    query.createdAt = {
+      ...(isDay(from) && { $gte: new Date(`${from}T00:00:00.000+05:30`) }),
+      ...(isDay(to) && { $lte: new Date(`${to}T23:59:59.999+05:30`) }),
+    };
+  }
+
+  // Reference, note, order number, or the name of the seller or rider
+  const term = String(search || '').trim().replace(/^#/, '');
+  if (term) {
+    const contains = { $regex: term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+    const [orderIds, sellerIds, riderIds] = await Promise.all([
+      Order.find({ orderNumber: contains }).distinct('_id'),
+      Seller.find({ $or: [{ storeName: contains }, { sellerName: contains }] }).distinct('_id'),
+      Delivery.find({ name: contains }).distinct('_id'),
+    ]);
+    query.$or = [
+      { reference: contains },
+      { description: contains },
+      { relatedOrder: { $in: orderIds } },
+      { userId: { $in: [...sellerIds, ...riderIds] } },
+    ];
+  }
 
   const skip = (Number(page) - 1) * Number(limit);
 
@@ -238,6 +271,10 @@ export const getWalletTransactions = asyncHandler(async (req: Request, res: Resp
   const sellerMap = new Map(sellers.map(s => [s._id.toString(), s]));
   const deliveryMap = new Map(deliveryBoys.map(d => [d._id.toString(), d]));
 
+  // Why an earning can't be paid out yet
+  const commissions = await Commission.find({ _id: { $in: transactions.map((t) => t.relatedCommission).filter(Boolean) } }).lean();
+  const holds = await getEarningHolds(commissions);
+
   // Format transactions
   const formattedTransactions = (await withReadableDescriptions(transactions)).map((t: any) => {
     let userName = 'Unknown';
@@ -266,6 +303,8 @@ export const getWalletTransactions = asyncHandler(async (req: Request, res: Resp
       status: t.status,
       createdAt: t.createdAt,
       reference: t.reference,
+      referenceType: t.referenceType,
+      hold: (t.type === 'Credit' && holds.get(String(t.relatedCommission))) || null,
       relatedOrder: t.relatedOrder ? { orderNumber: t.relatedOrder.orderNumber } : undefined
     };
   });
@@ -325,126 +364,12 @@ export const processWithdrawalWrapper = asyncHandler(async (req: Request, res: R
  */
 export const getSellerSettlementStats = asyncHandler(async (req: Request, res: Response) => {
   const { sellerId } = req.query;
-
-  const query: any = { userType: 'SELLER', status: 'Completed' };
-  if (sellerId && sellerId !== 'all') {
-    query.userId = new mongoose.Types.ObjectId(sellerId as string);
+  const oneSeller = sellerId && sellerId !== 'all' ? String(sellerId) : undefined;
+  if (oneSeller && !mongoose.isValidObjectId(oneSeller)) {
+    return res.status(400).json({ success: false, message: 'Invalid seller ID' });
   }
 
-  // 1. Total Seller Earnings (Credits)
-  const earningsResult = await WalletTransaction.aggregate([
-    // "Refund" debits take back the earning of a cancelled order
-    { $match: { ...query, $or: [{ type: 'Credit' }, { type: 'Debit', referenceType: 'Refund' }] } },
-    { $group: { _id: null, total: { $sum: { $cond: [{ $eq: ['$type', 'Credit'] }, '$amount', { $multiply: ['$amount', -1] }] } } } }
-  ]);
-  const totalSellerEarnings = Math.round((earningsResult[0]?.total || 0) * 100) / 100;
-
-  // 2. Total Already Paid (Debits)
-  const paidResult = await WalletTransaction.aggregate([
-    { $match: { ...query, type: 'Debit', referenceType: { $ne: 'Refund' } } },
-    { $group: { _id: null, total: { $sum: '$amount' } } }
-  ]);
-  const alreadyPaid = paidResult[0]?.total || 0;
-
-  // 3. COD Received (Admin Wallet)
-  // We sum CashCollection amount. If sellerId is provided, we only take the portion belonging to this seller.
-  let codReceived = 0;
-  if (sellerId && sellerId !== 'all') {
-    // Sum from OrderItems where order is COD and cash is collected
-    const cashCollectedOrderIds = await CashCollection.find().distinct('order');
-    const codResult = await OrderItem.aggregate([
-      { 
-        $match: { 
-          seller: new mongoose.Types.ObjectId(sellerId as string),
-          order: { $in: cashCollectedOrderIds }
-        } 
-      },
-      { $group: { _id: null, total: { $sum: '$total' } } }
-    ]);
-    codReceived = codResult[0]?.total || 0;
-  } else {
-    const cashResult = await CashCollection.aggregate([
-      { $group: { _id: null, total: { $sum: '$amount' } } }
-    ]);
-    codReceived = cashResult[0]?.total || 0;
-  }
-
-  // 4. Online Received (Delivered orders, not COD, Paid)
-  let onlineReceived = 0;
-  if (sellerId && sellerId !== 'all') {
-    const onlineResult = await OrderItem.aggregate([
-      {
-        $lookup: {
-          from: 'orders',
-          localField: 'order',
-          foreignField: '_id',
-          as: 'orderData'
-        }
-      },
-      { $unwind: '$orderData' },
-      {
-        $match: {
-          seller: new mongoose.Types.ObjectId(sellerId as string),
-          'orderData.paymentMethod': { $ne: 'COD' },
-          'orderData.paymentStatus': 'Paid',
-          'orderData.status': 'Delivered'
-        }
-      },
-      { $group: { _id: null, total: { $sum: '$total' } } }
-    ]);
-    onlineReceived = onlineResult[0]?.total || 0;
-  } else {
-    const onlineResult = await Order.aggregate([
-      { $match: { paymentMethod: { $ne: 'COD' }, paymentStatus: 'Paid', status: 'Delivered', isParent: { $ne: true } } },
-      { $group: { _id: null, total: { $sum: '$total' } } }
-    ]);
-    onlineReceived = onlineResult[0]?.total || 0;
-  }
-
-  const totalReceived = codReceived + onlineReceived;
-
-  // 5. Pending COD (Money still with delivery boys)
-  let pendingCod = 0;
-  if (sellerId && sellerId !== 'all') {
-    const pendingCodResult = await OrderItem.aggregate([
-      {
-        $lookup: {
-          from: 'orders',
-          localField: 'order',
-          foreignField: '_id',
-          as: 'orderData'
-        }
-      },
-      { $unwind: '$orderData' },
-      {
-        $match: {
-          seller: new mongoose.Types.ObjectId(sellerId as string),
-          'orderData.status': 'Delivered',
-          'orderData.paymentMethod': 'COD',
-          'orderData.paymentStatus': 'Pending'
-        }
-      },
-      { $group: { _id: null, total: { $sum: '$total' } } }
-    ]);
-    pendingCod = pendingCodResult[0]?.total || 0;
-  } else {
-    const pendingCodResult = await Order.aggregate([
-      { $match: { status: 'Delivered', paymentMethod: 'COD', paymentStatus: 'Pending', isParent: { $ne: true } } },
-      { $group: { _id: null, total: { $sum: '$total' } } }
-    ]);
-    pendingCod = pendingCodResult[0]?.total || 0;
-  }
-
-  return res.status(200).json({
-    success: true,
-    data: {
-      totalSellerEarnings,
-      codReceived: totalReceived, // Renamed to include online as per requirement "COD Received (Admin Wallet) or online recieved"
-      alreadyPaid,
-      availableToSettle: Math.max(0, totalReceived - alreadyPaid),
-      pendingCod
-    }
-  });
+  return res.status(200).json({ success: true, data: await getSettlementStats(oneSeller) });
 });
 
 /**
@@ -468,23 +393,8 @@ export const processSellerSettlement = asyncHandler(async (req: Request, res: Re
     });
   }
 
-  // Calculate available settlement amount (Global or per seller? Requirement says "strictly controlled by admin wallet balance")
-  // Let's check global available cash first
-  const cashResult = await CashCollection.aggregate([
-    { $group: { _id: null, total: { $sum: '$amount' } } }
-  ]);
-  const onlineResult = await Order.aggregate([
-    { $match: { paymentMethod: { $ne: 'COD' }, paymentStatus: 'Paid', status: 'Delivered', isParent: { $ne: true } } },
-    { $group: { _id: null, total: { $sum: '$total' } } }
-  ]);
-  const paidResult = await WalletTransaction.aggregate([
-    { $match: { userType: 'SELLER', type: 'Debit', status: 'Completed', referenceType: { $ne: 'Refund' } } },
-    { $group: { _id: null, total: { $sum: '$amount' } } }
-  ]);
-
-  const totalReceived = (cashResult[0]?.total || 0) + (onlineResult[0]?.total || 0);
-  const totalAlreadyPaid = paidResult[0]?.total || 0;
-  const availableGlobal = totalReceived - totalAlreadyPaid;
+  // Payouts can't be more than the money the admin has received
+  const { left: availableGlobal } = await getAdminCash();
 
   if (amount > availableGlobal) {
     return res.status(400).json({

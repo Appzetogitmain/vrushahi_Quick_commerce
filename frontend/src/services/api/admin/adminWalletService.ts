@@ -1,5 +1,6 @@
 import api from "../config";
 import { ApiResponse } from "./types";
+import type { EarningHold } from "../../../utils/earningHold";
 
 // TYPES
 
@@ -48,6 +49,8 @@ export interface WalletTransaction {
   reference: string;
   createdAt: string;
   relatedOrder?: { orderNumber: string };
+  /** Why an earning can't be paid out yet */
+  hold?: EarningHold | null;
   /** "Refund": the earning of a cancelled order was taken back */
   referenceType?: string;
 }
@@ -87,6 +90,9 @@ export interface SellerSettlementStats {
   alreadyPaid: number;
   availableToSettle: number;
   pendingCod: number;
+  /** Released to sellers only after the return period */
+  onHold: number;
+  adminCashLeft: number;
 }
 
 export interface SellerTransaction {
@@ -141,7 +147,7 @@ export const getAdminEarnings = async (
  * Get Wallet Transactions (Platform Level)
  */
 export const getWalletTransactions = async (
-  params?: { page?: number; limit?: number; type?: string; status?: string; userType?: string }
+  params?: { page?: number; limit?: number; type?: string; status?: string; userType?: string; userId?: string; search?: string; from?: string; to?: string }
 ): Promise<ApiResponse<WalletTransaction[]>> => {
   const response = await api.get<ApiResponse<WalletTransaction[]>>(
     "/admin/wallet/transactions",

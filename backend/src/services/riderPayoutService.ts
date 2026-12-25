@@ -128,7 +128,7 @@ export async function settleRiderPayout(payout: RiderPayout) {
         );
       }
 
-      await processPendingCODPayouts(String(rider._id), amount, session);
+      await processPendingCODPayouts(String(rider._id), newPending, session);
       result = { alreadySettled: false, amount, pendingAdminPayout: newPending, cashCollected: newCash };
     });
     return result;
