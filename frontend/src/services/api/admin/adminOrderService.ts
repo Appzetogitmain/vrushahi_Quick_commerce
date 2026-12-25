@@ -138,6 +138,22 @@ export interface UpdateOrderStatusData {
   cancellationReason?: string;
 }
 
+/** A rider close enough to the order's store to be assigned by the admin */
+export interface AssignableRider {
+  _id: string;
+  name: string;
+  mobile: string;
+  city?: string;
+  isOnline: boolean;
+  distanceKm: number;
+}
+
+export interface AssignableRiders {
+  riders: AssignableRider[];
+  radiusKm: number;
+  hasStoreLocation: boolean;
+}
+
 export interface AssignDeliveryBoyData {
   deliveryBoyId: string;
 }
@@ -217,6 +233,30 @@ export const updateOrderStatus = async (
   const response = await api.patch<ApiResponse<Order>>(
     `/admin/orders/${id}/status`,
     data
+  );
+  return response.data;
+};
+
+/**
+ * Riders near the order's store that the admin can assign
+ */
+export const getAssignableRiders = async (
+  id: string
+): Promise<ApiResponse<AssignableRiders>> => {
+  const response = await api.get<ApiResponse<AssignableRiders>>(
+    `/admin/orders/${id}/assignable-riders`
+  );
+  return response.data;
+};
+
+/**
+ * Riders near the store that the admin can assign to a return pickup
+ */
+export const getAssignableReturnRiders = async (
+  returnId: string
+): Promise<ApiResponse<AssignableRiders>> => {
+  const response = await api.get<ApiResponse<AssignableRiders>>(
+    `/admin/return-requests/${returnId}/assignable-riders`
   );
   return response.data;
 };

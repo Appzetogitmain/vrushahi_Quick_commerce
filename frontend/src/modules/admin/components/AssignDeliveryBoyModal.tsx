@@ -1,24 +1,9 @@
-import { useState, useEffect, useMemo } from 'react';
-import { getDeliveryBoys, type DeliveryBoy } from '../../../services/api/admin/adminDeliveryService';
-import { assignDeliveryBoy, type PickupLocation } from '../../../services/api/admin/adminOrderService';
-
-// Warn the admin when the chosen rider is further from the store than this
-const FAR_RIDER_KM = 20;
-
-/** Straight-line km from the nearest store of the order, or null if unknown */
-function distanceToStore(rider: DeliveryBoy, pickups: PickupLocation[]): number | null {
-    const [lng, lat] = rider.location?.coordinates || [];
-    if (lat == null || lng == null || (lat === 0 && lng === 0) || pickups.length === 0) return null;
-    const rad = (deg: number) => (deg * Math.PI) / 180;
-    return Math.min(
-        ...pickups.map((p) => {
-            const a =
-                Math.sin(rad(p.latitude - lat) / 2) ** 2 +
-                Math.cos(rad(lat)) * Math.cos(rad(p.latitude)) * Math.sin(rad(p.longitude - lng) / 2) ** 2;
-            return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-        }),
-    );
-}
+import { useState, useEffect } from 'react';
+import {
+    assignDeliveryBoy,
+    getAssignableRiders,
+    type AssignableRiders,
+} from '../../../services/api/admin/adminOrderService';
 
 interface AssignDeliveryBoyModalProps {
     isOpen: boolean;
@@ -26,7 +11,6 @@ interface AssignDeliveryBoyModalProps {
     orderId: string;
     orderNumber: string;
     currentDeliveryBoy?: { name: string; _id: string } | string;
-    pickupLocations?: PickupLocation[];
     onAssignSuccess: () => void;
 }
 
@@ -36,10 +20,9 @@ export default function AssignDeliveryBoyModal({
     orderId,
     orderNumber,
     currentDeliveryBoy,
-    pickupLocations,
     onAssignSuccess,
 }: AssignDeliveryBoyModalProps) {
-    const [deliveryBoys, setDeliveryBoys] = useState<DeliveryBoy[]>([]);
+    const [nearby, setNearby] = useState<AssignableRiders | null>(null);
     const [selectedDeliveryBoyId, setSelectedDeliveryBoyId] = useState<string>('');
     const [loading, setLoading] = useState(false);
     const [submitting, setSubmitting] = useState(false);
@@ -52,47 +35,36 @@ export default function AssignDeliveryBoyModal({
             ? currentDeliveryBoy
             : '';
 
+    const riders = nearby?.riders || [];
+
     useEffect(() => {
-        if (isOpen) {
-            fetchDeliveryBoys();
-            // Pre-select current delivery boy if exists
-            if (currentDeliveryBoyId) {
-                setSelectedDeliveryBoyId(currentDeliveryBoyId);
-            }
-        }
-    }, [isOpen, currentDeliveryBoyId]);
-
-    // Online riders first, then nearest to the store; unknown distance last
-    const riders = useMemo(
-        () =>
-            deliveryBoys
-                .map((rider) => ({ ...rider, distanceKm: distanceToStore(rider, pickupLocations || []) }))
-                .sort(
-                    (a, b) =>
-                        Number(b.available === 'Available') - Number(a.available === 'Available') ||
-                        (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9),
-                ),
-        [deliveryBoys, pickupLocations],
-    );
-
-    const fetchDeliveryBoys = async () => {
-        try {
+        if (!isOpen) return;
+        let cancelled = false; // Another order was opened, or the modal was closed
+        const fetchRiders = async () => {
             setLoading(true);
             setError(null);
-            const response = await getDeliveryBoys({
-                status: 'Active',
-                limit: 100, // Get all active delivery boys
-            });
-            if (response.success && response.data) {
-                setDeliveryBoys(response.data);
+            setNearby(null);
+            setSelectedDeliveryBoyId('');
+            try {
+                const response = await getAssignableRiders(orderId);
+                if (cancelled || !response.success) return;
+                setNearby(response.data);
+                // Pre-select the current rider if they are still near the store
+                if (response.data.riders.some((rider) => rider._id === currentDeliveryBoyId)) {
+                    setSelectedDeliveryBoyId(currentDeliveryBoyId);
+                }
+            } catch (err: any) {
+                console.error('Error fetching riders near the store:', err);
+                if (!cancelled) setError(err?.response?.data?.message || 'Failed to load delivery boys');
+            } finally {
+                if (!cancelled) setLoading(false);
             }
-        } catch (err: any) {
-            console.error('Error fetching delivery boys:', err);
-            setError(err?.response?.data?.message || 'Failed to load delivery boys');
-        } finally {
-            setLoading(false);
-        }
-    };
+        };
+        fetchRiders();
+        return () => {
+            cancelled = true;
+        };
+    }, [isOpen, orderId, currentDeliveryBoyId]);
 
     const handleAssign = async () => {
         if (!selectedDeliveryBoyId) {
@@ -187,13 +159,19 @@ export default function AssignDeliveryBoyModal({
                             <div className="flex items-center justify-center py-8">
                                 <div className="text-sm text-neutral-500">Loading delivery boys...</div>
                             </div>
-                        ) : deliveryBoys.length === 0 ? (
+                        ) : !nearby ? null : riders.length === 0 ? (
                             <div className="p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
                                 <p className="text-sm text-yellow-800">
-                                    No active delivery boys available. Please add delivery boys first.
+                                    {nearby.hasStoreLocation
+                                        ? `No active rider is within ${nearby.radiusKm} km of the store right now.`
+                                        : "The store's location was not found, so nearby riders can't be listed. The seller may have been deleted or has no location saved."}
                                 </p>
                             </div>
                         ) : (
+                            <>
+                            <p className="text-xs text-neutral-500 mb-2">
+                                Showing riders within {nearby.radiusKm} km of the store
+                            </p>
                             <select
                                 value={selectedDeliveryBoyId}
                                 onChange={(e) => setSelectedDeliveryBoyId(e.target.value)}
@@ -204,11 +182,12 @@ export default function AssignDeliveryBoyModal({
                                 {riders.map((deliveryBoy) => (
                                     <option key={deliveryBoy._id} value={deliveryBoy._id}>
                                         {deliveryBoy.name} - {deliveryBoy.mobile}
-                                        {deliveryBoy.available === 'Available' ? ' (Available)' : ' (Not Available)'}
-                                        {deliveryBoy.distanceKm !== null && ` - ${deliveryBoy.distanceKm.toFixed(1)} km away`}
+                                        {deliveryBoy.isOnline ? ' (Online)' : ' (Offline)'}
+                                        {` - ${deliveryBoy.distanceKm.toFixed(1)} km away`}
                                     </option>
                                 ))}
                             </select>
+                            </>
                         )}
                     </div>
 
@@ -222,23 +201,19 @@ export default function AssignDeliveryBoyModal({
                                     <div className="space-y-1">
                                         <p className="text-sm font-medium text-blue-900">{selected.name}</p>
                                         <p className="text-xs text-blue-700">Mobile: {selected.mobile}</p>
-                                        <p className="text-xs text-blue-700">City: {selected.city}</p>
-                                        {selected.distanceKm !== null ? (
-                                            <p className={`text-xs ${selected.distanceKm > FAR_RIDER_KM ? 'text-red-700 font-semibold' : 'text-blue-700'}`}>
-                                                {selected.distanceKm.toFixed(1)} km from the store
-                                                {selected.distanceKm > FAR_RIDER_KM && ' - this rider is far away'}
-                                            </p>
-                                        ) : (
-                                            <p className="text-xs text-amber-700">Distance from the store is unknown</p>
-                                        )}
+                                        <p className="text-xs text-blue-700">City: {selected.city || '-'}</p>
+                                        <p className="text-xs text-blue-700">
+                                            {selected.distanceKm.toFixed(1)} km from the store
+                                            {!selected.isOnline && ' (last known location)'}
+                                        </p>
                                         <p className="text-xs">
                                             <span
-                                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${selected.available === 'Available'
+                                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${selected.isOnline
                                                         ? 'bg-green-100 text-green-800'
                                                         : 'bg-red-100 text-red-800'
                                                     }`}
                                             >
-                                                {selected.available}
+                                                {selected.isOnline ? 'Online' : 'Offline'}
                                             </span>
                                         </p>
                                     </div>
@@ -259,8 +234,8 @@ export default function AssignDeliveryBoyModal({
                     </button>
                     <button
                         onClick={handleAssign}
-                        disabled={!selectedDeliveryBoyId || submitting || deliveryBoys.length === 0}
-                        className={`px-4 py-2 text-sm font-medium text-white rounded-lg transition-colors ${!selectedDeliveryBoyId || submitting || deliveryBoys.length === 0
+                        disabled={!selectedDeliveryBoyId || submitting}
+                        className={`px-4 py-2 text-sm font-medium text-white rounded-lg transition-colors ${!selectedDeliveryBoyId || submitting
                                 ? 'bg-neutral-400 cursor-not-allowed'
                                 : 'bg-blue-600 hover:bg-blue-700'
                             }`}

@@ -73,6 +73,30 @@ export default function DeliveryDashboard() {
     };
   }, [isAwaitingApproval]);
 
+  // Show an order the platform assigns while this page is open, or was in the background
+  useEffect(() => {
+    if (isAwaitingApproval) return;
+    const refreshOrders = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        setStats(await getDashboardStats());
+      } catch (err) {
+        console.error('Failed to refresh orders:', err);
+      }
+    };
+    window.addEventListener('delivery_notification_received', refreshOrders);
+    document.addEventListener('visibilitychange', refreshOrders);
+    return () => {
+      window.removeEventListener('delivery_notification_received', refreshOrders);
+      document.removeEventListener('visibilitychange', refreshOrders);
+    };
+  }, [isAwaitingApproval]);
+
+  // Assigned by the platform and not picked up yet
+  const platformOrders = (stats?.pendingOrdersList || []).filter(
+    (order: any) => order.assignedByPlatform && ['Received', 'Accepted', 'Processed'].includes(order.status),
+  );
+
   // Icons for dashboard cards (Keep existing SVGs)
   const pendingOrderIcon = (
     <svg width="32" height="32" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -316,6 +340,32 @@ export default function DeliveryDashboard() {
 
 
       <div className="px-4 py-4 space-y-4">
+        {/* Orders the platform assigned to this rider */}
+        {platformOrders.map((order: any) => (
+          <button
+            key={order.id}
+            type="button"
+            onClick={() => navigate(`/delivery/orders/${order.id}`)}
+            className="w-full text-left p-4 rounded-xl border-2 border-indigo-500 bg-indigo-50 shadow-sm"
+          >
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <span className="px-2 py-1 rounded-full text-xs font-bold bg-indigo-600 text-white">
+                Assigned by platform
+              </span>
+              <span className="text-xs font-semibold text-indigo-700 shrink-0">View order</span>
+            </div>
+            <p className="text-sm font-semibold text-neutral-900 break-words">{order.orderId}</p>
+            <p className="text-xs text-neutral-600 mt-1 break-words">
+              {order.customerName} - {order.address}
+            </p>
+            <p className="text-xs font-medium text-indigo-800 mt-2">
+              {order.status === 'Processed'
+                ? 'This order was given to you by the platform. Please go to the store and pick it up.'
+                : 'This order was given to you by the platform. The store has not finished accepting it yet.'}
+            </p>
+          </button>
+        ))}
+
         {/* Daily Collection & Cash Balance Bar */}
         <SummaryBar
           leftIcon={dailyCollectionIcon}
@@ -455,6 +505,11 @@ export default function DeliveryDashboard() {
                     <div>
                       <p className="text-neutral-900 font-semibold text-sm">{order.orderId}</p>
                       <p className="text-neutral-600 text-xs mt-1">{order.customerName}</p>
+                      {order.assignedByPlatform && (
+                        <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-700">
+                          Assigned by platform
+                        </span>
+                      )}
                     </div>
                     <span
                       className={`px-2 py-1 rounded-full text-xs font-medium ${order.status === 'Ready for pickup'

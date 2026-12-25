@@ -6,7 +6,7 @@ import {
   reassignRider,
   type MiscReturnRequest as ReturnRequest,
 } from "../../../services/api/admin/adminMiscService";
-import { getDeliveryBoys } from "../../../services/api/admin/adminDeliveryService";
+import { getAssignableReturnRiders, type AssignableRiders } from "../../../services/api/admin/adminOrderService";
 import { useAuth } from "../../../context/AuthContext";
 import { getOrderNumber, shortId } from "../../../utils/displayId";
 
@@ -33,7 +33,7 @@ export default function AdminReturnRequest() {
 
   // Reassign Modal State
   const [isReassignModalOpen, setIsReassignModalOpen] = useState(false);
-  const [availableRiders, setAvailableRiders] = useState<any[]>([]);
+  const [nearbyRiders, setNearbyRiders] = useState<AssignableRiders | null>(null);
   const [selectedRiderId, setSelectedRiderId] = useState("");
   const [fetchingRiders, setFetchingRiders] = useState(false);
 
@@ -251,10 +251,11 @@ export default function AdminReturnRequest() {
     setIsReassignModalOpen(true);
     setFetchingRiders(true);
     setSelectedRiderId("");
+    setNearbyRiders(null);
     try {
-      const response = await getDeliveryBoys({ status: "Active" });
+      const response = await getAssignableReturnRiders(requestId);
       if (response.success) {
-        setAvailableRiders(response.data);
+        setNearbyRiders(response.data);
       }
     } catch (err) {
       console.error("Failed to fetch riders:", err);
@@ -1300,19 +1301,30 @@ export default function AdminReturnRequest() {
                 <div className="py-8 text-center text-sm text-neutral-500 font-medium animate-pulse">
                   Loading available riders...
                 </div>
+              ) : !nearbyRiders ? null : nearbyRiders.riders.length === 0 ? (
+                <p className="p-4 text-sm text-yellow-800 bg-yellow-50 border border-yellow-200 rounded-xl">
+                  {nearbyRiders.hasStoreLocation
+                    ? `No active rider is within ${nearbyRiders.radiusKm} km of the store right now.`
+                    : "The store's location was not found, so nearby riders can't be listed. The seller may have been deleted or has no location saved."}
+                </p>
               ) : (
+                <>
+                <p className="text-xs text-neutral-500 mb-2">
+                  Showing riders within {nearbyRiders.radiusKm} km of the store
+                </p>
                 <select
                   value={selectedRiderId}
                   onChange={(e) => setSelectedRiderId(e.target.value)}
                   className="w-full px-4 py-3 bg-white border border-neutral-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all font-medium text-neutral-700"
                 >
                   <option value="">-- Select Rider --</option>
-                  {availableRiders.map((rider) => (
+                  {nearbyRiders.riders.map((rider) => (
                     <option key={rider._id} value={rider._id}>
-                      {rider.name} ({rider.mobile}) - {rider.status}
+                      {rider.name} ({rider.mobile}) - {rider.isOnline ? "Online" : "Offline"} - {rider.distanceKm.toFixed(1)} km away
                     </option>
                   ))}
                 </select>
+                </>
               )}
             </div>
             <div className="px-6 py-4 border-t border-neutral-100 flex justify-end gap-3 bg-neutral-50">

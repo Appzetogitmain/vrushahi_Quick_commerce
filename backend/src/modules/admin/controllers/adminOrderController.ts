@@ -18,7 +18,7 @@ import { notifyDeliveryBoysOfReturnPickup } from "../../../services/returnNotifi
 import { sendNotification, sendOrderStatusNotification } from "../../../services/notificationService";
 import { getRiderJourney, resetPendingPickups } from "../../../services/riderTrackingService";
 import { ensureRoadDistance } from "../../../services/mapService";
-import { withdrawRiderOffer } from "../../../services/orderNotificationService";
+import { getRidersNearOrder, isRiderNearPickup, withdrawRiderOffer } from "../../../services/orderNotificationService";
 import AppSettings from "../../../models/AppSettings";
 import { Server as SocketIOServer } from "socket.io";
 
@@ -316,6 +316,30 @@ export const updateOrderStatus = asyncHandler(
   }
 );
 
+// Furthest a rider can be from the store for the admin to assign them
+const MANUAL_ASSIGN_RADIUS_KM = 25;
+
+/**
+ * Riders the admin can assign to an order
+ */
+export const getAssignableRiders = asyncHandler(
+  async (req: Request, res: Response) => {
+    const order = await Order.findById(req.params.id).select("pickupLocations").lean();
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: "Order not found",
+      });
+    }
+
+    const result = await getRidersNearOrder(order, MANUAL_ASSIGN_RADIUS_KM);
+    return res.status(200).json({
+      success: true,
+      data: { ...result, radiusKm: MANUAL_ASSIGN_RADIUS_KM },
+    });
+  }
+);
+
 /**
  * Assign delivery boy to order
  */
@@ -362,11 +386,19 @@ export const assignDeliveryBoy = asyncHandler(
       });
     }
 
+    if (!(await isRiderNearPickup(order, String(deliveryBoyId), MANUAL_ASSIGN_RADIUS_KM))) {
+      return res.status(400).json({
+        success: false,
+        message: `This rider is not within ${MANUAL_ASSIGN_RADIUS_KM} km of the store`,
+      });
+    }
+
     // Update order
     if (String(order.deliveryBoy || "") !== String(deliveryBoyId)) resetPendingPickups(order);
     order.deliveryBoy = deliveryBoyId as any;
     order.deliveryBoyStatus = "Assigned";
     order.assignedAt = new Date();
+    order.assignedByAdmin = true;
     // Same as when a rider accepts: the rider app only lists "Processed" onwards
     if (order.status === "Accepted") order.status = "Processed";
     await order.save();
@@ -404,8 +436,8 @@ export const assignDeliveryBoy = asyncHandler(
     sendNotification(
       "Delivery",
       String(deliveryBoyId),
-      "Order assigned to you",
-      `Order #${order.orderNumber} has been assigned to you by the admin.`,
+      "Order assigned by platform",
+      `Order #${order.orderNumber} has been assigned to you by the platform.`,
       { type: "Order", link: `/delivery/orders/${id}`, priority: "High" }
     ).catch((err) => console.error("Error notifying rider of assignment:", err));
 
@@ -965,6 +997,38 @@ export const exportOrders = asyncHandler(
   }
 );
 
+/** Why a rider can't be assigned to a return, or null when they are near its store */
+const getReturnRiderError = async (returnRequest: any, riderId: string): Promise<string | null> => {
+  const order = await Order.findById(returnRequest.order).select("pickupLocations").lean();
+  return order && (await isRiderNearPickup(order, riderId, MANUAL_ASSIGN_RADIUS_KM))
+    ? null
+    : `This rider is not within ${MANUAL_ASSIGN_RADIUS_KM} km of the store`;
+};
+
+/**
+ * Riders the admin can assign to a return pickup
+ */
+export const getAssignableReturnRiders = asyncHandler(
+  async (req: Request, res: Response) => {
+    const returnRequest = await Return.findById(req.params.id).select("order").lean();
+    if (!returnRequest) {
+      return res.status(404).json({
+        success: false,
+        message: "Return request not found",
+      });
+    }
+
+    const order = await Order.findById(returnRequest.order).select("pickupLocations").lean();
+    const result = order
+      ? await getRidersNearOrder(order, MANUAL_ASSIGN_RADIUS_KM)
+      : { hasStoreLocation: false, riders: [] };
+    return res.status(200).json({
+      success: true,
+      data: { ...result, radiusKm: MANUAL_ASSIGN_RADIUS_KM },
+    });
+  }
+);
+
 /**
  * Assign delivery boy to a return request manually
  */
@@ -993,6 +1057,14 @@ export const assignDeliveryBoyToReturn = asyncHandler(
       return res.status(404).json({
         success: false,
         message: "Return request not found",
+      });
+    }
+
+    const riderError = await getReturnRiderError(returnRequest, String(deliveryBoyId));
+    if (riderError) {
+      return res.status(400).json({
+        success: false,
+        message: riderError,
       });
     }
 
@@ -1045,6 +1117,14 @@ export const reassignDeliveryBoyToReturn = asyncHandler(
       return res.status(400).json({
         success: false,
         message: "Cannot reassign rider after the item has been collected from the customer",
+      });
+    }
+
+    const riderError = await getReturnRiderError(returnRequest, String(deliveryBoyId));
+    if (riderError) {
+      return res.status(400).json({
+        success: false,
+        message: riderError,
       });
     }
 

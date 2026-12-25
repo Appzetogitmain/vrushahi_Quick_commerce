@@ -918,7 +918,6 @@ export default function AdminPendingOrders() {
           }}
           orderId={selectedOrder._id}
           orderNumber={selectedOrder.orderNumber}
-          pickupLocations={selectedOrder.pickupLocations}
           currentDeliveryBoy={
             typeof selectedOrder.deliveryBoy === "string"
               ? selectedOrder.deliveryBoy

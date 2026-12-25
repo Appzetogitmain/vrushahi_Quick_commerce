@@ -10,6 +10,12 @@ import Return from "../../../models/Return";
 import { getIndiaToday, getRiderEarnings } from "../../../services/riderEarningsService";
 import { getOrderEtas } from "../../../services/riderTrackingService";
 
+// Orders the rider still has to deliver. "Processed" is an order that was just
+// accepted by the rider or assigned by the admin.
+const PENDING_STATUSES = ["Processed", "Ready for pickup", "Out for Delivery", "Picked Up", "Assigned", "In Transit"];
+// The admin can also assign a rider before the seller has accepted
+const ASSIGNED_EARLY_STATUSES = ["Received", "Accepted"];
+
 /**
  * Get Dashboard Stats
  * Returns: Daily Collection, Cash Balance, Pending Orders, All Orders, etc.
@@ -53,7 +59,12 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
                 // Pending: Active statuses
                 pendingOrders: {
                     $sum: {
-                        $cond: [{ $in: ["$status", ["Ready for pickup", "Out for Delivery", "Picked Up", "Assigned", "In Transit"]] }, 1, 0]
+                        $cond: [{
+                            $or: [
+                                { $in: ["$status", PENDING_STATUSES] },
+                                { $and: [{ $eq: ["$assignedByAdmin", true] }, { $in: ["$status", ASSIGNED_EARLY_STATUSES] }] }
+                            ]
+                        }, 1, 0]
                     }
                 },
                 // All Orders Today: Created today OR Updated today
@@ -132,10 +143,13 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
     // Fetch list of Pending Orders for the "Today's Pending Order" section
     const pendingOrdersList = await Order.find({
         deliveryBoy: deliveryId,
-        status: { $in: ["Ready for pickup", "Out for Delivery", "Picked Up", "Assigned", "In Transit"] }
+        $or: [
+            { status: { $in: PENDING_STATUSES } },
+            { assignedByAdmin: true, status: { $in: ASSIGNED_EARLY_STATUSES } }
+        ]
     })
-        .select("orderNumber customerName deliveryAddress status total pickupLocations sellerPickups") // Select necessary fields
-        .sort({ createdAt: -1 })
+        .select("orderNumber customerName deliveryAddress status total pickupLocations sellerPickups assignedByAdmin") // Select necessary fields
+        .sort({ assignedAt: -1, createdAt: -1 }) // Newest assignment first, even for an older order
         .limit(5);
 
     // Format pending list for Frontend
@@ -147,6 +161,7 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
         status: order.status, // Map backend status to frontend status if needed
         address: `${order.deliveryAddress.address}, ${order.deliveryAddress.city}`, // Simplify address
         totalAmount: order.total,
+        assignedByPlatform: !!order.assignedByAdmin,
         estimatedDeliveryTime: etas.get(String(order._id)) || null
     }));
 

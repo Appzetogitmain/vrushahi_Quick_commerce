@@ -246,8 +246,45 @@ export async function findDeliveryBoysNearSellerLocations(
   }
 }
 
+/**
+ * Active riders within a distance of an order's store (the nearest one, if it
+ * has several), for the admin to choose from. Online riders first, then nearest.
+ * Offline riders are placed by their last known location.
+ */
+export async function getRidersNearOrder(order: any, radiusKm: number) {
+  const points = await getOrderPickupPoints(order);
+  if (points.length === 0) return { hasStoreLocation: false, riders: [] };
+
+  const riders: any[] = await (Delivery as mongoose.Model<any>)
+    .find({ status: "Active" })
+    .select("name mobile city available isOnline location")
+    .lean();
+  const coordsByRider = await getRiderCoords(riders);
+
+  const nearby = riders
+    .map((rider) => {
+      const coords = coordsByRider.get(String(rider._id));
+      const distanceKm = coords
+        ? Math.min(
+            ...points.map((p) => calculateDistance(p.latitude, p.longitude, coords.lat, coords.lng)),
+          )
+        : Infinity;
+      return {
+        _id: String(rider._id),
+        name: rider.name as string,
+        mobile: rider.mobile as string,
+        city: rider.city as string | undefined,
+        isOnline: !!rider.isOnline,
+        distanceKm,
+      };
+    })
+    .filter((rider) => rider.distanceKm <= radiusKm)
+    .sort((a, b) => Number(b.isOnline) - Number(a.isOnline) || a.distanceKm - b.distanceKm);
+  return { hasStoreLocation: true, riders: nearby };
+}
+
 /** Whether a rider is close enough to one of the order's pickup points */
-async function isRiderNearPickup(order: any, riderId: string, radiusKm: number): Promise<boolean> {
+export async function isRiderNearPickup(order: any, riderId: string, radiusKm: number): Promise<boolean> {
   const rider = await Delivery.findById(riderId).select("_id location");
   if (!rider) return false;
   const coords = (await getRiderCoords([rider])).get(String(rider._id));

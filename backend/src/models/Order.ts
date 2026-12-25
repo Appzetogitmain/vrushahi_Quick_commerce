@@ -70,6 +70,7 @@ export interface IOrder extends Document {
   | "Delivered"
   | "Failed";
   assignedAt?: Date;
+  assignedByAdmin?: boolean; // The admin chose the rider; false when the rider accepted an offer
   sellerAcceptedAt?: Date; // When the seller accepted; starts the rider offer window
   rejectedByDeliveryBoys?: mongoose.Types.ObjectId[]; // Riders who declined the offer
 
@@ -344,6 +345,9 @@ const OrderSchema = new Schema<IOrder>(
     },
     assignedAt: {
       type: Date,
+    },
+    assignedByAdmin: {
+      type: Boolean,
     },
     sellerAcceptedAt: {
       type: Date,

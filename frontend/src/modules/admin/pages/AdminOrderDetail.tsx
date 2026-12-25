@@ -256,7 +256,6 @@ export default function AdminOrderDetail() {
         orderId={order._id}
         orderNumber={order.orderNumber}
         currentDeliveryBoy={order.deliveryBoy}
-        pickupLocations={order.pickupLocations}
         onAssignSuccess={reloadOrder}
       />
 
