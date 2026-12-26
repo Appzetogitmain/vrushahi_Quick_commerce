@@ -6,13 +6,22 @@ import Product from "../models/Product";
 import Return from "../models/Return";
 import WalletTransaction from "../models/WalletTransaction";
 
-/** Return period of products that don't set their own */
-export const DEFAULT_RETURN_DAYS = 7;
+/** Return period of returnable products that don't set their own */
+const DEFAULT_RETURN_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CANCELLED_STATUSES = ["Cancelled", "Rejected", "Failed"];
 
-export const getReturnPeriodEnd = (deliveredAt: Date, maxReturnDays?: number | null) =>
-  new Date(new Date(deliveredAt).getTime() + (maxReturnDays ?? DEFAULT_RETURN_DAYS) * DAY_MS);
+/**
+ * Days a customer has to return a product; 0 means it can't be returned. Return requests and
+ * the hold on sellers' earnings both use this. A deleted product gets the default period.
+ */
+export const getReturnDays = (product?: { isReturnable?: boolean; maxReturnDays?: number | null } | null): number => {
+  if (!product) return DEFAULT_RETURN_DAYS;
+  return product.isReturnable ? product.maxReturnDays ?? DEFAULT_RETURN_DAYS : 0;
+};
+
+export const getReturnPeriodEnd = (deliveredAt: Date, returnDays: number) =>
+  new Date(new Date(deliveredAt).getTime() + returnDays * DAY_MS);
 
 export interface EarningHold {
   /** What has to happen before the seller can use the money */
@@ -58,12 +67,12 @@ export async function getEarningHolds(commissions: any[]): Promise<Map<string, E
   ]);
   const products: any[] = await (Product as mongoose.Model<any>)
     .find({ _id: { $in: items.map((i) => i.product) } })
-    .select("maxReturnDays")
+    .select("isReturnable maxReturnDays")
     .lean();
 
   const orderById = new Map(orders.map((o) => [String(o._id), o]));
   const productByItem = new Map(items.map((i) => [String(i._id), String(i.product)]));
-  const daysByProduct = new Map(products.map((p) => [String(p._id), p.maxReturnDays]));
+  const productById = new Map(products.map((p) => [String(p._id), p]));
   const itemsInReturn = new Set(returns.map((r) => String(r.orderItem)));
   const lockedIds = new Set(lockedCredits.map(String));
 
@@ -76,7 +85,7 @@ export async function getEarningHolds(commissions: any[]): Promise<Map<string, E
     const returnPeriodEndsAt: Date | null =
       c.lockExpiresAt ||
       (order?.deliveredAt
-        ? getReturnPeriodEnd(order.deliveredAt, daysByProduct.get(productByItem.get(itemId) || ""))
+        ? getReturnPeriodEnd(order.deliveredAt, getReturnDays(productById.get(productByItem.get(itemId) || "")))
         : null);
 
     let reason: EarningHold["reason"] = "RETURN_PERIOD";

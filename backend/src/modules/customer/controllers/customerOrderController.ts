@@ -8,7 +8,7 @@ import Seller from "../../../models/Seller";
 import Return from "../../../models/Return";
 import mongoose from "mongoose";
 import { calculateDistance, getApprovedSellerIds } from "../../../utils/locationHelper";
-import { DEFAULT_RETURN_DAYS } from "../../../services/earningHoldService";
+import { getReturnDays } from "../../../services/earningHoldService";
 import { getClosedShopProducts } from "../../../utils/shopStatus";
 import { buildPickupSnapshot } from "../../../services/pickupLocationService";
 import { notifySellersOfOrderUpdate } from "../../../services/sellerNotificationService";
@@ -1094,15 +1094,7 @@ export const createReturnRequest = async (req: Request, res: Response) => {
         }
 
         // 4. Verify return policy eligibility
-        if (!product.isReturnable) {
-            return res.status(400).json({
-                success: false,
-                message: "This product is not eligible for returns"
-            });
-        }
-
-        // 0 days means no returns, the same as when the seller's earnings are released
-        const maxReturnDays = product.maxReturnDays ?? DEFAULT_RETURN_DAYS;
+        const maxReturnDays = getReturnDays(product);
         if (maxReturnDays === 0) {
             return res.status(400).json({
                 success: false,

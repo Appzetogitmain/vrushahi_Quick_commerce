@@ -12,7 +12,7 @@ import WalletTransaction from "../models/WalletTransaction";
 import PlatformWallet from "../models/PlatformWallet";
 import { getOrderNumber } from "../utils/orderNumber";
 import { getOwnGstin } from "../utils/gst";
-import { DEFAULT_RETURN_DAYS, getEarningHolds, getReturnPeriodEnd } from "./earningHoldService";
+import { getEarningHolds, getReturnDays, getReturnPeriodEnd } from "./earningHoldService";
 
 // Used only when the admin has never saved a global rate (the billing page shows the same value)
 const DEFAULT_GLOBAL_COMMISSION = 10;
@@ -1293,7 +1293,7 @@ export const settleSellerDeliveredOrder = async (orderId: string): Promise<void>
 
 /**
  * Activate Return Window for Order Items
- * Calculates lock expiration time based on product-level maxReturnDays and stamps commission + transactions.
+ * Calculates lock expiration time based on the product's return policy and stamps commission + transactions.
  */
 export const activateReturnWindow = async (
     orderId: string,
@@ -1312,20 +1312,17 @@ export const activateReturnWindow = async (
         console.log(`[activateReturnWindow] Found ${commissions.length} seller commissions for Order ${orderId}`);
 
         for (const comm of commissions) {
-            let maxReturnDays = DEFAULT_RETURN_DAYS;
+            let returnDays = getReturnDays();
 
             if (comm.orderItem) {
                 const item = await (OrderItem as any).findById(comm.orderItem).session(session || null);
                 if (item && item.product) {
                     const product = await (Product as any).findById(item.product).session(session || null);
-                    if (product && typeof product.maxReturnDays === 'number') {
-                        maxReturnDays = product.maxReturnDays;
-                        console.log(`[activateReturnWindow] Item ${item._id} uses custom product maxReturnDays of ${maxReturnDays}`);
-                    }
+                    returnDays = getReturnDays(product);
                 }
             }
 
-            const lockExpiresAt = getReturnPeriodEnd(deliveredAt, maxReturnDays);
+            const lockExpiresAt = getReturnPeriodEnd(deliveredAt, returnDays);
             comm.lockExpiresAt = lockExpiresAt;
             comm.releaseStatus = "Locked";
             comm.paymentType = order.paymentMethod;

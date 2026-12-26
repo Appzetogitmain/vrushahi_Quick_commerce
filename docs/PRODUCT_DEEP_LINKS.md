@@ -36,6 +36,7 @@ location = /.well-known/apple-app-site-association {
 # Link previews: these apps can't run the website, so they get a small page
 # with the product's name and picture. Everyone else gets the website.
 location ~ "^/product/[a-f0-9]{24}/?$" {
+    recursive_error_pages on;
     error_page 418 = @product_preview;
     if ($http_user_agent ~* "WhatsApp|facebookexternalhit|Facebot|Twitterbot|TelegramBot|LinkedInBot|Slackbot|Discordbot|Pinterest|SkypeUriPreview") {
         return 418;
@@ -45,6 +46,9 @@ location ~ "^/product/[a-f0-9]{24}/?$" {
 location @product_preview {
     rewrite "^/product/([a-f0-9]{24})/?$" /api/v1/share/product/$1 break;
     proxy_pass http://127.0.0.1:9000;
+    # Unknown product or backend not running: show the normal page instead
+    proxy_intercept_errors on;
+    error_page 404 500 502 503 504 =200 /index.html;
 }
 ```
 
