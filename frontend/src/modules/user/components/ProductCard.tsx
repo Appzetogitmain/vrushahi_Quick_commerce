@@ -1,3 +1,4 @@
+import { shareProduct } from '../../../utils/shareProduct';
 import { motion } from 'framer-motion';
 import { useNavigate, Link } from 'react-router-dom';
 import { useRef, useEffect, useState } from 'react';
@@ -140,28 +141,12 @@ function ProductCardInner({
   const handleShare = async (e: React.MouseEvent) => {
     e.stopPropagation();
     e.preventDefault();
-    const productId = String((product as any).id || product._id);
-    const productUrl = `${window.location.origin}/product/${productId}`;
-    const shareData = {
-      title: product?.name || product?.productName || 'Check out this product!',
-      text: `Check out ${product?.name || product?.productName} on Quick Commerce!`,
-      url: productUrl,
-    };
-
-    if (navigator.share) {
-      try {
-        await navigator.share(shareData);
-      } catch (err) {
-        console.error('Error sharing:', err);
-      }
-    } else {
-      try {
-        await navigator.clipboard.writeText(productUrl);
-        showToast('Product link copied to clipboard!');
-      } catch (err) {
-        showToast('Failed to copy link.', 'error');
-      }
-    }
+    const result = await shareProduct(
+      String((product as any).id || product._id),
+      product?.name || product?.productName
+    );
+    if (result === 'copied') showToast('Product link copied to clipboard!');
+    if (result === 'failed') showToast('Failed to copy link.', 'error');
   };
 
   const handleAdd = async (e: React.MouseEvent) => {

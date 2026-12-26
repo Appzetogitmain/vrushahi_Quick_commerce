@@ -1,3 +1,4 @@
+import { shareProduct } from '../../utils/shareProduct';
 import { getImageUrl } from "../../services/api/uploadService";
 import {
   useParams,
@@ -357,27 +358,12 @@ export default function ProductDetail() {
       : null;
 
   const handleShare = async () => {
-    const productUrl = window.location.href;
-    const shareData = {
-      title: product?.name || product?.productName || 'Check out this product!',
-      text: `Check out ${product?.name || product?.productName} on Quick Commerce!`,
-      url: productUrl,
-    };
-
-    if (navigator.share) {
-      try {
-        await navigator.share(shareData);
-      } catch (err) {
-        console.error('Error sharing:', err);
-      }
-    } else {
-      try {
-        await navigator.clipboard.writeText(productUrl);
-        alert('Product link copied to clipboard!');
-      } catch (err) {
-        alert('Failed to copy link.');
-      }
-    }
+    const result = await shareProduct(
+      String(product.id || product._id),
+      product.name || product.productName
+    );
+    if (result === 'copied') alert('Product link copied to clipboard!');
+    if (result === 'failed') alert('Failed to copy link.');
   };
 
   const handleAddToCart = () => {

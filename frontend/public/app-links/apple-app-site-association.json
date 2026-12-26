@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["PASTE_APPLE_TEAM_ID_HERE.com.vrumarket.user"],
+        "components": [{ "/": "/product/*" }]
+      }
+    ]
+  }
+}

@@ -1,3 +1,4 @@
+import shareRoutes from "./shareRoutes";
 import { Router } from "express";
 import adminAuthRoutes from "./adminAuthRoutes";
 import sellerAuthRoutes from "./sellerAuthRoutes";
@@ -153,6 +154,9 @@ router.use("/seller", sellerCategoryRoutes);
 router.use("/sellers", sellerRoutes);
 
 // (Moved up)
+
+// Product link previews (public)
+router.use("/share", shareRoutes);
 
 // Public banner routes (no authentication required)
 router.use("/banners", customerBannerRoutes);
