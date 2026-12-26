@@ -1,9 +1,27 @@
 import { Request, Response } from "express";
 import Coupon from "../../../models/Coupon";
-import { checkCouponEligibility, calculateCouponDiscount } from "../../../services/couponService";
+import { verifyToken } from "../../../services/jwtService";
+import { checkCouponEligibility, calculateCouponDiscount, isCouponForCustomer } from "../../../services/couponService";
+
+// Who else can use a coupon is not the customer's business
+const hideAllowedCustomers = (coupon: any) => {
+    const { allowedCustomers, ...rest } = coupon.toObject ? coupon.toObject() : coupon;
+    return rest;
+};
+
+// The list is public, so the login is optional here
+const getCustomerId = (req: Request): string | undefined => {
+    const header = req.headers.authorization;
+    if (!header?.startsWith("Bearer ")) return undefined;
+    try {
+        return verifyToken(header.substring(7)).userId;
+    } catch {
+        return undefined;
+    }
+};
 
 // Get available coupons
-export const getCoupons = async (_req: Request, res: Response) => {
+export const getCoupons = async (req: Request, res: Response) => {
     try {
         const currentDate = new Date();
 
@@ -12,10 +30,13 @@ export const getCoupons = async (_req: Request, res: Response) => {
             startDate: { $lte: currentDate },
             endDate: { $gte: currentDate },
         }).sort({ endDate: 1 });
+        const customerId = getCustomerId(req);
 
         return res.status(200).json({
             success: true,
-            data: coupons,
+            data: coupons
+                .filter((coupon) => isCouponForCustomer(coupon, customerId))
+                .map(hideAllowedCustomers),
         });
     } catch (error: any) {
         return res.status(500).json({
@@ -47,7 +68,7 @@ export const validateCoupon = async (req: Request, res: Response) => {
             success: true,
             data: {
                 isValid: true,
-                coupon: check.coupon,
+                coupon: hideAllowedCustomers(check.coupon),
                 discountAmount: calc.discount,
                 finalTotal: Math.max(0, orderTotal - calc.discount),
             },

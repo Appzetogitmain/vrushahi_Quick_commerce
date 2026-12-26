@@ -10,7 +10,14 @@ interface OrderChartProps {
 
 export default function OrderChart({ title, data, maxValue, height = 400 }: OrderChartProps) {
   // Extract categories (dates) and series data (values)
-  const categories = data.map(item => item.date);
+  // There is no room for every day of a month, so only every 5th day gets a label
+  // (01, 06, ... 31). Full month names are shortened to "Jan", "Feb", ...
+  // The tooltip still shows the full date of every point.
+  const isDaily = data.length > 12;
+  const categories = data.map((item, index) => {
+    if (isDaily) return index % 5 === 0 ? item.date : '';
+    return item.date.slice(0, 3);
+  });
   const seriesData = data.map(item => item.value);
 
   const options: ApexOptions = {
@@ -45,6 +52,8 @@ export default function OrderChart({ title, data, maxValue, height = 400 }: Orde
     xaxis: {
       categories: categories,
       labels: {
+        rotate: 0,
+        hideOverlappingLabels: false,
         style: {
           colors: '#6b7280',
           fontSize: '12px',
@@ -77,13 +86,16 @@ export default function OrderChart({ title, data, maxValue, height = 400 }: Orde
       strokeDashArray: 4,
       padding: {
         top: 0,
-        right: 0,
+        right: 24, // room for the last date label
         bottom: 0,
-        left: 10,
+        left: 20,
       },
     },
     tooltip: {
       theme: 'light',
+      x: {
+        formatter: (_value, opts) => data[opts?.dataPointIndex]?.date ?? '',
+      },
       y: {
         formatter: function (val) {
           return val.toString();
@@ -93,6 +105,13 @@ export default function OrderChart({ title, data, maxValue, height = 400 }: Orde
         show: true,
       },
     },
+    // Smaller labels on phones, so they don't touch each other
+    responsive: [
+      {
+        breakpoint: 640,
+        options: { xaxis: { labels: { style: { fontSize: '9px' } } } },
+      },
+    ],
     markers: {
       size: 0,
       hover: {

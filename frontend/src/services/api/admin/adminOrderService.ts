@@ -48,6 +48,8 @@ export interface Order {
   customerPhone: string;
   deliveryAddress: DeliveryAddress;
   items: string[] | OrderItem[];
+  /** Categories of the products in the order; sent by the order lists */
+  categoryNames?: string[];
   subtotal: number;
   tax: number;
   shipping: number;
@@ -124,6 +126,7 @@ export interface GetOrdersParams {
   status?: string;
   paymentStatus?: string;
   seller?: string;
+  category?: string;
   dateFrom?: string;
   dateTo?: string;
   search?: string;

@@ -177,10 +177,11 @@ export default function AdminStockManagement() {
             sellerId: sellerId,
             image: product.mainImage || product.galleryImages?.[0] || "",
             variation: `${variation.name}: ${variation.value}`,
+            // A variant marked "Sold out" can't be bought, whatever its stock says
             stock:
-              variation.stock !== undefined
-                ? variation.stock
-                : product.stock || 0,
+              variation.status === "Sold out"
+                ? 0
+                : Number(variation.stock) || 0,
             status: product.publish ? "Published" : "Unpublished",
             category: categoryName,
             categoryId: categoryId,
@@ -247,7 +248,7 @@ export default function AdminStockManagement() {
         filterStock === "All Products" ||
         (filterStock === "In Stock" && product.stock > 0) ||
         (filterStock === "Low Stock" && product.stock > 0 && product.stock <= 10) ||
-        (filterStock === "Out of Stock" && product.stock === 0);
+        (filterStock === "Out of Stock" && product.stock <= 0);
       const matchesSearch =
         product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
         product.seller.toLowerCase().includes(searchTerm.toLowerCase());
@@ -613,7 +614,13 @@ export default function AdminStockManagement() {
                       </td>
                       <td className="p-4 align-middle">{product.variation}</td>
                       <td className="p-4 align-middle">
-                        <span>{product.stock}</span>
+                        {product.stock > 0 ? (
+                          <span>{product.stock}</span>
+                        ) : (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800 whitespace-nowrap">
+                            0 - Sold out
+                          </span>
+                        )}
                       </td>
                       <td className="p-4 align-middle">
                         <span

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { getSubscriptionRevenue, getSubscriptionStats } from '../../../services/api/subscription/adminSubscriptionService';
 import { useToast } from '../../../context/ToastContext';
 import DataTable from '../components/DataTable';
@@ -13,30 +13,48 @@ export default function AdminSubscriptionRevenue() {
   const [statusFilter, setStatusFilter] = useState('');
   const [pagination, setPagination] = useState({ total: 0, pages: 0, page: 1, limit: 10 });
 
+  // Only the newest request may fill the table
+  const latestRequest = useRef(0);
+
+  // The totals don't depend on the search or the filter
   useEffect(() => {
-    fetchData();
+    getSubscriptionStats()
+      .then((res) => {
+        if (res.success) setStats(res.data);
+      })
+      .catch((err) => {
+        console.error(err);
+        showToast('Failed to fetch subscription totals', 'error');
+      });
+  }, []);
+
+  useEffect(() => {
+    // Wait until typing stops before searching
+    const timer = setTimeout(fetchData, search ? 300 : 0);
+    return () => clearTimeout(timer);
   }, [pagination.page, search, statusFilter]);
 
   const fetchData = async () => {
+    const request = ++latestRequest.current;
     setLoading(true);
     try {
-      const [statsRes, revenueRes] = await Promise.all([
-        getSubscriptionStats(),
-        getSubscriptionRevenue(pagination.page, pagination.limit, search, statusFilter)
-      ]);
-      
-      if (statsRes.success) setStats(statsRes.data);
+      const revenueRes = await getSubscriptionRevenue(pagination.page, pagination.limit, search.trim(), statusFilter);
+      if (request !== latestRequest.current) return;
       if (revenueRes.success) {
         setRevenueList(revenueRes.data || []);
-        setPagination(revenueRes.pagination || { total: 0, pages: 0, page: 1, limit: 10 });
+        setPagination(prev => ({ ...prev, ...revenueRes.pagination }));
       }
     } catch (err) {
+      if (request !== latestRequest.current) return;
       console.error(err);
       showToast('Failed to fetch subscription revenue data', 'error');
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
   };
+
+  // A new search or filter has its own pages, so start from the first
+  const goToFirstPage = () => setPagination(prev => ({ ...prev, page: 1 }));
 
   const columns = [
     { header: 'Order ID', accessor: 'razorpayOrderId' },
@@ -92,19 +110,24 @@ export default function AdminSubscriptionRevenue() {
         <div className="mb-4 flex flex-col md:flex-row gap-4">
           <input
             type="text"
-            placeholder="Search by Order ID..."
+            placeholder="Search order ID, seller or plan"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              goToFirstPage();
+            }}
             className="w-full md:w-64 px-4 py-2 border border-neutral-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
           />
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              goToFirstPage();
+            }}
             className="w-full md:w-48 px-4 py-2 border border-neutral-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
           >
             <option value="">All Statuses</option>
             <option value="Active">Active</option>
-            <option value="Pending">Pending</option>
             <option value="Cancelled">Cancelled</option>
             <option value="Expired">Expired</option>
           </select>

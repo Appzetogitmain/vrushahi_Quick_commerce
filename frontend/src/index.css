@@ -44,6 +44,16 @@
 }
 
 @layer utilities {
+  /* Fills the screen inside the safe areas. Scrolling happens inside it, not on
+     the page, because sticky headers do not stick to this app's page scroll. */
+  .app-screen {
+    position: fixed;
+    top: env(safe-area-inset-top, 0px);
+    right: 0;
+    bottom: env(safe-area-inset-bottom, 0px);
+    left: 0;
+  }
+
   .scrollbar-hide, .hide-scrollbar {
     -ms-overflow-style: none;
     scrollbar-width: none;
@@ -129,4 +139,27 @@ video {
   -webkit-backdrop-filter: blur(4px) !important;
 }
 
+/* Admin tables: scroll sideways instead of squeezing columns, with a visible scrollbar */
+:where(.admin-main) :where(.overflow-x-auto, .overflow-auto) > :where(table) {
+  min-width: max(100%, 700px);
+}
 
+.admin-main .overflow-x-auto:has(> table)::-webkit-scrollbar,
+.admin-main .overflow-auto:has(> table)::-webkit-scrollbar,
+.admin-table-scrollbar::-webkit-scrollbar {
+  height: 12px;
+}
+
+.admin-main .overflow-x-auto:has(> table)::-webkit-scrollbar-track,
+.admin-main .overflow-auto:has(> table)::-webkit-scrollbar-track,
+.admin-table-scrollbar::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+
+.admin-main .overflow-x-auto:has(> table)::-webkit-scrollbar-thumb,
+.admin-main .overflow-auto:has(> table)::-webkit-scrollbar-thumb,
+.admin-table-scrollbar::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border: 2px solid #f1f5f9;
+  border-radius: 9999px;
+}

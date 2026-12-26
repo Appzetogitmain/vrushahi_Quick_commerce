@@ -151,7 +151,6 @@ export const getReturnRequests = asyncHandler(
           productImage = product.variations[0].image;
         }
       }
-      if (!productImage) productImage = "https://via.placeholder.com/150?text=No+Image";
 
       const calculatedTotal = (item?.unitPrice || 0) * ret.quantity;
       return {

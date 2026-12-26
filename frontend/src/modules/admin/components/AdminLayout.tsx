@@ -1,6 +1,7 @@
 import { useState, ReactNode, useEffect } from 'react';
 import AdminSidebar from './AdminSidebar';
 import AdminHeader from './AdminHeader';
+import TableScrollBars from './TableScrollBars';
 import RouteErrorBoundary from '../../../components/RouteErrorBoundary';
 
 interface AdminLayoutProps {
@@ -8,7 +9,7 @@ interface AdminLayoutProps {
 }
 
 export default function AdminLayout({ children }: AdminLayoutProps) {
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true); // Default to open on desktop
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => window.innerWidth >= 768); // On phones it covers the page, so start closed
 
   const toggleSidebar = () => {
     setIsSidebarOpen(!isSidebarOpen);
@@ -23,7 +24,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
       
       overlays.forEach(overlay => {
         // Skip if it's the mobile sidebar overlay on desktop
-        if (overlay.classList.contains('lg:hidden') && window.innerWidth >= 1024) {
+        if (overlay.classList.contains('md:hidden') && window.innerWidth >= 768) {
           return;
         }
         
@@ -60,7 +61,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
       attributeFilter: ['class', 'style'] 
     });
 
-    // Handle window resize for lg:hidden check
+    // Handle window resize for md:hidden check
     window.addEventListener('resize', checkModals);
     checkModals();
 
@@ -77,7 +78,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
       {/* Overlay for mobile */}
       {isSidebarOpen && (
         <div
-          className="fixed inset-0 bg-black bg-opacity-50 z-40 lg:hidden"
+          className="fixed inset-0 bg-black bg-opacity-50 z-40 md:hidden"
           onClick={toggleSidebar}
         />
       )}
@@ -91,17 +92,18 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
         <AdminSidebar onClose={() => setIsSidebarOpen(false)} />
       </div>
 
-      {/* Main Content */}
-      <div className={`flex-1 flex flex-col transition-all duration-300 w-full ${
-        isSidebarOpen ? 'lg:ml-64' : 'lg:ml-0'
+      {/* Main Content - min-w-0 keeps wide tables from pushing it past the screen edge */}
+      <div className={`flex-1 min-w-0 flex flex-col transition-all duration-300 w-full ${
+        isSidebarOpen ? 'md:ml-64' : 'md:ml-0'
       }`}>
         {/* Header */}
         <AdminHeader onMenuClick={toggleSidebar} isSidebarOpen={isSidebarOpen} />
 
         {/* Page Content */}
-        <main className="flex-1 overflow-y-auto p-3 sm:p-4 md:p-6 bg-neutral-50">
+        <main className="admin-main flex-1 overflow-y-auto p-3 sm:p-4 md:p-6 bg-neutral-50">
           <RouteErrorBoundary>{children}</RouteErrorBoundary>
         </main>
+        <TableScrollBars />
       </div>
     </div>
   );

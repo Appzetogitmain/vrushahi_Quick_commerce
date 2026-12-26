@@ -2,6 +2,7 @@ import mongoose, { Document, Schema } from "mongoose";
 
 export interface ICoupon extends Document {
   code: string;
+  title?: string;
   description?: string;
 
   // Discount Type
@@ -26,6 +27,9 @@ export interface ICoupon extends Document {
   applicableTo: "All" | "Category" | "Product" | "Seller";
   applicableIds?: mongoose.Types.ObjectId[]; // Category/Product/Seller IDs
 
+  // Only these customers can use the coupon; empty means everyone can
+  allowedCustomers?: mongoose.Types.ObjectId[];
+
   // Created By
   createdBy: mongoose.Types.ObjectId;
 
@@ -41,6 +45,10 @@ const CouponSchema = new Schema<ICoupon>(
       unique: true,
       trim: true,
       uppercase: true,
+    },
+    title: {
+      type: String,
+      trim: true,
     },
     description: {
       type: String,
@@ -107,6 +115,14 @@ const CouponSchema = new Schema<ICoupon>(
     applicableIds: [
       {
         type: Schema.Types.ObjectId,
+      },
+    ],
+
+    // Only these customers can use the coupon; empty means everyone can
+    allowedCustomers: [
+      {
+        type: Schema.Types.ObjectId,
+        ref: "Customer",
       },
     ],
 

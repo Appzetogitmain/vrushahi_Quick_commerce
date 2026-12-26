@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import ReturnImage from '../../../components/ReturnImage';
+import { getImageUrl } from '../../../services/api/uploadService';
 import { getReturnRequests, ReturnRequest, GetReturnRequestsParams, updateReturnStatus } from '../../../services/api/returnService';
 
 export default function SellerReturnRequest() {
@@ -549,21 +551,7 @@ export default function SellerReturnRequest() {
                                     Item to be Returned
                                 </div>
                                 <div className="p-4 flex gap-4">
-                                    {selectedRequest.image ? (
-                                        <img 
-                                            src={selectedRequest.image} 
-                                            alt={selectedRequest.product} 
-                                            className="w-16 h-16 object-cover rounded-xl border border-neutral-200 flex-shrink-0"
-                                        />
-                                    ) : (
-                                        <div className="w-16 h-16 bg-neutral-100 border border-neutral-200 rounded-xl flex items-center justify-center flex-shrink-0 text-neutral-400">
-                                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-                                                <circle cx="8.5" cy="8.5" r="1.5"></circle>
-                                                <polyline points="21 15 16 10 5 21"></polyline>
-                                            </svg>
-                                        </div>
-                                    )}
+                                    <ReturnImage src={selectedRequest.image} alt={selectedRequest.product} className="w-16 h-16 object-cover rounded-xl border border-neutral-200 flex-shrink-0" />
                                     <div className="flex-1 min-w-0">
                                         <h4 className="text-sm font-bold text-neutral-800 truncate">{selectedRequest.product}</h4>
                                         <p className="text-xs text-neutral-500 font-medium mt-0.5">Variant: {selectedRequest.variant || 'Standard Pack'}</p>
@@ -642,26 +630,25 @@ export default function SellerReturnRequest() {
 
                             {/* Customer and Rider Uploaded Photos */}
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                {selectedRequest.images && selectedRequest.images.length > 0 && (
-                                    <div className="border border-neutral-200 rounded-xl p-3 space-y-2 text-left bg-white shadow-sm">
-                                        <span className="text-xs text-neutral-500 font-bold uppercase block tracking-wider">Customer Photos</span>
-                                        <div className="flex flex-wrap gap-2">
-                                            {selectedRequest.images.map((img: string, idx: number) => (
-                                                <a key={idx} href={img} target="_blank" rel="noopener noreferrer" className="w-16 h-16 rounded-lg overflow-hidden border border-neutral-200 block hover:opacity-85">
-                                                    <img src={img} alt="Customer upload" className="w-full h-full object-cover" />
-                                                </a>
-                                            ))}
-                                        </div>
+                                <div className="border border-neutral-200 rounded-xl p-3 space-y-2 text-left bg-white shadow-sm">
+                                    <span className="text-xs text-neutral-500 font-bold uppercase block tracking-wider">Customer Photos</span>
+                                    <div className="flex flex-wrap gap-2">
+                                        {!selectedRequest.images?.length && <span className="text-xs text-neutral-400">The customer did not add photos.</span>}
+                                        {selectedRequest.images?.map((img: string, idx: number) => (
+                                            <a key={idx} href={getImageUrl(img)} target="_blank" rel="noopener noreferrer" className="w-16 h-16 rounded-lg overflow-hidden border border-neutral-200 block hover:opacity-85">
+                                                <ReturnImage src={img} alt="Customer upload" className="w-full h-full object-cover" />
+                                            </a>
+                                        ))}
                                     </div>
-                                )}
+                                </div>
 
                                 {selectedRequest.riderImages && selectedRequest.riderImages.length > 0 && (
                                     <div className="border border-teal-200 bg-teal-50/20 rounded-xl p-3 space-y-2 text-left shadow-sm">
                                         <span className="text-xs text-teal-800 font-bold uppercase block tracking-wider">Rider QC Photos</span>
                                         <div className="flex flex-wrap gap-2">
                                             {selectedRequest.riderImages.map((img: string, idx: number) => (
-                                                <a key={idx} href={img} target="_blank" rel="noopener noreferrer" className="w-16 h-16 rounded-lg overflow-hidden border border-teal-200 block hover:opacity-85">
-                                                    <img src={img} alt="Rider QC upload" className="w-full h-full object-cover" />
+                                                <a key={idx} href={getImageUrl(img)} target="_blank" rel="noopener noreferrer" className="w-16 h-16 rounded-lg overflow-hidden border border-teal-200 block hover:opacity-85">
+                                                    <ReturnImage src={img} alt="Rider QC upload" className="w-full h-full object-cover" />
                                                 </a>
                                             ))}
                                         </div>

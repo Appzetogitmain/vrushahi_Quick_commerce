@@ -7,7 +7,7 @@ import FAQ from "../../../models/FAQ";
 import AppSettings from "../../../models/AppSettings";
 import mongoose from "mongoose";
 import Return from "../../../models/Return";
-import { getIndiaToday, getRiderEarnings } from "../../../services/riderEarningsService";
+import { DELIVERED_STATUSES, getIndiaToday, getRiderDeliveryCount, getRiderEarnings } from "../../../services/riderEarningsService";
 import { getOrderEtas } from "../../../services/riderTrackingService";
 
 // Orders the rider still has to deliver. "Processed" is an order that was just
@@ -110,21 +110,14 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
                         $cond: [
                             {
                                 $and: [
-                                    { $eq: ["$status", "Delivered"] },
+                                    { $in: ["$status", DELIVERED_STATUSES] },
                                     { $gte: ["$deliveredAt", todayStart] },
                                     { $lte: ["$deliveredAt", todayEnd] }
                                 ]
                             }, 1, 0
                         ]
                     }
-                },
-                // Total Completed Deliveries (Lifetime)
-                totalDeliveredCount: {
-                    $sum: {
-                        $cond: [{ $eq: ["$status", "Delivered"] }, 1, 0]
-                    }
                 }
-
             }
         }
     ]);
@@ -134,11 +127,13 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
         allOrdersToday: 0,
         returnOrdersToday: 0,
         dailyCollection: 0,
-        todayDeliveredCount: 0,
-        totalDeliveredCount: 0
+        todayDeliveredCount: 0
     };
 
-    const earnings = await getRiderEarnings(deliveryId);
+    const [earnings, totalDeliveredCount] = await Promise.all([
+        getRiderEarnings(deliveryId),
+        getRiderDeliveryCount(deliveryId),
+    ]);
 
     // Fetch list of Pending Orders for the "Today's Pending Order" section
     const pendingOrdersList = await Order.find({
@@ -221,7 +216,7 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
             todayEarning: earnings.today,
             totalEarning: earnings.total,
             todayDeliveredCount: result.todayDeliveredCount,
-            totalDeliveredCount: result.totalDeliveredCount,
+            totalDeliveredCount,
             pendingOrdersList: formattedPendingList,
             policeVerificationForm: deliveryPartner.policeVerificationForm,
             policeVerificationDeadline: deliveryPartner.policeVerificationDeadline,

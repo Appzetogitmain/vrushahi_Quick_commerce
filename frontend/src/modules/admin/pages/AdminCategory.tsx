@@ -14,6 +14,7 @@ import { useAuth } from "../../../context/AuthContext";
 import CategoryFormModal from "../components/CategoryFormModal";
 import CategoryTreeView from "../components/CategoryTreeView";
 import CategoryListView from "../components/CategoryListView";
+import CategoryPagination from "../components/CategoryPagination";
 import {
   buildCategoryTree,
   searchCategories,
@@ -42,10 +43,29 @@ const flattenTree = (cats: Category[]): Category[] => {
       }
     }
 
+    // The API sends parentId and headerCategoryId as objects with a name. Keep
+    // those objects for display, and plain ids for lookups and the edit form.
+    const populatedParent = cat.parentId as unknown;
+    const populatedHeader = cat.headerCategoryId as unknown;
+    const parent =
+      populatedParent && typeof populatedParent === "object"
+        ? (populatedParent as Category)
+        : cat.parent;
+    const headerCategory =
+      populatedHeader && typeof populatedHeader === "object"
+        ? (populatedHeader as Category["headerCategory"])
+        : cat.headerCategory;
+
     // Preserve childrenCount and other metadata
     result.push({
       ...catWithoutChildren,
       parentId: normalizedParentId,
+      parent,
+      headerCategory,
+      headerCategoryId:
+        typeof populatedHeader === "string"
+          ? populatedHeader
+          : headerCategory?._id || null,
       // Explicitly preserve childrenCount if it exists
       childrenCount:
         cat.childrenCount ||
@@ -77,8 +97,8 @@ export default function AdminCategory() {
   const [loading, setLoading] = useState(true);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [listPage, setListPage] = useState(1);
-  const [itemsPerPage] = useState(10);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(10);
 
   // Fetch categories
   useEffect(() => {
@@ -165,6 +185,18 @@ export default function AdminCategory() {
     }
     return [];
   }, [filteredCategories, viewMode]);
+
+  // The tree view pages by main category, so subcategories stay with their parent
+  const pagedItems = viewMode === "tree" ? categoryTree : filteredCategories;
+  // Deleting or filtering can leave fewer pages than the one we were on
+  const page = Math.min(
+    currentPage,
+    Math.max(1, Math.ceil(pagedItems.length / itemsPerPage))
+  );
+  const visibleItems = pagedItems.slice(
+    (page - 1) * itemsPerPage,
+    page * itemsPerPage
+  );
 
   // Handle create category
   const handleCreateCategory = () => {
@@ -325,6 +357,7 @@ export default function AdminCategory() {
       "ID",
       "Name",
       "Parent",
+      "Header Category",
       "Status",
       "Order",
       "Image",
@@ -341,6 +374,7 @@ export default function AdminCategory() {
               ? category.parent
               : category.parent.name
             : category.parentId || "Root",
+          `"${category.headerCategory?.name || ""}"`,
           category.status,
           category.order || 0,
           category.image || "",
@@ -376,12 +410,16 @@ export default function AdminCategory() {
     });
   };
 
+  // Selects or clears the categories on this page only
   const handleSelectAll = () => {
-    if (selectedIds.size === filteredCategories.length) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(filteredCategories.map((cat) => cat._id)));
-    }
+    const allSelected = visibleItems.every((cat) => selectedIds.has(cat._id));
+    setSelectedIds((prev) => {
+      const newSet = new Set(prev);
+      visibleItems.forEach((cat) =>
+        allSelected ? newSet.delete(cat._id) : newSet.add(cat._id)
+      );
+      return newSet;
+    });
   };
 
   // Handle expand/collapse
@@ -464,7 +502,10 @@ export default function AdminCategory() {
               {/* View Mode Toggle */}
               <div className="flex items-center gap-2 bg-white border border-neutral-300 rounded p-1">
                 <button
-                  onClick={() => setViewMode("tree")}
+                  onClick={() => {
+                    setViewMode("tree");
+                    setCurrentPage(1);
+                  }}
                   className={`px-3 py-1.5 text-sm font-medium rounded transition-colors ${
                     viewMode === "tree"
                       ? "bg-teal-600 text-white"
@@ -473,7 +514,10 @@ export default function AdminCategory() {
                   Tree View
                 </button>
                 <button
-                  onClick={() => setViewMode("list")}
+                  onClick={() => {
+                    setViewMode("list");
+                    setCurrentPage(1);
+                  }}
                   className={`px-3 py-1.5 text-sm font-medium rounded transition-colors ${
                     viewMode === "list"
                       ? "bg-teal-600 text-white"
@@ -490,11 +534,12 @@ export default function AdminCategory() {
                 </label>
                 <select
                   value={statusFilter}
-                  onChange={(e) =>
+                  onChange={(e) => {
                     setStatusFilter(
                       e.target.value as "All" | "Active" | "Inactive"
-                    )
-                  }
+                    );
+                    setCurrentPage(1);
+                  }}
                   className="px-3 py-2 border border-neutral-300 rounded text-sm bg-white focus:outline-none focus:ring-1 focus:ring-teal-500">
                   <option value="All">All Status</option>
                   <option value="Active">Active</option>
@@ -515,7 +560,7 @@ export default function AdminCategory() {
                   value={searchQuery}
                   onChange={(e) => {
                     setSearchQuery(e.target.value.trimStart());
-                    setListPage(1);
+                    setCurrentPage(1);
                   }}
                   placeholder="Search by name..."
                   className="w-full pl-10 pr-3 py-2 border border-neutral-300 rounded text-sm focus:outline-none focus:ring-1 focus:ring-teal-500"
@@ -602,7 +647,7 @@ export default function AdminCategory() {
               <div className="text-center py-8 text-red-600">{error}</div>
             ) : viewMode === "tree" ? (
               <CategoryTreeView
-                categories={categoryTree}
+                categories={visibleItems}
                 onAddSubcategory={handleCreateSubcategory}
                 onEdit={handleEdit}
                 onDelete={handleDelete}
@@ -612,15 +657,27 @@ export default function AdminCategory() {
               />
             ) : (
               <CategoryListView
-                categories={filteredCategories}
+                categories={visibleItems}
                 selectedIds={selectedIds}
                 onSelect={handleSelect}
                 onSelectAll={handleSelectAll}
                 onEdit={handleEdit}
                 onDelete={handleDelete}
-                currentPage={listPage}
+              />
+            )}
+            {!loading && !error && (
+              <CategoryPagination
+                currentPage={page}
                 itemsPerPage={itemsPerPage}
-                onPageChange={setListPage}
+                totalItems={pagedItems.length}
+                itemLabel={
+                  viewMode === "tree" ? "main categories" : "categories"
+                }
+                onPageChange={setCurrentPage}
+                onItemsPerPageChange={(count) => {
+                  setItemsPerPage(count);
+                  setCurrentPage(1);
+                }}
               />
             )}
           </div>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { OrderNotificationData } from '../../../services/api/delivery/deliveryOrderNotificationService';
+import ReturnImage from '../../../components/ReturnImage';
 import OfferCountdown from '../../../components/OfferCountdown';
 
 interface OrderNotificationCardProps {
@@ -22,6 +23,17 @@ export default function OrderNotificationCard({
     const [hasUserInteracted, setHasUserInteracted] = useState(false);
     const [audioError, setAudioError] = useState<string | null>(null);
     const vibrationPatternRef = useRef<number[]>([200, 100, 200, 100, 200]);
+
+    const isReturn = notification.type === 'RETURN';
+
+    // The page behind a return request must not scroll
+    useEffect(() => {
+        if (!isReturn) return;
+        const elements = [document.documentElement, document.body];
+        const previous = elements.map((el) => el.style.overflow);
+        elements.forEach((el) => { el.style.overflow = 'hidden'; });
+        return () => elements.forEach((el, i) => { el.style.overflow = previous[i]; });
+    }, [isReturn]);
 
     // Vibrate on notification (if supported)
     const vibrate = useCallback((pattern?: number | number[]) => {
@@ -235,9 +247,16 @@ export default function OrderNotificationCard({
         return `${address || ''}${landmark ? `, Near ${landmark}` : ''}, ${city || ''}${state ? `, ${state}` : ''} - ${pincode || ''}`;
     };
 
-    const isReturn = notification.type === 'RETURN';
-
     return (
+        <>
+        {isReturn && (
+            <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 z-[9998] bg-black/50 touch-none"
+            />
+        )}
         <motion.div
             initial={{ opacity: 0, y: -50, scale: 0.9 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -282,7 +301,7 @@ export default function OrderNotificationCard({
                 </div>
 
                 {/* Order/Return Information */}
-                <div className="space-y-3 mb-4 max-h-[60vh] overflow-y-auto pr-1">
+                <div className="space-y-3 mb-4 max-h-[60vh] overflow-y-auto overscroll-contain pr-1">
                     <div>
                         <p className="text-xs sm:text-sm text-neutral-600">{isReturn ? 'Return Request ID' : 'Order Number'}</p>
                         <p className="text-base sm:text-lg font-semibold text-neutral-900 break-all">{notification.orderNumber}</p>
@@ -321,7 +340,7 @@ export default function OrderNotificationCard({
                                     <p className="text-xs sm:text-sm text-neutral-600 mb-1">Customer Uploaded Images</p>
                                     <div className="flex gap-2 overflow-x-auto pb-1">
                                         {(notification as any).images.map((img: string, idx: number) => (
-                                            <img key={idx} src={img} alt="Return" className="w-12 h-12 rounded object-cover border border-neutral-200" />
+                                            <ReturnImage key={idx} src={img} alt="Return" className="w-12 h-12 rounded object-cover border border-neutral-200" />
                                         ))}
                                     </div>
                                 </div>
@@ -368,6 +387,7 @@ export default function OrderNotificationCard({
                 </div>
             </div>
         </motion.div>
+        </>
     );
 }
 

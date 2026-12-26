@@ -18,11 +18,23 @@ function httpError(statusCode: number, message: string) {
 /** Plans that have not been (soft) deleted */
 const notDeleted = { isDeleted: { $ne: true } };
 
+/** Case-insensitive "contains" filter for the search box, or null when it is empty */
+const getSearchFilter = (search: unknown) => {
+  const text = typeof search === 'string' ? search.trim() : '';
+  return text ? { $regex: text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } : null;
+};
+
+const SUBSCRIPTION_STATUSES = ['Active', 'Expired', 'Cancelled'];
+
 // @desc    Get all subscription plans
 // @route   GET /api/admin/subscription-plans
 // @access  Private/Admin
-export const getSubscriptionPlans = asyncHandler(async (_req: Request, res: Response) => {
-  const plans = await SubscriptionPlan.find(notDeleted).sort({ duration: 1, actualPrice: 1 });
+export const getSubscriptionPlans = asyncHandler(async (req: Request, res: Response) => {
+  const search = getSearchFilter(req.query.search);
+  const plans = await SubscriptionPlan.find({
+    ...notDeleted,
+    ...(search && { $or: [{ name: search }, { description: search }] }),
+  }).sort({ duration: 1, actualPrice: 1 });
   res.json({ success: true, data: plans });
 });
 
@@ -150,13 +162,31 @@ export const getAllSellerSubscriptions = asyncHandler(async (req: Request, res: 
   const limit = Number(req.query.limit) || 10;
   const skip = (page - 1) * limit;
 
-  const subscriptions = await SellerSubscription.find()
+  const query: any = {};
+  const { status } = req.query;
+  if (status) {
+    if (!SUBSCRIPTION_STATUSES.includes(status as string)) throw httpError(400, 'Invalid status');
+    query.status = status;
+  }
+  const search = getSearchFilter(req.query.search);
+  if (search) {
+    const sellerIds = await Seller.find({
+      $or: [{ storeName: search }, { sellerName: search }],
+    }).distinct('_id');
+    query.$or = [
+      { razorpayOrderId: search },
+      { planName: search },
+      { seller: { $in: sellerIds } },
+    ];
+  }
+
+  const subscriptions = await SellerSubscription.find(query)
     .populate('seller', 'sellerName storeName email mobile status')
     .sort({ createdAt: -1 })
     .limit(limit)
     .skip(skip);
 
-  const total = await SellerSubscription.countDocuments();
+  const total = await SellerSubscription.countDocuments(query);
 
   res.json({ 
     success: true, 

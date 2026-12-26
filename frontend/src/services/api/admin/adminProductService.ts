@@ -126,6 +126,7 @@ export interface Product {
     value: string;
     price?: number;
     stock?: number;
+    status?: "Available" | "Sold out" | "In stock";
     sku?: string;
   }>;
   publish: boolean;

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { isStrongPassword } from '../../../utils/passwordRules';
 import {
   getAllSystemUsers,
   createSystemUser,
@@ -133,8 +134,8 @@ export default function AdminSystemUser() {
       setError('Please enter password');
       return;
     }
-    if (formData.password.trim() && formData.password.length < 6) {
-      setError('Password must be at least 6 characters');
+    if (formData.password.trim() && !isStrongPassword(formData.password)) {
+      setError('Password needs at least 8 characters with an uppercase letter, a lowercase letter, a number and a special character');
       return;
     }
     if (formData.password !== formData.confirmPassword) {

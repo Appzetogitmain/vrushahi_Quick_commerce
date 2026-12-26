@@ -8,9 +8,6 @@ interface CategoryListViewProps {
   onSelectAll: () => void;
   onEdit: (category: Category) => void;
   onDelete: (category: Category) => void;
-  currentPage: number;
-  itemsPerPage: number;
-  onPageChange: (page: number) => void;
 }
 
 export default function CategoryListView({
@@ -20,19 +17,12 @@ export default function CategoryListView({
   onSelectAll,
   onEdit,
   onDelete,
-  currentPage,
-  itemsPerPage,
-  onPageChange,
 }: CategoryListViewProps) {
-  const totalPages = Math.ceil(categories.length / itemsPerPage);
-  const startIndex = (currentPage - 1) * itemsPerPage;
-  const endIndex = startIndex + itemsPerPage;
-  const paginatedCategories = categories.slice(startIndex, endIndex);
   const allSelected =
-    paginatedCategories.length > 0 &&
-    paginatedCategories.every((cat) => selectedIds.has(cat._id));
+    categories.length > 0 &&
+    categories.every((cat) => selectedIds.has(cat._id));
   const someSelected =
-    paginatedCategories.some((cat) => selectedIds.has(cat._id)) && !allSelected;
+    categories.some((cat) => selectedIds.has(cat._id)) && !allSelected;
 
   if (categories.length === 0) {
     return (
@@ -86,7 +76,7 @@ export default function CategoryListView({
             </tr>
           </thead>
           <tbody className="bg-white divide-y divide-neutral-200">
-            {paginatedCategories.map((category) => (
+            {categories.map((category) => (
               <tr
                 key={category._id}
                 className={`hover:bg-neutral-50 ${
@@ -215,55 +205,6 @@ export default function CategoryListView({
           </tbody>
         </table>
       </div>
-
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between px-4 py-3 bg-neutral-50 border-t border-neutral-200">
-          <div className="text-sm text-neutral-700">
-            Showing {startIndex + 1} to {Math.min(endIndex, categories.length)}{" "}
-            of {categories.length} entries
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => onPageChange(currentPage - 1)}
-              disabled={currentPage === 1}
-              className="px-3 py-1.5 text-sm font-medium text-neutral-700 bg-white border border-neutral-300 rounded hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
-              Previous
-            </button>
-            <div className="flex items-center gap-1">
-              {Array.from({ length: totalPages }, (_, i) => i + 1)
-                .filter(
-                  (page) =>
-                    page === 1 ||
-                    page === totalPages ||
-                    (page >= currentPage - 1 && page <= currentPage + 1)
-                )
-                .map((page, index, array) => (
-                  <div key={page} className="flex items-center gap-1">
-                    {index > 0 && array[index - 1] !== page - 1 && (
-                      <span className="px-2 text-neutral-500">...</span>
-                    )}
-                    <button
-                      onClick={() => onPageChange(page)}
-                      className={`px-3 py-1.5 text-sm font-medium rounded transition-colors ${
-                        currentPage === page
-                          ? "bg-teal-600 text-white"
-                          : "bg-white text-neutral-700 border border-neutral-300 hover:bg-neutral-50"
-                      }`}>
-                      {page}
-                    </button>
-                  </div>
-                ))}
-            </div>
-            <button
-              onClick={() => onPageChange(currentPage + 1)}
-              disabled={currentPage === totalPages}
-              className="px-3 py-1.5 text-sm font-medium text-neutral-700 bg-white border border-neutral-300 rounded hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
-              Next
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

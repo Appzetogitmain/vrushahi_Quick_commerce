@@ -10,6 +10,7 @@ import {
   type UpdateTaxData,
 } from "../../../services/api/admin/adminTaxService";
 import { useAuth } from "../../../context/AuthContext";
+import CompanyGstinCard from "../components/CompanyGstinCard";
 
 export default function AdminTaxes() {
   const { isAuthenticated, token } = useAuth();
@@ -239,7 +240,8 @@ export default function AdminTaxes() {
     <div className="flex flex-col h-full bg-gray-50">
       {/* Page Content */}
       <div className="flex-1 p-6">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 h-full">
+        <CompanyGstinCard />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Left Panel: Add Tax */}
           <div className="bg-white rounded-lg shadow-sm border border-neutral-200 flex flex-col">
             <div className="bg-teal-600 text-white px-6 py-4 rounded-t-lg">

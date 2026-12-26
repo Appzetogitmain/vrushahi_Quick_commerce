@@ -1,4 +1,6 @@
+import mongoose from "mongoose";
 import Commission from "../models/Commission";
+import Order from "../models/Order";
 import WalletTransaction from "../models/WalletTransaction";
 import { getOrderNumber } from "../utils/orderNumber";
 
@@ -20,6 +22,27 @@ export const getIndiaToday = () => {
 };
 
 const round = (amount: number) => Math.round(amount * 100) / 100;
+
+// A delivered order that the customer later returned was still a delivery
+export const DELIVERED_STATUSES = ["Delivered", "Returned"];
+
+/**
+ * How many orders a rider has ever delivered. Includes orders returned after delivery and
+ * paid deliveries whose order was deleted since, so it matches the rider's earnings.
+ */
+export const getRiderDeliveryCount = async (riderId: string): Promise<number> => {
+  const deliveryBoy = new mongoose.Types.ObjectId(riderId);
+  const [orders, paidOrders] = await Promise.all([
+    Order.find({
+      deliveryBoy,
+      $or: [{ status: "Delivered" }, { status: "Returned", deliveredAt: { $ne: null } }],
+    } as any)
+      .select("_id")
+      .lean(),
+    Commission.distinct("order", { deliveryBoy, type: "DELIVERY_BOY", status: "Paid" }),
+  ]);
+  return new Set([...orders.map((o: any) => String(o._id)), ...paidOrders.map(String)]).size;
+};
 
 export interface RiderEarning {
   id: any;

@@ -2062,9 +2062,12 @@ export default function Checkout() {
                         {coupon.title}
                       </span>
                     </div>
-                    <p className="text-[10px] text-neutral-600 mb-1">
-                      {coupon.description}
-                    </p>
+                    {/* Coupons without a title show the description as title */}
+                    {coupon.description !== coupon.title && (
+                      <p className="text-[10px] text-neutral-600 mb-1">
+                        {coupon.description}
+                      </p>
+                    )}
                     {coupon.minOrderValue && (
                       <p className="text-[10px] text-neutral-500">
                         Min. order: ₹{coupon.minOrderValue}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   getSubscriptionPlans,
   createSubscriptionPlan,
@@ -27,23 +27,31 @@ export default function AdminSubscriptionPlans() {
     isActive: true
   });
 
+  // Only the newest request may fill the table
+  const latestRequest = useRef(0);
+
   useEffect(() => {
-    fetchPlans();
+    // Wait until typing stops before searching
+    const timer = setTimeout(fetchPlans, search ? 300 : 0);
+    return () => clearTimeout(timer);
   }, [pagination.page, search]);
 
   const fetchPlans = async () => {
+    const request = ++latestRequest.current;
     setLoading(true);
     try {
-      const res = await getSubscriptionPlans(pagination.page, pagination.limit, search);
+      const res = await getSubscriptionPlans(pagination.page, pagination.limit, search.trim());
+      if (request !== latestRequest.current) return;
       if (res.success) {
         setPlans(res.data || []);
         setPagination({ total: res.data?.length || 0, pages: 1, page: 1, limit: 10 });
       }
     } catch (err) {
+      if (request !== latestRequest.current) return;
       console.error(err);
       showToast('Failed to fetch subscription plans', 'error');
     } finally {
-      setLoading(false);
+      if (request === latestRequest.current) setLoading(false);
     }
   };
 

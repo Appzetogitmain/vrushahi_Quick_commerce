@@ -1,7 +1,9 @@
 import { Link, useLocation } from 'react-router-dom';
+import { useKeyboardOpen } from '../../../hooks/useKeyboardOpen';
 
 export default function DeliveryBottomNav() {
   const location = useLocation();
+  const isKeyboardOpen = useKeyboardOpen();
   
   const isActive = (path: string) => location.pathname === path;
 
@@ -84,6 +86,9 @@ export default function DeliveryBottomNav() {
       ),
     },
   ];
+
+  // It would sit right above the keyboard and cover the form
+  if (isKeyboardOpen) return null;
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-neutral-200/10 shadow-[0_-2px_4px_rgba(0,0,0,0.05)] z-50">

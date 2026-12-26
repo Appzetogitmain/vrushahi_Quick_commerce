@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { uploadImage, uploadImages } from "../../../services/api/uploadService";
 import {
   validateImageFile,
@@ -36,6 +36,9 @@ import { Upload } from "lucide-react";
 export default function SellerAddProduct() {
   const navigate = useNavigate();
   const { id } = useParams();
+  // Admins edit products on this page too, but only sellers may create
+  // categories from here; admins have their own Category page.
+  const isAdmin = useLocation().pathname.startsWith("/admin");
   const { showToast } = useToast();
   
   const [formData, setFormData] = useState({
@@ -671,8 +674,8 @@ export default function SellerAddProduct() {
         categories={categories}
         subcategories={subcategories}
         subSubCategories={subSubCategories}
-        onCreateCategory={handleCreateCategory}
-        onCreateSubcategory={handleCreateSubcategory}
+        onCreateCategory={isAdmin ? undefined : handleCreateCategory}
+        onCreateSubcategory={isAdmin ? undefined : handleCreateSubcategory}
         brands={brands}
         taxes={taxes}
         headerCategories={headerCategories}

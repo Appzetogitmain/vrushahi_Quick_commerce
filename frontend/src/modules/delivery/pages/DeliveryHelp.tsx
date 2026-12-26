@@ -79,7 +79,7 @@ export default function DeliveryHelp() {
   }
 
   return (
-    <div className="min-h-screen bg-neutral-100 pb-20">
+    <div className="app-screen overflow-y-auto bg-neutral-100 pb-20">
       {/* Top Header - Rider name/toggle removed, only Back button and Title */}
       <div className="bg-white px-4 py-4 shadow-sm flex items-center sticky top-0 z-10">
         <button

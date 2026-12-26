@@ -987,7 +987,7 @@ export default function AdminSidebar({ onClose }: AdminSidebarProps) {
 
   const handleNavigation = (path: string) => {
     navigate(path);
-    if (onClose && window.innerWidth < 1024) {
+    if (onClose && window.innerWidth < 768) {
       onClose();
     }
   };
@@ -1032,7 +1032,7 @@ export default function AdminSidebar({ onClose }: AdminSidebarProps) {
   return (
     <aside className="w-64 bg-teal-700 h-screen flex flex-col">
       {/* Close button - only show on mobile */}
-      <div className="flex justify-end p-4 border-b border-teal-600 lg:hidden">
+      <div className="flex justify-end p-4 border-b border-teal-600 md:hidden">
         <button
           onClick={onClose}
           className="p-2 text-teal-100 hover:text-white transition-colors"

@@ -18,6 +18,23 @@ import {
 // import OrderItem from "../models/OrderItem";
 // import Seller from "../models/Seller";
 
+// Stock is kept per variant, so a product counts as soon as any of its variants is
+// sold out / low. Only products without variants use the product's own stock.
+// The admin product list filters by the same rules.
+const NO_VARIANTS = { "variations.0": { $exists: false } };
+const SOLD_OUT = {
+  $or: [
+    { variations: { $elemMatch: { $or: [{ stock: { $lte: 0 } }, { stock: null }, { status: "Sold out" as const }] } } },
+    { ...NO_VARIANTS, stock: { $lte: 0 } },
+  ],
+};
+const LOW_STOCK = {
+  $or: [
+    { variations: { $elemMatch: { stock: { $gt: 0, $lte: 10 }, status: { $ne: "Sold out" as const } } } },
+    { ...NO_VARIANTS, stock: { $gt: 0, $lte: 10 } },
+  ],
+};
+
 export interface DashboardStats {
   totalUser: number;
   totalCategory: number;
@@ -70,8 +87,8 @@ export const getDashboardStats = async (): Promise<DashboardStats> => {
       ]).then(([newCount, oldCount]) => newCount + oldCount).catch(() => 0),
       Product.countDocuments({ status: "Active" }).catch(() => 0),
       getOrderCounts().catch(() => ({ total: 0, completed: 0, pending: 0, cancelled: 0 })),
-      Product.countDocuments({ stock: 0, status: "Active" }).catch(() => 0),
-      Product.countDocuments({ stock: { $lte: 10, $gt: 0 }, status: "Active" }).catch(() => 0),
+      Product.countDocuments({ status: "Active", ...SOLD_OUT }).catch(() => 0),
+      Product.countDocuments({ status: "Active", ...LOW_STOCK }).catch(() => 0),
       getNetSales().catch(() => 0),
       Order.aggregate([
         ...paidOrderStages({ status: { $in: ["Delivered", "Returned"] } }),

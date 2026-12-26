@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useKeyboardOpen } from '../../../hooks/useKeyboardOpen';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getOrderDetails, updateOrderStatus, getSellerLocationsForOrder, sendDeliveryOtp, verifyDeliveryOtp, updateDeliveryLocation, checkSellerProximity, confirmSellerPickup, checkCustomerProximity, sendSellerPickupOtp, createQrPayment, markCashPaid } from '../../../services/api/delivery/deliveryService';
 import QrPaymentModal from '../components/QrPaymentModal';
@@ -90,6 +91,7 @@ const Icons = {
 type DeliveryOrderStatus = 'Pending' | 'Ready for pickup' | 'Picked up' | 'Out for Delivery' | 'Delivered' | 'Cancelled' | 'Returned';
 
 export default function DeliveryOrderDetail() {
+    const isKeyboardOpen = useKeyboardOpen();
     const { id } = useParams();
     const { user } = useAuth();
     // Ref so the socket 'connect' handler (registered once) always sees the latest user
@@ -1128,7 +1130,7 @@ export default function DeliveryOrderDetail() {
 
             {/* Customer Delivery OTP: completes every delivery, prepaid or cash */}
             {order.status === 'Out for Delivery' && (
-                <div className="fixed bottom-24 left-6 right-6 z-30">
+                <div className={`fixed ${isKeyboardOpen ? 'bottom-3' : 'bottom-24'} left-6 right-6 z-30`}>
                     <div className="bg-white rounded-2xl p-4 shadow-2xl border border-neutral-200">
                         <p className="text-sm font-semibold text-neutral-900 mb-3">Customer Delivery OTP</p>
 
@@ -1194,7 +1196,7 @@ export default function DeliveryOrderDetail() {
 
             {/* Floating Glassmorphic Action Button Dock - Order Taken button or status update */}
             {/* Hide this button when order is "Out for Delivery" because OTP section is shown instead */}
-            {nextStatus && order.status !== 'Picked up' && order.status !== 'Out for Delivery' && !showOtpInput && (
+            {!isKeyboardOpen && nextStatus && order.status !== 'Picked up' && order.status !== 'Out for Delivery' && !showOtpInput && (
                 <div className="fixed bottom-24 left-6 right-6 z-30">
                     <button
                         onClick={() => handleStatusChange(nextStatus)}

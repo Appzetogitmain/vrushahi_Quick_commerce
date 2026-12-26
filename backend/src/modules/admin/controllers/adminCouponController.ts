@@ -1,6 +1,29 @@
 import { Request, Response } from "express";
 import { asyncHandler } from "../../../utils/asyncHandler";
+import mongoose from "mongoose";
 import Coupon from "../../../models/Coupon";
+import Customer from "../../../models/Customer";
+
+/**
+ * Checks the customers a coupon is limited to. An empty list is refused, because
+ * a coupon without customers is open to everyone. Returns an error message or null.
+ */
+const checkAllowedCustomers = async (ids: unknown): Promise<string | null> => {
+  if (!Array.isArray(ids) || ids.length === 0) {
+    return "Select at least one user for this coupon";
+  }
+  if (!ids.every((id) => typeof id === "string" && mongoose.isValidObjectId(id))) {
+    return "Invalid user selected";
+  }
+  const uniqueIds = [...new Set(ids)];
+  const found = await Customer.countDocuments({
+    _id: { $in: uniqueIds },
+    status: { $ne: "Deleted" },
+  });
+  return found === uniqueIds.length
+    ? null
+    : "One or more selected users no longer exist";
+};
 
 /**
  * Create a new coupon
@@ -9,6 +32,7 @@ export const createCoupon = asyncHandler(
   async (req: Request, res: Response) => {
     const {
       code,
+      title,
       description,
       discountType,
       discountValue,
@@ -20,6 +44,7 @@ export const createCoupon = asyncHandler(
       usageLimitPerUser,
       applicableTo,
       applicableIds,
+      allowedCustomers,
     } = req.body;
 
     if (!code || !discountType || !discountValue || !startDate || !endDate) {
@@ -44,6 +69,13 @@ export const createCoupon = asyncHandler(
       });
     }
 
+    if (allowedCustomers !== undefined) {
+      const customersError = await checkAllowedCustomers(allowedCustomers);
+      if (customersError) {
+        return res.status(400).json({ success: false, message: customersError });
+      }
+    }
+
     const start = new Date(startDate);
     start.setHours(0, 0, 0, 0);
 
@@ -52,6 +84,7 @@ export const createCoupon = asyncHandler(
 
     const coupon = await Coupon.create({
       code: code.toUpperCase(),
+      title,
       description,
       discountType,
       discountValue,
@@ -63,6 +96,7 @@ export const createCoupon = asyncHandler(
       usageLimitPerUser,
       applicableTo: applicableTo || "All",
       applicableIds,
+      allowedCustomers,
       createdBy: req.user?.userId,
       isActive: req.body.isActive !== undefined ? req.body.isActive : true,
     });
@@ -94,6 +128,7 @@ export const getCoupons = asyncHandler(async (req: Request, res: Response) => {
   if (search) {
     query.$or = [
       { code: { $regex: search as string, $options: "i" } },
+      { title: { $regex: search as string, $options: "i" } },
       { description: { $regex: search as string, $options: "i" } },
     ];
   }
@@ -106,6 +141,7 @@ export const getCoupons = asyncHandler(async (req: Request, res: Response) => {
   const [coupons, total] = await Promise.all([
     Coupon.find(query)
       .populate("createdBy", "firstName lastName")
+      .populate("allowedCustomers", "name phone")
       .sort(sort)
       .skip(skip)
       .limit(parseInt(limit as string)),
@@ -159,6 +195,13 @@ export const updateCoupon = asyncHandler(
   async (req: Request, res: Response) => {
     const { id } = req.params;
     const updateData = req.body;
+
+    if (updateData.allowedCustomers !== undefined) {
+      const customersError = await checkAllowedCustomers(updateData.allowedCustomers);
+      if (customersError) {
+        return res.status(400).json({ success: false, message: customersError });
+      }
+    }
 
     // Convert code to uppercase if provided
     if (updateData.code) {

@@ -1,7 +1,27 @@
-// import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { Request, Response, NextFunction } from 'express';
 
-// TODO: Uncomment rate limiting when deploying to production
+/**
+ * Admin login: after 10 wrong passwords for an account, wait 15 minutes.
+ * Counted per account and IP address, so one admin's mistakes never lock out the others even
+ * when a proxy makes every visitor look like the same IP address.
+ */
+export const adminLoginRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: 'Too many wrong attempts. Please try again after 15 minutes.',
+  },
+  keyGenerator: (req) =>
+    `${ipKeyGenerator(req.ip || 'unknown')}|${String(req.body?.email || '').trim().toLowerCase()}`,
+  validate: { xForwardedForHeader: false },
+});
+
+// TODO: Uncomment rate limiting for the other apps when deploying to production
 // Rate limiting is disabled in development to allow easier testing
 
 /**

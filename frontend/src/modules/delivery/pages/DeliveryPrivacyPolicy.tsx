@@ -29,9 +29,9 @@ export default function DeliveryPrivacyPolicy() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-green-50 via-slate-50 to-teal-50 flex flex-col font-sans pb-20">
+    <div className="app-screen overflow-y-auto bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-green-50 via-slate-50 to-teal-50 flex flex-col font-sans pb-20">
       {/* Top Header */}
-      <div className="bg-white/80 backdrop-blur-md border-b border-green-100/50 pb-4 pt-6 px-6 flex items-center gap-4 sticky top-0 z-10 shadow-sm">
+      <div className="bg-white/80 backdrop-blur-md border-b border-green-100/50 pb-4 pt-6 px-6 flex items-center gap-4 shrink-0 sticky top-0 z-10 shadow-sm">
         <button
           onClick={() => navigate(-1)}
           className="p-2.5 rounded-full bg-neutral-100 text-neutral-600 hover:bg-green-50 hover:text-green-600 transition-all active:scale-95"
@@ -48,7 +48,7 @@ export default function DeliveryPrivacyPolicy() {
       </div>
 
       {/* Content Area */}
-      <div className="flex-1 max-w-3xl w-full mx-auto px-6 py-8">
+      <div className="flex-1 shrink-0 max-w-3xl w-full mx-auto px-6 py-8">
         <div className="bg-white rounded-[2rem] border border-green-100/50 shadow-[0_15px_30px_rgba(0,0,0,0.02)] p-6 sm:p-10">
           {loading ? (
             <div className="flex flex-col items-center justify-center py-24">

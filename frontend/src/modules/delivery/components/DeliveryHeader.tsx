@@ -54,7 +54,7 @@ export default function DeliveryHeader({ userName, hideProfile, hideToggle }: De
   }, []);
 
   return (
-    <div className="bg-white shadow-sm">
+    <div className="sticky top-0 z-40 bg-white shadow-sm">
       {/* Offline Banner */}
       {!isOnline && (
         <div className="px-4 py-2 bg-neutral-500 text-white text-xs font-medium text-center">

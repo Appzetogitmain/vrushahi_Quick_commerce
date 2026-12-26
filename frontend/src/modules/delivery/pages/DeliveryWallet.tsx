@@ -427,9 +427,12 @@ export default function DeliveryWallet() {
                             </svg>
                         </div>
                     </div>
-                    <h1 className="text-5xl font-extrabold mb-6">
+                    <h1 className="text-5xl font-extrabold mb-2">
                         ₹{balance.toFixed(2)}
                     </h1>
+                    <p className="text-green-100 text-xs mb-6">
+                        Pay for cash orders is not added here. You keep it from the cash you collect.
+                    </p>
                     <button
                         onClick={() => setShowWithdrawModal(true)}
                         className="w-full bg-white text-green-700 py-3.5 rounded-xl font-bold hover:bg-green-50 transition-all shadow-md active:scale-[0.98]">

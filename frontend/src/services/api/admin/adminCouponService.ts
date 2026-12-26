@@ -6,6 +6,7 @@ import { ApiResponse } from "./types";
 export interface Coupon {
   _id: string;
   code: string;
+  title?: string;
   description?: string;
   discountType: "Percentage" | "Fixed";
   discountValue: number;
@@ -19,6 +20,8 @@ export interface Coupon {
   usageLimitPerUser?: number;
   applicableTo: "All" | "Category" | "Product" | "Seller";
   applicableIds?: string[];
+  /** Only these customers can use it; empty means everyone can */
+  allowedCustomers?: { _id: string; name: string; phone: string }[];
   createdBy: string | { firstName: string; lastName: string };
   createdAt?: string;
   updatedAt?: string;
@@ -26,6 +29,7 @@ export interface Coupon {
 
 export interface CreateCouponData {
   code: string;
+  title?: string;
   description?: string;
   discountType: "Percentage" | "Fixed";
   discountValue: number;
@@ -37,6 +41,8 @@ export interface CreateCouponData {
   usageLimitPerUser?: number;
   applicableTo?: "All" | "Category" | "Product" | "Seller";
   applicableIds?: string[];
+  /** Customer ids; leave out for a coupon everyone can use */
+  allowedCustomers?: string[];
 }
 
 export interface GetCouponsParams {

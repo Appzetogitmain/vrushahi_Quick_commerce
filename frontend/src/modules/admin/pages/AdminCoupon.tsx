@@ -1,16 +1,13 @@
 import { useState, useEffect } from "react";
-import { getImageUrl } from "../../../services/api/uploadService";
-import { uploadImage } from "../../../services/api/uploadService";
-import {
-  validateImageFile,
-  createImagePreview,
-} from "../../../utils/imageUpload";
 import {
   getCoupons,
   createCoupon,
   deleteCoupon,
   type Coupon,
 } from "../../../services/api/admin/adminCouponService";
+import CustomerPicker, {
+  type PickedCustomer,
+} from "../components/CustomerPicker";
 import { useAuth } from "../../../context/AuthContext";
 
 export default function AdminCoupon() {
@@ -18,7 +15,6 @@ export default function AdminCoupon() {
   const [formData, setFormData] = useState({
     userType: "",
     numberOfTimes: "Single Time Valid",
-    couponImageUrl: "",
     couponExpiryDate: "",
     couponCode: "",
     couponTitle: "",
@@ -29,10 +25,9 @@ export default function AdminCoupon() {
     couponDescription: "",
   });
 
-  const [couponImageFile, setCouponImageFile] = useState<File | null>(null);
-  const [couponImagePreview, setCouponImagePreview] = useState<string>("");
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string>("");
+  const [selectedUsers, setSelectedUsers] = useState<PickedCustomer[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string>("");
 
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [loading, setLoading] = useState(true);
@@ -78,27 +73,6 @@ export default function AdminCoupon() {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const validation = validateImageFile(file);
-    if (!validation.valid) {
-      setUploadError(validation.error || "Invalid image file");
-      return;
-    }
-
-    setCouponImageFile(file);
-    setUploadError("");
-
-    try {
-      const preview = await createImagePreview(file);
-      setCouponImagePreview(preview);
-    } catch (error) {
-      setUploadError("Failed to create image preview");
-    }
-  };
-
   const generateCouponCode = () => {
     const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     let code = "";
@@ -110,7 +84,7 @@ export default function AdminCoupon() {
 
   const handleAddCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
-    setUploadError("");
+    setFormError("");
 
     // Validation
     if (
@@ -123,25 +97,23 @@ export default function AdminCoupon() {
       !formData.couponValue ||
       !formData.couponDescription
     ) {
-      setUploadError("Please fill in all required fields");
+      setFormError("Please fill in all required fields");
       return;
     }
 
-    setUploading(true);
+    if (formData.userType === "Specific User" && selectedUsers.length === 0) {
+      setFormError("Please select at least one user for this coupon");
+      return;
+    }
+
+    setSaving(true);
 
     try {
-      let imageUrl = "";
-
-      // Upload coupon image if provided
-      if (couponImageFile) {
-        const imageResult = await uploadImage(couponImageFile, "vrushahi/coupons");
-        imageUrl = imageResult.secureUrl;
-      }
-
       // Create coupon via API
       const today = new Date().toISOString().split("T")[0];
       const couponData = {
         code: formData.couponCode.toUpperCase(),
+        title: formData.couponTitle.trim(),
         description: formData.couponDescription,
         discountType:
           formData.couponType === "Percentage"
@@ -154,10 +126,11 @@ export default function AdminCoupon() {
         // Each customer can use it once
         usageLimitPerUser:
           formData.numberOfTimes === "Single Time Valid" ? 1 : undefined,
-        applicableTo:
-          formData.userType === "All Users"
-            ? ("All" as const)
-            : ("All" as const),
+        applicableTo: "All" as const,
+        allowedCustomers:
+          formData.userType === "Specific User"
+            ? selectedUsers.map((user) => user._id)
+            : undefined,
         isActive: formData.couponStatus === "Published",
       };
 
@@ -171,7 +144,6 @@ export default function AdminCoupon() {
         setFormData({
           userType: "",
           numberOfTimes: "Single Time Valid",
-          couponImageUrl: "",
           couponExpiryDate: "",
           couponCode: "",
           couponTitle: "",
@@ -181,19 +153,18 @@ export default function AdminCoupon() {
           couponType: "Percentage",
           couponDescription: "",
         });
-        setCouponImageFile(null);
-        setCouponImagePreview("");
+        setSelectedUsers([]);
       } else {
-        setUploadError("Failed to create coupon");
+        setFormError("Failed to create coupon");
       }
     } catch (error: any) {
-      setUploadError(
+      setFormError(
         error.response?.data?.message ||
           error.message ||
           "Failed to create coupon. Please try again."
       );
     } finally {
-      setUploading(false);
+      setSaving(false);
     }
   };
 
@@ -289,12 +260,12 @@ export default function AdminCoupon() {
           </div>
 
           <form onSubmit={handleAddCoupon} className="p-6">
-            {uploadError && (
+            {formError && (
               <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg mb-4">
-                {uploadError}
+                {formError}
               </div>
             )}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
               {/* Row 1 */}
               <div>
                 <label className="block text-sm font-medium text-neutral-700 mb-2">
@@ -306,7 +277,7 @@ export default function AdminCoupon() {
                   onChange={handleInputChange}
                   required
                   className="w-full px-3 py-2 border border-neutral-300 rounded focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none bg-white"
-                  disabled={uploading}>
+                  disabled={saving}>
                   <option value="">Select User Type</option>
                   <option value="All Users">All Users</option>
                   <option value="Specific User">Specific User</option>
@@ -323,66 +294,22 @@ export default function AdminCoupon() {
                   onChange={handleInputChange}
                   required
                   className="w-full px-3 py-2 border border-neutral-300 rounded focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none bg-white"
-                  disabled={uploading}>
+                  disabled={saving}>
                   <option value="Single Time Valid">Single Time Valid (once per customer)</option>
                   <option value="Multi Time Valid">Multi Time Valid (no limit)</option>
                 </select>
               </div>
-
-              <div>
-                <label className="block text-sm font-medium text-neutral-700 mb-2">
-                  Coupon Image
-                </label>
-                <label className="block border-2 border-dashed border-neutral-300 rounded-lg p-4 text-center cursor-pointer hover:border-teal-500 transition-colors">
-                  {couponImagePreview ? (
-                    <div className="space-y-2">
-                      <img
-                        src={getImageUrl(couponImagePreview)}
-                        alt="Coupon preview"
-                        className="max-h-24 mx-auto rounded-lg object-cover"
-                      />
-                      <p className="text-xs text-neutral-600">
-                        {couponImageFile?.name}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          setCouponImageFile(null);
-                          setCouponImagePreview("");
-                        }}
-                        className="text-xs text-red-600 hover:text-red-700">
-                        Remove
-                      </button>
-                    </div>
-                  ) : (
-                    <div>
-                      <svg
-                        width="32"
-                        height="32"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        className="mx-auto mb-2 text-neutral-400">
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                        <polyline points="17 8 12 3 7 8"></polyline>
-                        <line x1="12" y1="3" x2="12" y2="15"></line>
-                      </svg>
-                      <p className="text-xs text-neutral-600">Choose File</p>
-                      <p className="text-xs text-neutral-500 mt-1">Max 5MB</p>
-                    </div>
-                  )}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileChange}
-                    className="hidden"
-                    disabled={uploading}
-                  />
-                </label>
-              </div>
             </div>
+
+            {formData.userType === "Specific User" && (
+              <div className="mb-4">
+                <CustomerPicker
+                  selected={selectedUsers}
+                  onChange={setSelectedUsers}
+                  disabled={saving}
+                />
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
               {/* Row 2 */}
@@ -541,13 +468,13 @@ export default function AdminCoupon() {
 
             <button
               type="submit"
-              disabled={uploading}
+              disabled={saving}
               className={`w-full px-6 py-3 rounded font-medium transition-colors ${
-                uploading
+                saving
                   ? "bg-neutral-400 cursor-not-allowed text-white"
                   : "bg-green-600 hover:bg-green-700 text-white"
               }`}>
-              {uploading ? "Creating Coupon..." : "Add Coupon"}
+              {saving ? "Creating Coupon..." : "Add Coupon"}
             </button>
           </form>
         </div>
@@ -593,6 +520,7 @@ export default function AdminCoupon() {
                       Coupon Code <SortIcon column="code" />
                     </div>
                   </th>
+                  <th className="p-4">Title</th>
                   <th
                     className="p-4 cursor-pointer hover:bg-neutral-100 transition-colors"
                     onClick={() => handleSort("discountValue")}>
@@ -601,6 +529,7 @@ export default function AdminCoupon() {
                     </div>
                   </th>
                   <th className="p-4">Discount Type</th>
+                  <th className="p-4">Users</th>
                   <th
                     className="p-4 cursor-pointer hover:bg-neutral-100 transition-colors"
                     onClick={() => handleSort("minimumPurchase")}>
@@ -629,21 +558,21 @@ export default function AdminCoupon() {
                 {loading ? (
                   <tr>
                     <td
-                      colSpan={8}
+                      colSpan={10}
                       className="p-8 text-center text-neutral-400">
                       Loading coupons...
                     </td>
                   </tr>
                 ) : error ? (
                   <tr>
-                    <td colSpan={8} className="p-8 text-center text-red-600">
+                    <td colSpan={10} className="p-8 text-center text-red-600">
                       {error}
                     </td>
                   </tr>
                 ) : displayedCoupons.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={8}
+                      colSpan={10}
                       className="p-8 text-center text-neutral-400">
                       No coupons found. Add your first coupon above.
                     </td>
@@ -660,12 +589,22 @@ export default function AdminCoupon() {
                         {coupon.code}
                       </td>
                       <td className="p-4 align-middle">
+                        {coupon.title || "-"}
+                      </td>
+                      <td className="p-4 align-middle">
                         {coupon.discountType === "Percentage"
                           ? `${coupon.discountValue}%`
                           : `₹${coupon.discountValue}`}
                       </td>
                       <td className="p-4 align-middle">
                         {coupon.discountType}
+                      </td>
+                      <td className="p-4 align-middle">
+                        {coupon.allowedCustomers?.length
+                          ? coupon.allowedCustomers
+                              .map((user) => user.name || user.phone)
+                              .join(", ")
+                          : "All Users"}
                       </td>
                       <td className="p-4 align-middle">
                         {coupon.minimumPurchase

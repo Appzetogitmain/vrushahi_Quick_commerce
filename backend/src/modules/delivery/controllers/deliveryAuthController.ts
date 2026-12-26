@@ -8,7 +8,7 @@ import { generateToken } from "../../../services/jwtService";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import AppSettings from "../../../models/AppSettings";
 import { notifyAdminsOfApprovalRequest } from "../../../services/notificationService";
-import Order from "../../../models/Order";
+import { getRiderDeliveryCount } from "../../../services/riderEarningsService";
 // import { uploadDocument } from "../../../services/uploadService"; // File does not exist
 
 /**
@@ -282,10 +282,7 @@ export const getProfile = asyncHandler(async (req: Request, res: Response) => {
     kmRate: settings?.deliveryConfig?.deliveryBoyKmRate || 0
   };
 
-  const totalDeliveredCount = await Order.countDocuments({
-    deliveryBoy: userId,
-    status: "Delivered",
-  });
+  const totalDeliveredCount = await getRiderDeliveryCount(userId);
 
   return res.status(200).json({
     success: true,

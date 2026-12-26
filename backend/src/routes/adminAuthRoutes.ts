@@ -1,19 +1,11 @@
 import { Router } from "express";
 import * as adminAuthController from "../modules/admin/controllers/adminAuthController";
-import { otpRateLimiter, loginRateLimiter } from "../middleware/rateLimiter";
+import { adminLoginRateLimiter } from "../middleware/rateLimiter";
 
 const router = Router();
 
-// Send OTP route
-router.post("/send-otp", otpRateLimiter, adminAuthController.sendOTP);
-
-// Verify OTP and login route (Legacy, if needed)
-router.post("/verify-otp", loginRateLimiter, adminAuthController.verifyOTP);
-
-// Email and Password login route
-router.post("/login", loginRateLimiter, adminAuthController.loginWithEmail);
-
-// Register route
-router.post("/register", adminAuthController.register);
+// Email and password is the only way into the admin panel. New admins are created
+// by a signed-in admin, on the System User page.
+router.post("/login", adminLoginRateLimiter, adminAuthController.loginWithEmail);
 
 export default router;

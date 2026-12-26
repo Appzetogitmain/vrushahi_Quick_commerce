@@ -123,6 +123,7 @@ export default function AdminShippedOrders() {
   const handleExport = () => {
     const headers = [
       "O. Id",
+      "Category",
       "Customer Details",
       "Address",
       "O. Date",
@@ -135,6 +136,7 @@ export default function AdminShippedOrders() {
       ...filteredAndSortedOrders.map((order) =>
         [
           order.orderNumber || "",
+          `"${(order.categoryNames || []).join("; ")}"`,
           order.customerName || "",
           order.deliveryAddress?.address || "",
           order.estimatedDeliveryDate
@@ -511,6 +513,9 @@ export default function AdminShippedOrders() {
                       )}
                     </div>
                   </th>
+                  <th className="px-4 sm:px-6 py-3 text-left text-xs font-medium text-neutral-500 uppercase tracking-wider">
+                    Category
+                  </th>
                   <th
                     onClick={() => handleSort("customerDetails")}
                     className="px-4 sm:px-6 py-3 text-left text-xs font-medium text-neutral-500 uppercase tracking-wider cursor-pointer hover:bg-neutral-100">
@@ -719,7 +724,7 @@ export default function AdminShippedOrders() {
                 {loading ? (
                   <tr>
                     <td
-                      colSpan={8}
+                      colSpan={9}
                       className="px-4 sm:px-6 py-8 text-center text-sm text-neutral-500">
                       Loading orders...
                     </td>
@@ -727,7 +732,7 @@ export default function AdminShippedOrders() {
                 ) : error ? (
                   <tr>
                     <td
-                      colSpan={8}
+                      colSpan={9}
                       className="px-4 sm:px-6 py-8 text-center text-sm text-red-600">
                       {error}
                     </td>
@@ -735,7 +740,7 @@ export default function AdminShippedOrders() {
                 ) : paginatedOrders.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={8}
+                      colSpan={9}
                       className="px-4 sm:px-6 py-8 text-center text-sm text-neutral-500">
                       No data available in table
                     </td>
@@ -745,6 +750,9 @@ export default function AdminShippedOrders() {
                     <tr key={order._id} className="hover:bg-neutral-50">
                       <td className="px-4 sm:px-6 py-3 text-sm text-neutral-900">
                         {order.orderNumber}
+                      </td>
+                      <td className="px-4 sm:px-6 py-3 text-sm text-neutral-600">
+                        {order.categoryNames?.join(", ") || "-"}
                       </td>
                       <td className="px-4 sm:px-6 py-3 text-sm text-neutral-600">
                         {order.customerName ||

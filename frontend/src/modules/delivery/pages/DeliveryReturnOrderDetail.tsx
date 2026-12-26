@@ -9,6 +9,7 @@ import {
   sendSellerReturnOtp,
   verifySellerReturnOtp
 } from '../../../services/api/delivery/deliveryService';
+import ReturnImage from '../../../components/ReturnImage';
 import { uploadImage } from '../../../services/api/uploadService';
 import { useDeliveryOrderNotifications } from '../../../hooks/useDeliveryOrderNotifications';
 
@@ -251,9 +252,7 @@ export default function DeliveryReturnOrderDetail() {
           <div className="border-t pt-2">
             <p className="text-xs text-neutral-500">Item to Collect</p>
             <div className="flex items-center gap-3 mt-1">
-              {orderItem.productImage && (
-                <img src={orderItem.productImage} alt="Product" className="w-12 h-12 rounded object-cover border" />
-              )}
+              <ReturnImage src={orderItem.productImage} alt="Product" className="w-12 h-12 rounded object-cover border" />
               <div>
                 <p className="font-semibold text-neutral-900 text-sm">{orderItem.productName}</p>
                 <p className="text-xs text-neutral-600">{variationName && `Variation: ${variationName} | `}Qty: {orderItem.quantity}</p>
@@ -267,16 +266,15 @@ export default function DeliveryReturnOrderDetail() {
             {returnReq.description && <p className="text-xs text-neutral-600 mt-1 italic">"{returnReq.description}"</p>}
           </div>
 
-          {returnReq.images && returnReq.images.length > 0 && (
-            <div>
-              <p className="text-xs text-neutral-500 mb-1">Customer Uploaded Images</p>
-              <div className="flex gap-2 overflow-x-auto pb-1">
-                {returnReq.images.map((img: string, idx: number) => (
-                  <img key={idx} src={img} alt="Return" className="w-16 h-16 rounded object-cover border" />
-                ))}
-              </div>
+          <div>
+            <p className="text-xs text-neutral-500 mb-1">Customer Uploaded Images</p>
+            {!returnReq.images?.length && <p className="text-xs text-neutral-400">The customer did not add photos.</p>}
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {returnReq.images?.map((img: string, idx: number) => (
+                <ReturnImage key={idx} src={img} alt="Return" className="w-16 h-16 rounded object-cover border" />
+              ))}
             </div>
-          )}
+          </div>
         </div>
 
         {/* Seller / Drop-off Info */}
@@ -364,7 +362,7 @@ export default function DeliveryReturnOrderDetail() {
                 <div className="flex gap-2 flex-wrap">
                   {riderImages.map((img, idx) => (
                     <div key={idx} className="relative group">
-                      <img src={img} alt="QC" className="w-16 h-16 rounded object-cover border" />
+                      <ReturnImage src={img} alt="QC" className="w-16 h-16 rounded object-cover border" />
                       <button
                         type="button"
                         onClick={() => setRiderImages(riderImages.filter((_, i) => i !== idx))}
@@ -421,7 +419,7 @@ export default function DeliveryReturnOrderDetail() {
                 {returnReq.riderImages && returnReq.riderImages.length > 0 && (
                   <div className="flex gap-2 mt-1">
                     {returnReq.riderImages.map((img: string, i: number) => (
-                      <img key={i} src={img} alt="QC" className="w-12 h-12 rounded object-cover border" />
+                      <ReturnImage key={i} src={img} alt="QC" className="w-12 h-12 rounded object-cover border" />
                     ))}
                   </div>
                 )}

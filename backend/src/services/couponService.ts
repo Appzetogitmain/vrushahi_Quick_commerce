@@ -40,6 +40,12 @@ const releaseUnpaidCouponUses = async (code: string, customerId: string): Promis
     for (const order of unpaidOrders) await releaseCouponUse(order._id);
 };
 
+/** False when the coupon was made for specific customers and this is not one of them */
+export const isCouponForCustomer = (coupon: any, customerId?: string): boolean => {
+    const allowed = coupon.allowedCustomers || [];
+    return allowed.length === 0 || allowed.some((id: any) => String(id) === String(customerId));
+};
+
 type CouponCheck = { success: boolean; coupon?: any; message?: string };
 
 /**
@@ -54,6 +60,10 @@ export const checkCouponEligibility = async (code: string, customerId?: string):
 
     const coupon: any = await Coupon.findOne({ code: couponCode, isActive: true });
     if (!coupon) return { success: false, message: "Invalid coupon code" };
+
+    if (!isCouponForCustomer(coupon, customerId)) {
+        return { success: false, message: "This coupon is not available for your account" };
+    }
 
     const now = new Date();
     if (now < coupon.startDate || now > coupon.endDate) {
@@ -73,7 +83,7 @@ export const checkCouponEligibility = async (code: string, customerId?: string):
             couponUseReleased: { $ne: true },
         });
         if (used >= coupon.usageLimitPerUser) {
-            return { success: false, message: "You have already used this coupon the maximum number of times" };
+            return { success: false, message: "Invalid coupon. You have already used it." };
         }
     }
 

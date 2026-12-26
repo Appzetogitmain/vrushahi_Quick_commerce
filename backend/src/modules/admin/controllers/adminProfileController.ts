@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import Admin from "../../../models/Admin";
+import Admin, { isStrongPassword, WEAK_PASSWORD_MESSAGE } from "../../../models/Admin";
 import { asyncHandler } from "../../../utils/asyncHandler";
 
 /**
@@ -77,6 +77,13 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response) =>
             return res.status(400).json({
                 success: false,
                 message: "Current password is required to set a new password",
+            });
+        }
+
+        if (!isStrongPassword(newPassword)) {
+            return res.status(400).json({
+                success: false,
+                message: WEAK_PASSWORD_MESSAGE,
             });
         }
 

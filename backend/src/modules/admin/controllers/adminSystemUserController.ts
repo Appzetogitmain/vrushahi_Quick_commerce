@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import { asyncHandler } from "../../../utils/asyncHandler";
-import Admin from "../../../models/Admin";
+import Admin, { isStrongPassword, WEAK_PASSWORD_MESSAGE } from "../../../models/Admin";
 
 /**
  * Get all system users (admins) with filters and pagination
@@ -144,10 +144,10 @@ export const createSystemUser = asyncHandler(
     }
 
     // Validate password length
-    if (password.length < 6) {
+    if (!isStrongPassword(password)) {
       return res.status(400).json({
         success: false,
-        message: "Password must be at least 6 characters",
+        message: WEAK_PASSWORD_MESSAGE,
       });
     }
 
@@ -267,10 +267,10 @@ export const updateSystemUser = asyncHandler(
     if (mobile) admin.mobile = mobile;
     if (role) admin.role = role as "Admin" | "Super Admin";
     if (password) {
-      if (password.length < 6) {
+      if (!isStrongPassword(password)) {
         return res.status(400).json({
           success: false,
-          message: "Password must be at least 6 characters",
+          message: WEAK_PASSWORD_MESSAGE,
         });
       }
       admin.password = password; // Will be hashed by pre-save hook

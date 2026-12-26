@@ -15,6 +15,13 @@ export interface IAdmin extends Document {
   comparePassword(candidatePassword: string): Promise<boolean>;
 }
 
+export const isStrongPassword = (password: unknown): password is string =>
+  typeof password === 'string' &&
+  /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).{8,}$/.test(password);
+
+export const WEAK_PASSWORD_MESSAGE =
+  'Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a number and a special character';
+
 const AdminSchema = new Schema<IAdmin>(
   {
     firstName: {
@@ -66,7 +73,7 @@ const AdminSchema = new Schema<IAdmin>(
         validator: function (v: string) {
           // Check if password is being hashed already (bcrypt hash starts with $2)
           if (v.startsWith('$2')) return true;
-          return /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).{8,}$/.test(v);
+          return isStrongPassword(v);
         },
         message: 'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character',
       },

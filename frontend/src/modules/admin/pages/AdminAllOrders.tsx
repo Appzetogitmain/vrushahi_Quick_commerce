@@ -4,6 +4,7 @@ import {
   getAllOrders,
   type Order,
 } from "../../../services/api/admin/adminOrderService";
+import { getCategories, type Category } from "../../../services/api/admin/adminProductService";
 import { getAllSellers, Seller as SellerType } from "../../../services/api/sellerService";
 import { useAuth } from "../../../context/AuthContext";
 
@@ -23,6 +24,8 @@ export default function AdminAllOrders() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [dateRange, setDateRange] = useState("");
   const [seller, setSeller] = useState("All Sellers");
+  const [category, setCategory] = useState("");
+  const [categories, setCategories] = useState<Category[]>([]);
   const [status, setStatus] = useState("All Status");
   const [entriesPerPage, setEntriesPerPage] = useState("10");
   const [searchQuery, setSearchQuery] = useState("");
@@ -62,6 +65,10 @@ export default function AdminAllOrders() {
 
         if (seller !== "All Sellers") {
           params.seller = seller;
+        }
+
+        if (category) {
+          params.category = category;
         }
 
         if (sortField) {
@@ -114,6 +121,7 @@ export default function AdminAllOrders() {
     entriesPerPage,
     status,
     seller, // Added seller dependency
+    category,
     searchQuery,
     dateRange,
     sortField,     // Added sortField dependency
@@ -135,6 +143,22 @@ export default function AdminAllOrders() {
     fetchSellers();
   }, []);
 
+  // Fetch categories for dropdown
+  useEffect(() => {
+    const fetchCategories = async () => {
+      try {
+        const response = await getCategories({ sortBy: "name", sortOrder: "asc" });
+        if (response.success) {
+          // Products are filed under main categories
+          setCategories(response.data.filter((c) => !c.parentId));
+        }
+      } catch (err) {
+        console.error("Error fetching categories:", err);
+      }
+    };
+    fetchCategories();
+  }, []);
+
   const handleClearDate = () => {
     setDateRange("");
     setCurrentPage(1);
@@ -152,6 +176,7 @@ export default function AdminAllOrders() {
   const handleExport = () => {
     const headers = [
       "O. Id",
+      "Category",
       "Customer Details",
       "Address",
       "O. Date",
@@ -164,6 +189,7 @@ export default function AdminAllOrders() {
       ...filteredAndSortedOrders.map((order) =>
         [
           order.orderNumber || "",
+          `"${(order.categoryNames || []).join("; ")}"`,
           order.customerName || "",
           order.deliveryAddress?.address || "",
           order.orderDate || "",
@@ -367,6 +393,30 @@ export default function AdminAllOrders() {
                 </select>
               </div>
 
+              {/* Category Filter */}
+              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 w-full lg:w-auto">
+                <label
+                  htmlFor="order-category-filter"
+                  className="text-xs sm:text-sm font-medium text-neutral-700 whitespace-nowrap">
+                  Category
+                </label>
+                <select
+                  id="order-category-filter"
+                  value={category}
+                  onChange={(e) => {
+                    setCategory(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="w-full sm:w-auto px-3 py-2 border border-neutral-300 rounded text-xs sm:text-sm text-neutral-900 bg-white focus:outline-none focus:ring-1 focus:ring-green-500 focus:border-green-500">
+                  <option value="">All Categories</option>
+                  {categories.map((c) => (
+                    <option key={c._id} value={c._id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               {/* Status Filter */}
               <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 w-full lg:w-auto">
                 <label className="text-xs sm:text-sm font-medium text-neutral-700 whitespace-nowrap">
@@ -487,6 +537,9 @@ export default function AdminAllOrders() {
                         </svg>
                       )}
                     </div>
+                  </th>
+                  <th className="px-4 sm:px-6 py-3 text-left text-xs font-medium text-neutral-500 uppercase tracking-wider">
+                    Category
                   </th>
                   <th
                     onClick={() => handleSort("customerDetails")}
@@ -696,7 +749,7 @@ export default function AdminAllOrders() {
                 {loading ? (
                   <tr>
                     <td
-                      colSpan={8}
+                      colSpan={9}
                       className="px-4 sm:px-6 py-8 text-center text-sm text-neutral-500">
                       Loading orders...
                     </td>
@@ -704,7 +757,7 @@ export default function AdminAllOrders() {
                 ) : error ? (
                   <tr>
                     <td
-                      colSpan={8}
+                      colSpan={9}
                       className="px-4 sm:px-6 py-8 text-center text-sm text-red-600">
                       {error}
                     </td>
@@ -712,7 +765,7 @@ export default function AdminAllOrders() {
                 ) : paginatedOrders.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={8}
+                      colSpan={9}
                       className="px-4 sm:px-6 py-8 text-center text-sm text-neutral-500">
                       No data available in table
                     </td>
@@ -722,6 +775,9 @@ export default function AdminAllOrders() {
                     <tr key={order._id} className="hover:bg-neutral-50">
                       <td className="px-4 sm:px-6 py-3 text-sm text-neutral-900">
                         {order.orderNumber}
+                      </td>
+                      <td className="px-4 sm:px-6 py-3 text-sm text-neutral-600">
+                        {order.categoryNames?.join(", ") || "-"}
                       </td>
                       <td className="px-4 sm:px-6 py-3 text-sm text-neutral-600">
                         {order.customerName ||

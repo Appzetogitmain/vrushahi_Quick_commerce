@@ -5,6 +5,8 @@ import mongoose from "mongoose";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import Order from "../../../models/Order";
 import OrderItem from "../../../models/OrderItem";
+import Product from "../../../models/Product";
+import Category from "../../../models/Category";
 import Delivery from "../../../models/Delivery";
 import DeliveryAssignment from "../../../models/DeliveryAssignment";
 import Return from "../../../models/Return";
@@ -27,6 +29,38 @@ import { findOrderNumber, getOrderNumber } from "../../../utils/orderNumber";
 import { canChangeOrderStatus, getStatusChangeError, saveIfStatusIs } from "../../../utils/orderStatus";
 
 /**
+ * Adds `categoryNames` to each order: the categories of the products in it,
+ * so the order lists can show them.
+ */
+const withCategoryNames = async (orders: any[]) => {
+  const plainOrders = orders.map((order) => order.toJSON());
+  const productIds = new Set<string>();
+  for (const order of plainOrders) {
+    for (const item of order.items || []) {
+      if (item?.product) productIds.add(String(item.product));
+    }
+  }
+
+  const products = await Product.find({ _id: { $in: [...productIds] } })
+    .select("category")
+    .populate("category", "name")
+    .lean();
+  const nameByProduct = new Map<string, string>();
+  for (const product of products as any[]) {
+    if (product.category?.name) {
+      nameByProduct.set(String(product._id), product.category.name);
+    }
+  }
+
+  return plainOrders.map((order) => {
+    const names = (order.items || [])
+      .map((item: any) => nameByProduct.get(String(item?.product)))
+      .filter(Boolean);
+    return { ...order, categoryNames: [...new Set(names)] };
+  });
+};
+
+/**
  * Get all orders with filters
  */
 export const getAllOrders = asyncHandler(
@@ -37,6 +71,7 @@ export const getAllOrders = asyncHandler(
       status,
       paymentStatus,
       seller,
+      category,
       dateFrom,
       dateTo,
       search,
@@ -70,10 +105,28 @@ export const getAllOrders = asyncHandler(
       ];
     }
 
-    // If seller filter, need to check order items
-    if (seller) {
-      const orderItems = await OrderItem.find({ seller }).distinct("order");
-      query._id = { $in: orderItems };
+    if (category && !mongoose.isValidObjectId(category)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid category",
+      });
+    }
+
+    // Seller and category are known per order item, not on the order itself
+    if (seller || category) {
+      const itemQuery: any = {};
+      if (seller) itemQuery.seller = seller;
+      if (category) {
+        // Products can also be filed under a category inside the chosen one
+        const chosen = await Category.findById(category);
+        const inside = chosen ? await chosen.getAllDescendants() : [];
+        const categoryIds = [category, ...inside.map((c) => c._id)];
+        itemQuery.product = {
+          $in: await Product.find({ category: { $in: categoryIds } }).distinct("_id"),
+        };
+      }
+      const orderIds = await OrderItem.find(itemQuery).distinct("order");
+      query._id = { $in: orderIds };
     }
 
     const skip = (parseInt(page as string) - 1) * parseInt(limit as string);
@@ -105,7 +158,7 @@ export const getAllOrders = asyncHandler(
     return res.status(200).json({
       success: true,
       message: "Orders fetched successfully",
-      data: orders,
+      data: await withCategoryNames(orders),
       pagination: {
         page: parseInt(page as string),
         limit: parseInt(limit as string),
@@ -492,7 +545,7 @@ export const getOrdersByStatus = asyncHandler(
     return res.status(200).json({
       success: true,
       message: `Orders with status ${status} fetched successfully`,
-      data: orders,
+      data: await withCategoryNames(orders),
       pagination: {
         page: parseInt(page as string),
         limit: parseInt(limit as string),
@@ -623,7 +676,6 @@ export const getReturnRequests = asyncHandler(
           productImage = product.variations[0].image;
         }
       }
-      if (!productImage) productImage = "https://via.placeholder.com/150?text=No+Image";
 
       return {
         _id: req._id,

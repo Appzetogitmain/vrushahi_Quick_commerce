@@ -1,6 +1,6 @@
 import RouteErrorBoundary from "../../../components/RouteErrorBoundary";
-import { ReactNode, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import DeliveryBottomNav from './DeliveryBottomNav';
 import { DeliveryStatusProvider, useDeliveryStatus } from '../context/DeliveryStatusContext';
 import { DeliveryUserProvider, useDeliveryUser } from '../context/DeliveryUserContext';
@@ -16,6 +16,8 @@ interface DeliveryLayoutContentProps {
 
 function DeliveryLayoutContent({ children }: DeliveryLayoutContentProps) {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const mainRef = useRef<HTMLElement>(null);
   const { isOnline } = useDeliveryStatus();
   const { setUserName } = useDeliveryUser();
   const { showToast } = useToast();
@@ -26,6 +28,11 @@ function DeliveryLayoutContent({ children }: DeliveryLayoutContentProps) {
     expireNotification,
     refreshAvailableOrders,
   } = useDeliveryOrderNotifications();
+
+  // The scroll area is shared by all pages, so start each one at the top
+  useLayoutEffect(() => {
+    if (mainRef.current) mainRef.current.scrollTop = 0;
+  }, [pathname]);
 
   // Going online: show any orders still waiting for a rider right away
   useEffect(() => {
@@ -62,11 +69,14 @@ function DeliveryLayoutContent({ children }: DeliveryLayoutContentProps) {
   }, [showToast]);
 
   return (
-    <div className={`flex flex-col min-h-screen bg-neutral-100 transition-all duration-300 ${!isOnline ? 'grayscale' : ''}`}>
-      <main className="flex-1 overflow-y-auto scrollbar-hide pb-20">
-        <RouteErrorBoundary>{children}</RouteErrorBoundary>
-      </main>
-      <DeliveryBottomNav />
+    <>
+      <div className={`app-screen flex flex-col bg-neutral-100 transition-all duration-300 ${!isOnline ? 'grayscale' : ''}`}>
+        {/* Pages leave their own room at the bottom for the nav */}
+        <main ref={mainRef} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scrollbar-hide">
+          <RouteErrorBoundary>{children}</RouteErrorBoundary>
+        </main>
+        <DeliveryBottomNav />
+      </div>
 
       {/* Order Notification Card */}
       <AnimatePresence>
@@ -80,7 +90,7 @@ function DeliveryLayoutContent({ children }: DeliveryLayoutContentProps) {
           />
         )}
       </AnimatePresence>
-    </div>
+    </>
   );
 }
 

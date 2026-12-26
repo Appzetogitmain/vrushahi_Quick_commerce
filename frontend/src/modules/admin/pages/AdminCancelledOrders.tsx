@@ -95,12 +95,13 @@ export default function AdminCancelledOrders() {
   };
 
   const handleExport = () => {
-    const headers = ['O. Id', 'Customer Details', 'Address', 'O. Date', 'Status', 'Delivery Boy Assign Status', 'Amount'];
+    const headers = ['O. Id', 'Category', 'Customer Details', 'Address', 'O. Date', 'Status', 'Delivery Boy Assign Status', 'Amount'];
     const csvContent = [
       headers.join(','),
       ...filteredAndSortedOrders.map(order =>
         [
           order.orderNumber || '',
+          `"${(order.categoryNames || []).join("; ")}"`,
           order.customerName || '',
           order.deliveryAddress?.address || '',
           order.orderDate ? new Date(order.orderDate).toLocaleDateString() : '',
@@ -473,6 +474,9 @@ export default function AdminCancelledOrders() {
                       )}
                     </div>
                   </th>
+                  <th className="px-4 sm:px-6 py-3 text-left text-xs font-medium text-neutral-500 uppercase tracking-wider">
+                    Category
+                  </th>
                   <th
                     onClick={() => handleSort('customerDetails')}
                     className="px-4 sm:px-6 py-3 text-left text-xs font-medium text-neutral-500 uppercase tracking-wider cursor-pointer hover:bg-neutral-100"
@@ -620,19 +624,19 @@ export default function AdminCancelledOrders() {
               <tbody className="bg-white divide-y divide-neutral-200">
                 {loading ? (
                   <tr>
-                    <td colSpan={8} className="px-4 sm:px-6 py-8 text-center text-sm text-neutral-500">
+                    <td colSpan={9} className="px-4 sm:px-6 py-8 text-center text-sm text-neutral-500">
                       Loading orders...
                     </td>
                   </tr>
                 ) : error ? (
                   <tr>
-                    <td colSpan={8} className="px-4 sm:px-6 py-8 text-center text-sm text-red-600">
+                    <td colSpan={9} className="px-4 sm:px-6 py-8 text-center text-sm text-red-600">
                       {error}
                     </td>
                   </tr>
                 ) : paginatedOrders.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-4 sm:px-6 py-8 text-center text-sm text-neutral-500">
+                    <td colSpan={9} className="px-4 sm:px-6 py-8 text-center text-sm text-neutral-500">
                       No data available in table
                     </td>
                   </tr>
@@ -640,6 +644,9 @@ export default function AdminCancelledOrders() {
                   paginatedOrders.map((order) => (
                     <tr key={order._id} className="hover:bg-neutral-50">
                       <td className="px-4 sm:px-6 py-3 text-sm text-neutral-900">{order.orderNumber}</td>
+                      <td className="px-4 sm:px-6 py-3 text-sm text-neutral-600">
+                        {order.categoryNames?.join(", ") || "-"}
+                      </td>
                       <td className="px-4 sm:px-6 py-3 text-sm text-neutral-600">
                         {order.customerName || (typeof order.customer === 'object' ? order.customer.name : '')}
                       </td>
