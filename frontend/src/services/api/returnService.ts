@@ -1,4 +1,5 @@
 import api from './config';
+import type { ReturnCharges } from '../../components/ReturnChargesCard';
 
 export interface ApiResponse<T> {
   success: boolean;
@@ -28,6 +29,8 @@ export interface ReturnRequest {
   bankDetails?: any;
   /** OTP to tell the rider who brings the product back; set once the rider asks for it */
   handoverOtp?: string;
+  /** What this return takes from the seller's wallet */
+  sellerCharges?: ReturnCharges;
 }
 
 export interface ReturnRequestDetail {

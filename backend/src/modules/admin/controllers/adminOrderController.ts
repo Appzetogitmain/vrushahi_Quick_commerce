@@ -11,6 +11,7 @@ import Delivery from "../../../models/Delivery";
 import DeliveryAssignment from "../../../models/DeliveryAssignment";
 import Return from "../../../models/Return";
 import Commission from "../../../models/Commission";
+import { getReturnCharges, notifySellerOfReturnDebit } from "../../../services/returnChargesService";
 import { debitWallet, creditWallet } from "../../../services/walletManagementService";
 import { deductRefundFromPlatformWallet } from "../../../services/platformRefundService";
 import { getGatewayRefundedAmount, REFUND_LOCK, REFUND_LOCK_MS } from "../../../services/refundTrackingService";
@@ -637,16 +638,18 @@ export const getReturnRequests = asyncHandler(
         .populate("deliveryBoy", "name phone")
         .populate({
           path: "orderItem",
-          populate: {
-            path: "product",
-            select: "productName mainImage variations",
-          },
+          populate: [
+            { path: "product", select: "productName mainImage variations" },
+            { path: "seller", select: "storeName sellerName balance" },
+          ],
         })
         .sort(sort)
         .skip(skip)
         .limit(parseInt(limit as string)),
       Return.countDocuments(query),
     ]);
+
+    const charges = await getReturnCharges(requests);
 
     // Transform logic to match frontend expectations if necessary
     // AdminReturnRequest.tsx expects: _id, orderItemId, userName, productName, variant, price, quantity, total, status, requestedAt
@@ -718,6 +721,9 @@ export const getReturnRequests = asyncHandler(
         noRiderReason: req.pickupStatus === "Unassigned" ? req.noRiderReason : undefined,
         returnPickupFee: req.returnPickupFee || defaultPickupFee,
         riderPayoutProcessed: req.riderPayoutProcessed || false,
+        sellerName: orderItem?.seller?.storeName || orderItem?.seller?.sellerName || "Unknown",
+        sellerBalance: orderItem?.seller?.balance ?? 0,
+        sellerCharges: charges.get(String(req._id)),
       };
     });
 
@@ -904,6 +910,14 @@ export const processReturnRequest = asyncHandler(
 
             await dbSession.commitTransaction();
             console.log(`[processReturnRequest] Reversal and refund completed successfully for Return ${id}`);
+            await notifySellerOfReturnDebit({
+              sellerId,
+              kind: "sale",
+              amount: netEarning,
+              orderNumber: await findOrderNumber(returnRequest.order),
+              productName: (updatedReturn?.orderItem as any)?.productName,
+              reason: returnRequest.reason,
+            });
           } catch (err) {
             await dbSession.abortTransaction();
             console.error(`[processReturnRequest] Error during transactional wallet reversal/refund:`, err);
@@ -976,6 +990,14 @@ export const processReturnRequest = asyncHandler(
           updatedReturn.returnPickupFee = pickupFee;
           updatedReturn.riderPayoutProcessed = true;
           await updatedReturn.save();
+          await notifySellerOfReturnDebit({
+            sellerId: sellerIdStr,
+            kind: "pickupFee",
+            amount: pickupFee,
+            orderNumber: await findOrderNumber(updatedReturn.order),
+            productName: (updatedReturn.orderItem as any)?.productName,
+            reason: updatedReturn.reason,
+          });
           console.log(`[processReturnRequest] Processed Return Pickup Fee of ₹${pickupFee} (Debited Seller ${sellerIdStr}, Credited Rider ${deliveryBoyIdStr})`);
         }
       } catch (feeErr) {

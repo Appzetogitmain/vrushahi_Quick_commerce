@@ -21,6 +21,7 @@ import { canChangeOrderStatus, getStatusChangeError, saveIfStatusIs } from "../.
 import { getOrderEtas, requestPickupOtp } from "../../../services/riderTrackingService";
 import { sendNotification, sendOrderStatusNotification } from "../../../services/notificationService";
 import Return from "../../../models/Return";
+import { notifySellerOfReturnDebit } from "../../../services/returnChargesService";
 import { getAvailableReturnPickups, handleReturnPickupAcceptance, handleReturnPickupRejection } from "../../../services/returnNotificationService";
 import AppSettings from "../../../models/AppSettings";
 import { getAvailableOrdersForRider } from "../../../services/orderNotificationService";
@@ -1249,6 +1250,17 @@ export const verifySellerReturnOtp = asyncHandler(async (req: Request, res: Resp
                 });
 
                 returnReq.riderPayoutProcessed = true;
+                // Kept, so a later change of the setting doesn't change what this return shows
+                returnReq.returnPickupFee = pickupFee;
+
+                await notifySellerOfReturnDebit({
+                    sellerId: String(sellerId),
+                    kind: "pickupFee",
+                    amount: pickupFee,
+                    orderNumber,
+                    productName: (returnReq.orderItem as any)?.productName,
+                    reason: returnReq.reason,
+                });
             }
         }
     }

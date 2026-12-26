@@ -1,7 +1,12 @@
 import { Link, useLocation } from 'react-router-dom';
 import { useKeyboardOpen } from '../../../hooks/useKeyboardOpen';
 
-export default function DeliveryBottomNav() {
+interface DeliveryBottomNavProps {
+  /** Given by DeliveryLayout, whose menu sits on top of the one pages render themselves */
+  unreadCount?: number;
+}
+
+export default function DeliveryBottomNav({ unreadCount = 0 }: DeliveryBottomNavProps) {
   const location = useLocation();
   const isKeyboardOpen = useKeyboardOpen();
   
@@ -99,8 +104,16 @@ export default function DeliveryBottomNav() {
             to={item.path}
             className="flex flex-col items-center justify-center flex-1 h-full"
           >
-            <div className={`${isActive(item.path) ? 'text-neutral-700' : 'text-neutral-500'}`}>
+            <div className={`relative ${isActive(item.path) ? 'text-neutral-700' : 'text-neutral-500'}`}>
               {item.icon}
+              {item.path === '/delivery/notifications' && unreadCount > 0 && (
+                <span
+                  className="absolute -top-1.5 left-3 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-red-500 text-white text-[10px] font-bold"
+                  aria-label={`${unreadCount} unread`}
+                >
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
             </div>
             <span
               className={`text-xs mt-0.5 ${

@@ -249,6 +249,7 @@ router.get("/wallet/withdrawals", withdrawalController.getAllWithdrawals);
 router.post("/wallet/withdrawal/process", walletController.processWithdrawalWrapper);
 // Seller Settlement Routes
 router.get("/wallet/seller-settlement/stats", walletController.getSellerSettlementStats);
+router.get("/wallet/seller-settlement/return-charges", walletController.getSellerReturnCharges);
 router.post("/wallet/seller-settlement/payout", walletController.processSellerSettlement);
 
 // GST collected from sellers

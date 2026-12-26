@@ -291,7 +291,7 @@ export default function AdminNotification() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 h-full">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
           {/* Left Panel: Send Notification */}
           <div className="bg-white rounded-lg shadow-sm border border-neutral-200 flex flex-col">
             <div className="bg-green-600 text-white px-6 py-4 rounded-t-lg">

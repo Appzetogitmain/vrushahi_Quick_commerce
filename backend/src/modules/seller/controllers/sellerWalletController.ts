@@ -5,6 +5,7 @@ import {
     getWithdrawalRequests,
 } from '../../../services/walletManagementService';
 import { getSellerFunds } from '../../../services/gstService';
+import { explainReturnDebits } from '../../../services/returnChargesService';
 import { getCommissionSummary } from '../../../services/commissionService';
 
 /**
@@ -47,7 +48,15 @@ export const getTransactions = async (req: Request, res: Response) => {
             return res.status(400).json(result);
         }
 
-        return res.status(200).json(result);
+        // Tells the seller why money was taken for a return
+        const { transactions, pagination } = (result as any).data;
+        const notes = await explainReturnDebits(transactions);
+        const data = {
+            transactions: transactions.map((tx: any) => ({ ...(tx.toObject?.() ?? tx), note: notes.get(String(tx._id)) })),
+            pagination,
+        };
+
+        return res.status(200).json({ ...result, data });
     } catch (error: any) {
         console.error('Error getting wallet transactions:', error);
         return res.status(500).json({

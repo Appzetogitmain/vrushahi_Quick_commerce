@@ -9,6 +9,7 @@ import AppSettings from "../../../models/AppSettings";
 import mongoose from "mongoose";
 import { decrypt } from "../../../utils/encryptionUtils";
 import { notifyDeliveryBoysOfReturnPickup } from "../../../services/returnNotificationService";
+import { getReturnCharges } from "../../../services/returnChargesService";
 import { Server as SocketIOServer } from "socket.io";
 
 export const getReturnRequests = asyncHandler(
@@ -119,6 +120,8 @@ export const getReturnRequests = asyncHandler(
 
     const total = await Return.countDocuments(query);
 
+    const charges = await getReturnCharges(returns);
+
     // Map to frontend friendly format
     const formattedReturns = returns.map(ret => {
       const item = ret.orderItem as any;
@@ -194,6 +197,7 @@ export const getReturnRequests = asyncHandler(
         assignedAt: ret.assignedAt,
         returnPickupFee: ret.returnPickupFee || defaultPickupFee,
         riderPayoutProcessed: ret.riderPayoutProcessed || false,
+        sellerCharges: charges.get(String(ret._id)),
       };
     });
 

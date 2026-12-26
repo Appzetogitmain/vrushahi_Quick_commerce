@@ -7,6 +7,7 @@ import {
   type MiscReturnRequest as ReturnRequest,
 } from "../../../services/api/admin/adminMiscService";
 import { getAssignableReturnRiders, type AssignableRiders } from "../../../services/api/admin/adminOrderService";
+import ReturnChargesCard from "../../../components/ReturnChargesCard";
 import ReturnImage from "../../../components/ReturnImage";
 import { getImageUrl } from "../../../services/api/uploadService";
 import SellerFilterSelect from "../components/SellerFilterSelect";
@@ -28,6 +29,8 @@ export default function AdminReturnRequest() {
   const [loading, setLoading] = useState(true);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [updating, setUpdating] = useState<string | null>(null);
+  // Changing it loads the list again, because closing a return changes what the seller is charged
+  const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   // Modal State for detailed inspection
@@ -101,6 +104,7 @@ export default function AdminReturnRequest() {
     selectedStatus,
     selectedSeller,
     searchTerm,
+    refreshKey,
   ]);
 
   const handleSort = (column: string) => {
@@ -171,6 +175,7 @@ export default function AdminReturnRequest() {
           )
         );
         alert("Return request rejected successfully!");
+        setRefreshKey((key) => key + 1);
       } else {
         alert(
           "Failed to reject return request: " +
@@ -209,6 +214,7 @@ export default function AdminReturnRequest() {
           )
         );
         alert("Return request completed successfully! Payout settled.");
+        setRefreshKey((key) => key + 1);
         if (selectedRequest && selectedRequest._id === returnToComplete) {
           setSelectedRequest((prev: any) => ({ ...prev, status: "Completed", riderPayoutProcessed: true }));
         }
@@ -758,6 +764,9 @@ export default function AdminReturnRequest() {
                   </div>
                 </th>
                 <th className="px-4 sm:px-6 py-3 text-left text-xs font-semibold text-neutral-700 uppercase tracking-wider">
+                  Seller Pays
+                </th>
+                <th className="px-4 sm:px-6 py-3 text-left text-xs font-semibold text-neutral-700 uppercase tracking-wider">
                   Action
                 </th>
               </tr>
@@ -765,7 +774,7 @@ export default function AdminReturnRequest() {
             <tbody className="bg-white divide-y divide-neutral-200">
               {loading ? (
                 <tr>
-                  <td colSpan={11} className="px-4 sm:px-6 py-8 text-center">
+                  <td colSpan={12} className="px-4 sm:px-6 py-8 text-center">
                     <div className="flex items-center justify-center">
                       <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-teal-600 mr-2"></div>
                       Loading return requests...
@@ -775,7 +784,7 @@ export default function AdminReturnRequest() {
               ) : error ? (
                 <tr>
                   <td
-                    colSpan={11}
+                    colSpan={12}
                     className="px-4 sm:px-6 py-8 text-center text-red-600">
                     {error}
                   </td>
@@ -783,7 +792,7 @@ export default function AdminReturnRequest() {
               ) : displayedRequests.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={11}
+                    colSpan={12}
                     className="px-4 sm:px-6 py-8 text-center text-sm text-neutral-500">
                     No return requests found
                   </td>
@@ -830,6 +839,17 @@ export default function AdminReturnRequest() {
                     </td>
                     <td className="px-4 sm:px-6 py-3 text-sm text-neutral-600">
                       {new Date(request.requestedAt).toLocaleDateString()}
+                    </td>
+                    <td className="px-4 sm:px-6 py-3 text-xs text-neutral-600 whitespace-nowrap">
+                      <span className="block font-semibold text-neutral-900">{request.sellerName || "-"}</span>
+                      {request.sellerCharges && (
+                        <>
+                          <span className="block text-red-600">Deducted: ₹{request.sellerCharges.deducted.toFixed(2)}</span>
+                          {request.sellerCharges.upcoming > 0 && (
+                            <span className="block text-amber-700">Not yet: ₹{request.sellerCharges.upcoming.toFixed(2)}</span>
+                          )}
+                        </>
+                      )}
                     </td>
                     <td className="px-4 sm:px-6 py-3">
                       <div className="flex items-center gap-2">
@@ -882,9 +902,7 @@ export default function AdminReturnRequest() {
                           </>
                         ) : (
                           <span className="text-sm text-neutral-400">
-                            {request.status === "Approved"
-                              ? "Approved"
-                              : "Rejected"}
+                            {request.status}
                           </span>
                         )}
                       </div>
@@ -1122,21 +1140,14 @@ export default function AdminReturnRequest() {
               </div>
 
               {/* Settlement and Payout Detail */}
-              <div className="border border-emerald-200 bg-emerald-50/40 p-4 rounded-xl text-left space-y-2">
-                <span className="text-xs font-bold text-emerald-800 uppercase block tracking-wider">💰 Return Fee Settlement</span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                  <div>
-                    <span className="text-neutral-500 block">Return Pickup Fee:</span>
-                    <span className="font-bold text-neutral-800">₹{selectedRequest.returnPickupFee ?? 20}</span>
-                  </div>
-                  <div>
-                    <span className="text-neutral-500 block">Payout Status:</span>
-                    <span className={`font-bold ${selectedRequest.riderPayoutProcessed ? 'text-green-600' : 'text-neutral-500'}`}>
-                      {selectedRequest.riderPayoutProcessed ? '✅ Settled (Debited from Seller, Credited to Rider)' : '⏳ Awaiting Final Completion'}
-                    </span>
-                  </div>
-                </div>
-              </div>
+              {selectedRequest.sellerCharges && (
+                <ReturnChargesCard
+                  viewer="admin"
+                  charges={selectedRequest.sellerCharges}
+                  sellerName={selectedRequest.sellerName}
+                  sellerBalance={selectedRequest.sellerBalance}
+                />
+              )}
 
               {/* Refund Destination Info */}
               {selectedRequest.refundMethod && (
@@ -1240,8 +1251,10 @@ export default function AdminReturnRequest() {
                 </div>
               )}
 
-              {selectedRequest.status === 'Approved' && (
+              {['Approved', 'Processing'].includes(selectedRequest.status) && (
                 <div className="flex gap-2">
+                  {/* Once the seller has the product back it can only be refunded */}
+                  {selectedRequest.status === 'Approved' && (
                   <button
                     disabled={updating === selectedRequest._id}
                     onClick={async () => {
@@ -1253,6 +1266,7 @@ export default function AdminReturnRequest() {
                   >
                     Reject & Close
                   </button>
+                  )}
                   <button
                     disabled={updating === selectedRequest._id}
                     onClick={() => {

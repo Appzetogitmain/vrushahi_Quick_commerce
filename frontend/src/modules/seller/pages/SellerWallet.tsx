@@ -45,7 +45,7 @@ const formatDate = (value: string) =>
 const formatAmount = (amount: number) => `${amount < 0 ? '-' : ''}₹${Math.abs(amount).toFixed(2)}`;
 
 /** One entry of the wallet history. `amount` is negative when money left the wallet. */
-function HistoryRow({ title, date, amount, commission }: { title: string; date: string; amount: number; commission?: any }) {
+function HistoryRow({ title, date, amount, commission, note }: { title: string; date: string; amount: number; commission?: any; note?: string }) {
   const hold: EarningHold | null = commission?.hold || null;
   return (
     <div className={`p-3 rounded-lg ${hold ? 'bg-orange-50/60 border border-orange-100' : 'bg-gray-50'}`}>
@@ -64,6 +64,7 @@ function HistoryRow({ title, date, amount, commission }: { title: string; date: 
         </p>
       </div>
       {hold && <p className="mt-2 rounded bg-orange-100/70 px-2 py-1.5 text-xs text-orange-800">{getHoldText(hold)}</p>}
+      {note && <p className="mt-2 border-t border-gray-200 pt-2 text-xs text-gray-600"><b>Why:</b> {note}</p>}
       {commission && <EarningBreakdown commission={commission} />}
     </div>
   );
@@ -168,6 +169,7 @@ export default function SellerWallet() {
     .map((t) => ({
       id: t._id,
       title: t.description,
+      note: t.note as string | undefined,
       date: t.createdAt,
       amount: t.type === 'Credit' ? t.amount : -t.amount,
       commission: t.type === 'Credit' ? commissionById.get(String(t.relatedCommission?._id ?? t.relatedCommission)) : undefined,
@@ -207,7 +209,7 @@ export default function SellerWallet() {
         <p className="text-sm opacity-90 mb-1">Wallet Balance</p>
         <h1 className="text-4xl font-bold mb-4">{balance < 0 ? '-' : ''}₹{Math.abs(balance).toFixed(2)}</h1>
           {balance < 0 && (
-            <p className="text-sm mb-4">Commission due on cash orders. It will be adjusted from your next earnings.</p>
+            <p className="text-sm mb-4">This is what you owe for returns or commission on cash orders. The reason is shown on each entry below. It is adjusted from your next earnings, so you do not need to pay it separately.</p>
           )}
         {heldTotal > 0 && (
           <div className="mb-4 rounded-lg bg-white/15 p-3 text-sm">
@@ -317,7 +319,7 @@ export default function SellerWallet() {
                   <p className="text-center text-gray-500 py-8">No transactions yet</p>
                 )}
                 {walletRows.map((row) => (
-                  <HistoryRow key={row.id} title={row.title} date={row.date} amount={row.amount} commission={row.commission} />
+                  <HistoryRow key={row.id} title={row.title} date={row.date} amount={row.amount} commission={row.commission} note={row.note} />
                 ))}
                 {notInHistory !== 0 && (
                   <div className="flex justify-between items-start gap-3 p-3 bg-gray-50 rounded-lg">

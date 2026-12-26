@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useAutoRefresh } from '../../../hooks/useAutoRefresh';
 import ReturnImage from '../../../components/ReturnImage';
+import ReturnChargesCard from '../../../components/ReturnChargesCard';
 import { getImageUrl } from '../../../services/api/uploadService';
 import { getReturnRequests, ReturnRequest, GetReturnRequestsParams, updateReturnStatus } from '../../../services/api/returnService';
 
@@ -681,21 +682,9 @@ export default function SellerReturnRequest() {
                             </div>
 
                             {/* Settlement and Payout Detail */}
-                            <div className="border border-emerald-200 bg-emerald-50/40 p-4 rounded-xl text-left space-y-2 shadow-sm">
-                                <span className="text-xs font-bold text-emerald-800 uppercase block tracking-wider">💰 Return Fee Settlement</span>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                                    <div>
-                                        <span className="text-neutral-500 block">Return Pickup Fee:</span>
-                                        <span className="font-bold text-neutral-800">₹{selectedRequest.returnPickupFee ?? 20}</span>
-                                    </div>
-                                    <div>
-                                        <span className="text-neutral-500 block">Fee Deduction Status:</span>
-                                        <span className={`font-bold ${selectedRequest.riderPayoutProcessed ? 'text-red-600' : 'text-neutral-500'}`}>
-                                            {selectedRequest.riderPayoutProcessed ? '⚠️ Deducted from your Wallet (Paid to Rider)' : '⏳ Pending Admin Settlement'}
-                                        </span>
-                                    </div>
-                                </div>
-                            </div>
+                            {selectedRequest.sellerCharges && (
+                                <ReturnChargesCard viewer="seller" charges={selectedRequest.sellerCharges} />
+                            )}
 
                             {/* State / Status info */}
                             <div className="flex items-center gap-3 bg-neutral-50 p-3.5 rounded-xl border border-neutral-100">

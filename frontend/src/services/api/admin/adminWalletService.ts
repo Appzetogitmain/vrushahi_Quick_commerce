@@ -1,3 +1,4 @@
+import type { ReturnCharges } from "../../../components/ReturnChargesCard";
 import api from "../config";
 import { ApiResponse } from "./types";
 import type { EarningHold } from "../../../utils/earningHold";
@@ -221,6 +222,31 @@ export const getSellerTransactions = async (
  */
 export const getSellerSettlementStats = async (sellerId?: string): Promise<ApiResponse<SellerSettlementStats>> => {
   const response = await api.get<ApiResponse<SellerSettlementStats>>("/admin/wallet/seller-settlement/stats", { params: { sellerId } });
+  return response.data;
+};
+
+/** What returns cost one seller */
+export interface SellerReturnChargesSummary {
+  sellerId: string;
+  storeName: string;
+  balance: number;
+  owes: number;
+  pickupFeesDeducted: number;
+  salesTakenBack: number;
+  upcoming: number;
+  returns: {
+    returnId: string;
+    orderNumber: string;
+    productName: string;
+    reason: string;
+    status: string;
+    requestedAt: string;
+    charges: ReturnCharges;
+  }[];
+}
+
+export const getSellerReturnCharges = async (): Promise<ApiResponse<SellerReturnChargesSummary[]>> => {
+  const response = await api.get<ApiResponse<SellerReturnChargesSummary[]>>("/admin/wallet/seller-settlement/return-charges");
   return response.data;
 };
 

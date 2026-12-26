@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import {
   getWalletTransactions,
   getSellerSettlementStats,
+  getSellerReturnCharges,
+  type SellerReturnChargesSummary,
   type WalletTransaction,
   type SellerSettlementStats,
 } from "../../../services/api/admin/adminWalletService";
@@ -10,6 +12,7 @@ import { getGstOverview } from "../../../services/api/gstService";
 import { getHoldText } from "../../../utils/earningHold";
 import { useAuth } from "../../../context/AuthContext";
 import SettlementSummaryCards from "../components/SettlementSummaryCards";
+import SellerReturnCharges from "../components/SellerReturnCharges";
 import SettlementModal from "../components/SettlementModal";
 import LoadingSpinner from "../../../components/LoadingSpinner";
 
@@ -39,6 +42,7 @@ export default function AdminSellerTransaction() {
   });
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [sellers, setSellers] = useState<Seller[]>([]);
+  const [returnCharges, setReturnCharges] = useState<SellerReturnChargesSummary[] | null>(null);
   
   // Filters
   const [selectedSeller, setSelectedSeller] = useState("all");
@@ -91,6 +95,16 @@ export default function AdminSellerTransaction() {
     }
   }, [isAuthenticated, token]);
 
+  const fetchReturnCharges = useCallback(async () => {
+    if (!isAuthenticated || !token) return;
+    try {
+      const response = await getSellerReturnCharges();
+      if (response.success) setReturnCharges(response.data);
+    } catch (err) {
+      console.error("Error fetching return charges:", err);
+    }
+  }, [isAuthenticated, token]);
+
   const fetchStats = useCallback(async () => {
     if (!isAuthenticated || !token) return;
     const request = ++latestStats.current;
@@ -135,11 +149,13 @@ export default function AdminSellerTransaction() {
   }, [isAuthenticated, token, selectedSeller, selectedType, search, dateRange, currentPage, entriesPerPage]);
 
   useEffect(() => { fetchSellers(); }, [fetchSellers]);
+  useEffect(() => { fetchReturnCharges(); }, [fetchReturnCharges]);
   useEffect(() => { fetchStats(); }, [fetchStats]);
   useEffect(() => { fetchTransactions(); }, [fetchTransactions]);
 
   const fetchData = () => {
     fetchSellers();
+    fetchReturnCharges();
     fetchStats();
     fetchTransactions();
   };
@@ -222,6 +238,10 @@ export default function AdminSellerTransaction() {
 
       {/* Summary Cards */}
       <SettlementSummaryCards stats={stats} forOneSeller={selectedSeller !== "all"} loading={statsLoading} />
+
+      {returnCharges && (
+        <SellerReturnCharges sellers={returnCharges.filter((s) => selectedSeller === "all" || s.sellerId === selectedSeller)} />
+      )}
 
       {/* Main Table Section */}
       <div className="bg-white rounded-2xl shadow-sm border border-neutral-200 overflow-hidden">

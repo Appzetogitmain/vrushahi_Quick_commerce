@@ -1,3 +1,4 @@
+import type { ReturnCharges } from "../../../components/ReturnChargesCard";
 import api from "../config";
 
 
@@ -53,6 +54,8 @@ export interface MiscReturnRequest {
   noRiderReason?: string;
   returnPickupFee?: number;
   riderPayoutProcessed?: boolean;
+  sellerBalance?: number;
+  sellerCharges?: ReturnCharges;
 }
 
 export interface HeaderCategory {

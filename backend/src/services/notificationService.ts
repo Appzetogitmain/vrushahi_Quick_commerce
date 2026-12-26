@@ -6,6 +6,7 @@ import Admin from "../models/Admin";
 import Seller from "../models/Seller";
 import Customer from "../models/Customer";
 import Delivery from "../models/Delivery";
+import AppSettings from "../models/AppSettings";
 import { globalIO } from "../socket/socketService";
 
 import { sendNotificationToUser } from "../utils/pushNotificationHelper";
@@ -315,9 +316,11 @@ export const notifyReturnRequest = async (order: any, orderItem: any, quantity: 
   const title = "New Return Request";
   const message = `Order #${getOrderNumber(order)}: customer wants to return ${orderItem.productName} (Qty: ${quantity}). Reason: ${reason}`;
   const options = { type: "Order", priority: "High" };
+  const settings = await AppSettings.getSettings().catch(() => null);
+  const pickupFee = settings?.returnPickupFee || 20;
 
   const results = await Promise.allSettled([
-    sendNotification("Seller", String(orderItem.seller?._id || orderItem.seller), title, message, {
+    sendNotification("Seller", String(orderItem.seller?._id || orderItem.seller), title, `${message}. When a rider brings it back, a ₹${pickupFee} return pickup fee is deducted from your wallet.`, {
       ...options,
       link: "/seller/return",
     }),

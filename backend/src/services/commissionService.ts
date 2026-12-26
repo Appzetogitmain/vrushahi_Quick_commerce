@@ -992,7 +992,7 @@ export const calculateOrderBreakdown = async (
         if (order.deliveryBoy) {
             const { amount, basePay } = await calculateDeliveryBoyEarning(order);
             breakdown.deliveryBasePay = basePay;
-            breakdown.deliveryKmCommission = amount - basePay;
+            breakdown.deliveryKmCommission = Math.round((amount - basePay) * 100) / 100;
             breakdown.deliveryBoyCommission = amount;
 
             // Admin gets the rest of the delivery charge

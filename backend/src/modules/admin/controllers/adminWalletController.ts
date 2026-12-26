@@ -11,6 +11,7 @@ import { asyncHandler } from '../../../utils/asyncHandler';
 import { getSellerFunds } from '../../../services/gstService';
 import { getEarningHolds } from '../../../services/earningHoldService';
 import { getAdminCash, getSettlementStats, PAYOUT_QUERY, TAKEN_BACK_QUERY } from '../../../services/sellerSettlementService';
+import { getReturnChargesBySeller } from '../../../services/returnChargesService';
 import { approveWithdrawal, rejectWithdrawal, completeWithdrawal } from './adminWithdrawalController';
 import { withReadableDescriptions } from "../../../utils/orderNumber";
 
@@ -167,7 +168,7 @@ export const getAdminEarnings = asyncHandler(async (req: Request, res: Response)
 
     let description = `${profitType} - Order #${(e.order as any)?.orderNumber || 'Unknown'}`;
     if (e.type === 'DELIVERY_BOY' && e.deliveryBasePay) {
-      description += ` (Base: ₹${e.deliveryBasePay}, Dist: ₹${e.deliveryKmCommission || 0})`;
+      description += ` (Base: ₹${e.deliveryBasePay.toFixed(2)}, Dist: ₹${(e.deliveryKmCommission || 0).toFixed(2)})`;
     }
 
     return {
@@ -370,6 +371,13 @@ export const getSellerSettlementStats = asyncHandler(async (req: Request, res: R
   }
 
   return res.status(200).json({ success: true, data: await getSettlementStats(oneSeller) });
+});
+
+/**
+ * What returns cost each seller, and which sellers owe money
+ */
+export const getSellerReturnCharges = asyncHandler(async (_req: Request, res: Response) => {
+  return res.status(200).json({ success: true, data: await getReturnChargesBySeller() });
 });
 
 /**

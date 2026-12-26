@@ -6,6 +6,7 @@ import { DeliveryStatusProvider, useDeliveryStatus } from '../context/DeliverySt
 import { DeliveryUserProvider, useDeliveryUser } from '../context/DeliveryUserContext';
 import { getDeliveryProfile } from '../../../services/api/delivery/deliveryService';
 import { useDeliveryOrderNotifications } from '../../../hooks/useDeliveryOrderNotifications';
+import { useDeliveryUnreadCount } from '../../../hooks/useDeliveryUnreadCount';
 import OrderNotificationCard from './OrderNotificationCard';
 import { AnimatePresence } from 'framer-motion';
 import { useToast } from '../../../context/ToastContext';
@@ -21,6 +22,7 @@ function DeliveryLayoutContent({ children }: DeliveryLayoutContentProps) {
   const { isOnline } = useDeliveryStatus();
   const { setUserName } = useDeliveryUser();
   const { showToast } = useToast();
+  const unreadCount = useDeliveryUnreadCount();
   const {
     currentNotification,
     acceptOrder,
@@ -75,7 +77,7 @@ function DeliveryLayoutContent({ children }: DeliveryLayoutContentProps) {
         <main ref={mainRef} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden scrollbar-hide">
           <RouteErrorBoundary>{children}</RouteErrorBoundary>
         </main>
-        <DeliveryBottomNav />
+        <DeliveryBottomNav unreadCount={unreadCount} />
       </div>
 
       {/* Order Notification Card */}

@@ -319,7 +319,7 @@ export default function AdminPromoStrip() {
 
       {/* Page Content */}
       <div className="flex-1 px-6 pb-6">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 h-full">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left Sidebar: Add/Edit Form */}
           <div className="bg-white rounded-lg shadow-sm border border-neutral-200 p-6 flex flex-col">
             <h2 className="text-lg font-semibold text-neutral-800 mb-4">
