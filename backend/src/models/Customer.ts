@@ -7,7 +7,7 @@ export interface ICustomer extends Document {
   phone: string;
   dateOfBirth?: Date;
   registrationDate: Date;
-  status: 'Active' | 'Inactive' | 'Deleted';
+  status: 'Active' | 'Inactive' | 'Deleted'; // Inactive = suspended by an admin
   deletedAt?: Date;
   refCode: string;
   deliveryOtp: string; // Permanent 4-digit OTP for delivery verification

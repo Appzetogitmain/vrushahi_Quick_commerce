@@ -296,11 +296,14 @@ export const getHomeContent = async (req: Request, res: Response) => {
 
         // Fetch 4 active products from the category for preview images
         // We fetch these irrespective of location radius to show category preview
-        const categoryProducts = await Product.find(productQuery)
-          .select("productName mainImage variations netQuantity galleryImages")
-          .sort({ createdAt: -1 })
-          .limit(4)
-          .lean();
+        const [categoryProducts, productCount] = await Promise.all([
+          Product.find(productQuery)
+            .select("productName mainImage variations netQuantity galleryImages")
+            .sort({ createdAt: -1 })
+            .limit(4)
+            .lean(),
+          Product.countDocuments(productQuery),
+        ]);
 
         // Extract exactly 4 product images (prefer mainImage, fallback to galleryImages[0])
         const productImages: string[] = [];
@@ -334,7 +337,7 @@ export const getHomeContent = async (req: Request, res: Response) => {
           categoryId: categoryId.toString(),
           name: card.name,
           productImages: productImages.slice(0, 4),
-          productCount: categoryProducts.length,
+          productCount,
         };
       }),
     );

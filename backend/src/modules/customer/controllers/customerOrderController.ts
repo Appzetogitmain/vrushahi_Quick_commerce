@@ -726,7 +726,7 @@ export const getOrderById = async (req: Request, res: Response) => {
         if (order.isParent && order.childOrders?.length) {
             orderIdsForReturns.push(...order.childOrders);
         }
-        const returns = await Return.find({ order: { $in: orderIdsForReturns }, customer: userId });
+        const returns = await Return.find({ order: { $in: orderIdsForReturns }, customer: userId }).select('+customerOtp');
         const returnMap = returns.reduce((acc: any, ret: any) => {
             acc[ret.orderItem.toString()] = {
                 id: ret._id,
@@ -737,7 +737,9 @@ export const getOrderById = async (req: Request, res: Response) => {
                 images: ret.images,
                 createdAt: ret.createdAt,
                 rejectionReason: ret.rejectionReason || ret.adminNotes,
-                refundReference: ret.refundReference
+                refundReference: ret.refundReference,
+                // Set once the rider asks for it, until the product is handed over
+                pickupOtp: ['Approved', 'Processing'].includes(ret.status) && !ret.customerOtpVerified ? ret.customerOtp : undefined
             };
             return acc;
         }, {});

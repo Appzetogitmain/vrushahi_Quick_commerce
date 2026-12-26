@@ -14,6 +14,7 @@ import {
     verifyDeliveryOtp,
     verifySellerPickupOtp
 } from "../../../services/deliveryOtpService";
+import { generateOTP } from "../../../services/otpService";
 import { getIndiaToday } from "../../../services/riderEarningsService";
 import { processOrderStatusTransition } from "../../../services/orderService";
 import { canChangeOrderStatus, getStatusChangeError, saveIfStatusIs } from "../../../utils/orderStatus";
@@ -1058,58 +1059,69 @@ export const getReturnPickupDetails = asyncHandler(async (req: Request, res: Res
     });
 });
 
+/** The rider's own return pickup with its OTPs, which must never be sent to the rider */
+const findRiderReturn = (req: Request) =>
+    Return.findOne({ _id: req.params.id, deliveryBoy: req.user?.userId })
+        .select('+customerOtp +sellerOtp')
+        .populate('orderItem', 'productName seller');
+
+const RETURN_NOT_FOUND = { success: false, message: "This return pickup is not assigned to you" };
+const OTP_RESEND_MS = 30 * 1000;
+
+/** Seconds until a return OTP can be sent again */
+const getResendWait = (sentAt?: Date) =>
+    sentAt ? Math.max(0, Math.ceil((OTP_RESEND_MS - (Date.now() - new Date(sentAt).getTime())) / 1000)) : 0;
+
+const isSameOtp = (saved: string | undefined, entered: unknown) => !!saved && saved === String(entered ?? '').trim();
+
 /**
- * Generate Customer OTP for Return Pickup
+ * Send the customer the OTP that confirms the rider collected the product
  */
 export const sendCustomerReturnOtp = asyncHandler(async (req: Request, res: Response) => {
-    const { id } = req.params;
-    const returnReq = await Return.findById(id).populate('customer').populate('order');
-
-    if (!returnReq) {
-        return res.status(404).json({ success: false, message: "Return request not found" });
+    const returnReq = await findRiderReturn(req);
+    if (!returnReq) return res.status(404).json(RETURN_NOT_FOUND);
+    if (returnReq.customerOtpVerified) {
+        return res.status(400).json({ success: false, message: "The product was already collected from the customer" });
+    }
+    const wait = getResendWait(returnReq.customerOtpSentAt);
+    if (wait > 0) {
+        return res.status(400).json({ success: false, message: `OTP already sent. You can send it again in ${wait}s` });
     }
 
-    // Generate 4-digit OTP (Use 1234 in dev mode)
-    const otp = process.env.NODE_ENV !== 'production' ? '1234' : Math.floor(1000 + Math.random() * 9000).toString();
-    returnReq.customerOtp = otp;
-    returnReq.customerOtpVerified = false;
+    // Sending again repeats the same OTP, so an earlier notification stays valid
+    if (!returnReq.customerOtp) returnReq.customerOtp = generateOTP(4);
+    returnReq.customerOtpSentAt = new Date();
     await returnReq.save();
 
-    if (process.env.NODE_ENV !== 'production') {
-        console.log(`[OTP] Customer Return OTP for return ${id}: ${otp}`);
-    }
-
-    // In a real app, send SMS. We also emit socket or return in API for testing/demo.
+    // Everyone following the order gets this, so it doesn't contain the OTP
     const io = (req.app as any).get("io");
-    if (io) {
-        io.to(`order-${returnReq.order?._id}`).emit('return-otp-sent', {
-            returnId: id,
-            otp,
-            message: 'OTP sent for return pickup'
-        });
-    }
+    io?.to(`order-${returnReq.order}`).emit('return-otp-sent', { returnId: String(returnReq._id) });
 
-    return res.status(200).json({
-        success: true,
-        message: "Customer OTP generated successfully. It has been sent to the customer.",
-        data: {}
-    });
+    const orderNumber = await findOrderNumber(returnReq.order);
+    await sendNotification(
+        "Customer",
+        String(returnReq.customer),
+        `Return pickup OTP: ${returnReq.customerOtp}`,
+        `Share OTP ${returnReq.customerOtp} with the delivery partner when you hand over ${(returnReq.orderItem as any)?.productName || "the product"} (Order #${orderNumber}).`,
+        { type: "Order", priority: "High", link: `/orders/${returnReq.order}` }
+    ).catch((error) => console.error("Failed to notify customer of return OTP:", error));
+
+    return res.status(200).json({ success: true, message: "OTP sent to the customer", data: {} });
 });
 
 /**
  * Verify Customer OTP & Capture QC Image
  */
 export const verifyCustomerReturnOtp = asyncHandler(async (req: Request, res: Response) => {
-    const { id } = req.params;
     const { otp, qcStatus, qcNotes, riderImages } = req.body;
 
-    const returnReq = await Return.findById(id);
-
-    if (!returnReq) {
-        return res.status(404).json({ success: false, message: "Return request not found" });
+    const returnReq = await findRiderReturn(req);
+    if (!returnReq) return res.status(404).json(RETURN_NOT_FOUND);
+    if (returnReq.customerOtpVerified) {
+        return res.status(400).json({ success: false, message: "The product was already collected from the customer" });
     }
 
-    if (returnReq.customerOtp !== otp) {
+    if (!isSameOtp(returnReq.customerOtp, otp)) {
         return res.status(400).json({ success: false, message: "Invalid Customer OTP" });
     }
 
@@ -1127,61 +1139,56 @@ export const verifyCustomerReturnOtp = asyncHandler(async (req: Request, res: Re
     return res.status(200).json({
         success: true,
         message: "Customer OTP verified successfully. Product is now With Rider.",
-        data: returnReq
+        data: {}
     });
 });
 
 /**
- * Generate Seller Handover OTP
+ * Send the seller the OTP that confirms the rider brought the product back
  */
 export const sendSellerReturnOtp = asyncHandler(async (req: Request, res: Response) => {
-    const { id } = req.params;
-    const returnReq = await Return.findById(id).populate('orderItem');
-
-    if (!returnReq) {
-        return res.status(404).json({ success: false, message: "Return request not found" });
+    const returnReq = await findRiderReturn(req);
+    if (!returnReq) return res.status(404).json(RETURN_NOT_FOUND);
+    if (!returnReq.customerOtpVerified) {
+        return res.status(400).json({ success: false, message: "Collect the product from the customer first" });
+    }
+    if (returnReq.sellerOtpVerified) {
+        return res.status(400).json({ success: false, message: "The product was already returned to the seller" });
+    }
+    const wait = getResendWait(returnReq.sellerOtpSentAt);
+    if (wait > 0) {
+        return res.status(400).json({ success: false, message: `OTP already sent. You can send it again in ${wait}s` });
     }
 
-    const otp = process.env.NODE_ENV !== 'production' ? '1234' : Math.floor(1000 + Math.random() * 9000).toString();
-    returnReq.sellerOtp = otp;
-    returnReq.sellerOtpVerified = false;
+    if (!returnReq.sellerOtp) returnReq.sellerOtp = generateOTP(4);
+    returnReq.sellerOtpSentAt = new Date();
     await returnReq.save();
 
-    if (process.env.NODE_ENV !== 'production') {
-        console.log(`[OTP] Seller Return OTP for return ${id}: ${otp}`);
-    }
+    const orderNumber = await findOrderNumber(returnReq.order);
+    await sendNotification(
+        "Seller",
+        String((returnReq.orderItem as any)?.seller),
+        `Return handover OTP: ${returnReq.sellerOtp}`,
+        `Share OTP ${returnReq.sellerOtp} with the delivery partner after you get back ${(returnReq.orderItem as any)?.productName || "the product"} (Order #${orderNumber}).`,
+        { type: "Order", priority: "High", link: "/seller/return" }
+    ).catch((error) => console.error("Failed to notify seller of return OTP:", error));
 
-    const sellerId = (returnReq.orderItem as any)?.seller;
-    const io = (req.app as any).get("io");
-    if (io && sellerId) {
-        io.to(`seller-${sellerId}`).emit('return-handover-otp-sent', {
-            returnId: id,
-            otp,
-            message: 'Rider is requesting OTP for returning product handover'
-        });
-    }
-
-    return res.status(200).json({
-        success: true,
-        message: "Seller Handover OTP generated successfully. It has been sent to the seller.",
-        data: {}
-    });
+    return res.status(200).json({ success: true, message: "OTP sent to the seller", data: {} });
 });
 
 /**
  * Verify Seller Handover OTP & Complete Return Handover
  */
 export const verifySellerReturnOtp = asyncHandler(async (req: Request, res: Response) => {
-    const { id } = req.params;
     const { otp } = req.body;
 
-    const returnReq = await Return.findById(id).populate('orderItem');
-
-    if (!returnReq) {
-        return res.status(404).json({ success: false, message: "Return request not found" });
+    const returnReq = await findRiderReturn(req);
+    if (!returnReq) return res.status(404).json(RETURN_NOT_FOUND);
+    if (returnReq.sellerOtpVerified) {
+        return res.status(400).json({ success: false, message: "The product was already returned to the seller" });
     }
 
-    if (returnReq.sellerOtp !== otp) {
+    if (!isSameOtp(returnReq.sellerOtp, otp)) {
         return res.status(400).json({ success: false, message: "Invalid Seller OTP" });
     }
 
@@ -1251,6 +1258,6 @@ export const verifySellerReturnOtp = asyncHandler(async (req: Request, res: Resp
     return res.status(200).json({
         success: true,
         message: "Seller Handover OTP verified successfully. Product is now With Seller.",
-        data: returnReq
+        data: {}
     });
 });

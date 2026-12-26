@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { useAutoRefresh } from '../../../hooks/useAutoRefresh';
 import ReturnImage from '../../../components/ReturnImage';
 import { getImageUrl } from '../../../services/api/uploadService';
 import { getReturnRequests, ReturnRequest, GetReturnRequestsParams, updateReturnStatus } from '../../../services/api/returnService';
@@ -26,8 +27,8 @@ export default function SellerReturnRequest() {
     const [actionError, setActionError] = useState('');
 
     // Fetch return requests from API
-    const fetchReturnRequests = async () => {
-        setLoading(true);
+    const fetchReturnRequests = async (silent = false) => {
+        if (!silent) setLoading(true);
         setError('');
         try {
             const params: GetReturnRequestsParams = {
@@ -69,6 +70,7 @@ export default function SellerReturnRequest() {
                 setError(response.message || 'Failed to fetch return requests');
             }
         } catch (err: any) {
+            if (silent) return; // keep what is on screen
             setError(err.response?.data?.message || err.message || 'Failed to fetch return requests');
         } finally {
             setLoading(false);
@@ -78,6 +80,15 @@ export default function SellerReturnRequest() {
     useEffect(() => {
         fetchReturnRequests();
     }, [fromDate, toDate, statusFilter, searchTerm, currentPage, rowsPerPage, sortColumn, sortDirection]);
+
+    // Shows the handover OTP as soon as the rider asks for it, and hides it once it was used
+    const awaitingHandover = returnRequests.filter(request => request.handoverOtp);
+    useAutoRefresh(() => fetchReturnRequests(true), 15_000);
+    useEffect(() => {
+        const refresh = () => fetchReturnRequests(true);
+        window.addEventListener('seller_notification_received', refresh);
+        return () => window.removeEventListener('seller_notification_received', refresh);
+    });
 
     const handleSort = (column: string) => {
         if (sortColumn === column) {
@@ -153,6 +164,19 @@ export default function SellerReturnRequest() {
 
             {/* Content Card */}
             <div className="flex-1 p-4 sm:p-6">
+                {awaitingHandover.map(request => (
+                    <div key={request.id} className="mb-4 flex items-center justify-between gap-4 rounded-xl border border-teal-300 bg-teal-50 p-4">
+                        <div className="min-w-0">
+                            <h3 className="text-sm font-bold text-teal-900">Return handover OTP</h3>
+                            <p className="mt-1 break-words text-xs text-teal-800">
+                                Share this with the delivery partner only after you get back {request.product} (Order #{request.orderId}).
+                            </p>
+                        </div>
+                        <span className="shrink-0 rounded-lg border-2 border-dashed border-teal-400 bg-white px-4 py-2 font-mono text-2xl font-black tracking-[0.2em] text-teal-900">
+                            {request.handoverOtp}
+                        </span>
+                    </div>
+                ))}
                 <div className="bg-white rounded-xl shadow-sm border border-neutral-200 flex flex-col overflow-hidden">
                     {/* Section Header - Green Banner */}
                     <div className="bg-green-600 text-white px-4 sm:px-6 py-4">

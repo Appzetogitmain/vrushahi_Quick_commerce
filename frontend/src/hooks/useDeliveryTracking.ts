@@ -130,7 +130,7 @@ export const useDeliveryTracking = (orderId: string | undefined) => {
             }))
         })
 
-        for (const event of ['rider-arrived', 'order-status-updated', 'order-cancelled']) {
+        for (const event of ['rider-arrived', 'order-status-updated', 'order-cancelled', 'return-otp-sent']) {
             socket.on(event, () => {
                 setTrackingData(prev => ({ ...prev, changes: prev.changes + 1 }))
             })

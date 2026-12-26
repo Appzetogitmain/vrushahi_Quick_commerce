@@ -9,6 +9,7 @@ import {
   validateImageFile,
   createImagePreview,
 } from "../../../utils/imageUpload";
+import { parseBannerLink } from "../../../utils/bannerLink";
 
 interface BannerFormModalProps {
   isOpen: boolean;
@@ -60,8 +61,9 @@ export default function BannerFormModal({
           isActive: true,
         });
         setImagePreview("");
-        setImageFile(null);
       }
+      // Otherwise a picture picked for one banner is saved on the next one edited
+      setImageFile(null);
       setErrors({});
     }
   }, [isOpen, mode, banner]);
@@ -106,6 +108,8 @@ export default function BannerFormModal({
     const newErrors: Record<string, string> = {};
     if (!formData.title.trim()) newErrors.title = "Title is required";
     if (!formData.image && !imageFile) newErrors.image = "Image is required";
+    if (formData.link?.trim() && !parseBannerLink(formData.link))
+      newErrors.link = "Enter a full page link, e.g. https://vrumarket.com/product/...";
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -275,9 +279,16 @@ export default function BannerFormModal({
                   onChange={(e) =>
                     setFormData({ ...formData, link: e.target.value })
                   }
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-4 focus:ring-green-100 focus:border-green-500 outline-none transition-all"
-                  placeholder="/category/grocery"
+                  className={`w-full px-4 py-2.5 bg-gray-50 border ${errors.link ? "border-red-300 ring-red-100" : "border-gray-200 ring-green-100"} rounded-xl focus:ring-4 focus:border-green-500 outline-none transition-all`}
+                  placeholder="https://vrumarket.com/product/..."
                 />
+                {errors.link ? (
+                  <p className="mt-1 text-sm text-red-500">{errors.link}</p>
+                ) : (
+                  <p className="mt-1 text-xs text-gray-500">
+                    Open the product or category on the website, copy its link and paste it here.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-sm font-semibold text-gray-700 mb-1">

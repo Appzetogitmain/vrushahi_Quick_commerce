@@ -209,14 +209,8 @@ export const getAllOrders = async (
  */
 export const getOrdersByStatus = async (
   status: string,
-  params?: { page?: number; limit?: number }
-): Promise<ApiResponse<Order[]>> => {
-  const response = await api.get<ApiResponse<Order[]>>(
-    `/admin/orders/status/${status}`,
-    { params }
-  );
-  return response.data;
-};
+  params?: Omit<GetOrdersParams, "status">
+): Promise<ApiResponse<Order[]>> => getAllOrders({ ...params, status });
 
 /**
  * Get order by ID

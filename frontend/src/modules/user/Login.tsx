@@ -20,7 +20,7 @@ export default function Login() {
   const [showOTP, setShowOTP] = useState(false);
   const [sessionId, setSessionId] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => sessionStorage.getItem('loginNotice') || '');
   const [showPolicy, setShowPolicy] = useState(false);
   const [resendTimer, setResendTimer] = useState(0);
   // New users: after OTP verification we ask for their name (email optional)
@@ -45,6 +45,10 @@ export default function Login() {
       });
     }, 350);
   };
+
+  useEffect(() => {
+    sessionStorage.removeItem('loginNotice');
+  }, []);
 
   useEffect(() => {
     let interval: NodeJS.Timeout;

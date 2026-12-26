@@ -1,7 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { getImageUrl } from "../../../services/api/uploadService";
 import { motion, AnimatePresence } from "framer-motion";
 import { Link } from "react-router-dom";
+import { parseBannerLink } from "../../../utils/bannerLink";
 
 interface Banner {
   _id: string;
@@ -17,6 +18,7 @@ interface HomeBannerCarouselProps {
 
 const HomeBannerCarousel = ({ banners }: HomeBannerCarouselProps) => {
   const [currentSlide, setCurrentSlide] = useState(0);
+  const wasDragged = useRef(false);
 
   useEffect(() => {
     if (banners.length <= 1) return;
@@ -29,6 +31,20 @@ const HomeBannerCarousel = ({ banners }: HomeBannerCarouselProps) => {
   }, [banners.length]);
 
   if (!banners || banners.length === 0) return null;
+
+  const banner = banners[currentSlide];
+  const link = parseBannerLink(banner.link);
+  const picture = (
+    <>
+      <img
+        src={getImageUrl(banner.image)}
+        alt={banner.title}
+        draggable={false}
+        className="w-full h-full object-cover"
+      />
+      <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent pointer-events-none" />
+    </>
+  );
 
   return (
     <div className="w-full px-4 md:px-6 lg:px-8 mt-4 md:mt-2">
@@ -43,6 +59,16 @@ const HomeBannerCarousel = ({ banners }: HomeBannerCarouselProps) => {
             drag="x"
             dragConstraints={{ left: 0, right: 0 }}
             dragElastic={0.2}
+            onPointerDownCapture={() => {
+              wasDragged.current = false;
+            }}
+            onDragStart={() => {
+              wasDragged.current = true;
+            }}
+            onClickCapture={(e) => {
+              // A swipe only changes the slide, it must not open the link
+              if (wasDragged.current) e.preventDefault();
+            }}
             onDragEnd={(e, { offset }) => {
               if (offset.x < -50) {
                 // Swipe Left - Next Slide
@@ -53,16 +79,17 @@ const HomeBannerCarousel = ({ banners }: HomeBannerCarouselProps) => {
               }
             }}
             className="absolute inset-0 z-0">
-            <Link
-              to={banners[currentSlide].link}
-              className="block w-full h-full">
-              <img
-                src={getImageUrl(banners[currentSlide].image)}
-                alt={banners[currentSlide].title}
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent pointer-events-none" />
-            </Link>
+            {link?.type === "internal" ? (
+              <Link to={link.to} draggable={false} className="block w-full h-full">
+                {picture}
+              </Link>
+            ) : link ? (
+              <a href={link.to} draggable={false} className="block w-full h-full">
+                {picture}
+              </a>
+            ) : (
+              picture
+            )}
           </motion.div>
         </AnimatePresence>
 
@@ -124,6 +151,14 @@ const HomeBannerCarousel = ({ banners }: HomeBannerCarouselProps) => {
           </>
         )}
       </div>
+
+      {/* Below the picture, because banner pictures usually contain text themselves.
+          The row stays when a slide has no title, so the page doesn't jump. */}
+      {banners.some((b) => b.title) && (
+        <h2 className="mt-2 md:mt-3 min-h-6 md:min-h-8 px-1 text-base md:text-2xl font-bold text-neutral-800 leading-6 md:leading-8 truncate">
+          {banner.title}
+        </h2>
+      )}
     </div>
   );
 };

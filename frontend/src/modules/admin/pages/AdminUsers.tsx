@@ -141,6 +141,7 @@ export default function AdminUsers() {
     const startIndex = (currentPage - 1) * entriesPerPage;
 
     const handleStatusChange = async (userId: string, newStatus: 'Active' | 'Inactive') => {
+        if (newStatus === 'Inactive' && !window.confirm('Suspend this user? They will be logged out and cannot log in or place orders until you activate them again.')) return;
         try {
             const response = await updateUserStatus(userId, newStatus);
 
@@ -152,7 +153,7 @@ export default function AdminUsers() {
                 // Show success message (can be replaced with toast notification)
                 setError('');
                 setTimeout(() => {
-                    alert(`User status updated to ${newStatus} successfully!`);
+                    alert(newStatus === 'Inactive' ? 'User suspended successfully!' : 'User activated successfully!');
                 }, 100);
             } else {
                 alert('Failed to update user status: ' + (response.message || 'Unknown error'));
@@ -350,7 +351,7 @@ export default function AdminUsers() {
                                                         ? 'bg-red-100 text-red-800'
                                                         : 'bg-yellow-100 text-yellow-800'
                                                     }`}>
-                                                    {user.status}
+                                                    {user.status === 'Inactive' ? 'Suspended' : user.status}
                                                 </span>
                                             </td>
                                             <td className="p-4 align-middle">{user.refCode || '-'}</td>

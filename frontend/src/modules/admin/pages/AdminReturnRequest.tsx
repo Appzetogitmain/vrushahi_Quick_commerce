@@ -9,6 +9,7 @@ import {
 import { getAssignableReturnRiders, type AssignableRiders } from "../../../services/api/admin/adminOrderService";
 import ReturnImage from "../../../components/ReturnImage";
 import { getImageUrl } from "../../../services/api/uploadService";
+import SellerFilterSelect from "../components/SellerFilterSelect";
 import { useAuth } from "../../../context/AuthContext";
 import { getOrderNumber, shortId } from "../../../utils/displayId";
 
@@ -16,7 +17,7 @@ export default function AdminReturnRequest() {
   const { isAuthenticated, token } = useAuth();
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const [selectedSeller, setSelectedSeller] = useState("all");
+  const [selectedSeller, setSelectedSeller] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [entriesPerPage, setEntriesPerPage] = useState(10);
   const [searchTerm, setSearchTerm] = useState("");
@@ -65,6 +66,10 @@ export default function AdminReturnRequest() {
           params.status = selectedStatus;
         }
 
+        if (selectedSeller) {
+          params.seller = selectedSeller;
+        }
+
         if (searchTerm) {
           params.search = searchTerm;
         }
@@ -94,6 +99,7 @@ export default function AdminReturnRequest() {
     currentPage,
     entriesPerPage,
     selectedStatus,
+    selectedSeller,
     searchTerm,
   ]);
 
@@ -312,8 +318,6 @@ export default function AdminReturnRequest() {
     setToDate("");
   };
 
-  const sellers = ["All Seller", "Seller 1", "Seller 2", "Seller 3"];
-
   const statuses = [
     "All Status",
     "Pending",
@@ -430,21 +434,14 @@ export default function AdminReturnRequest() {
                 <label className="text-sm text-neutral-700 whitespace-nowrap">
                   Filter by Seller:
                 </label>
-                <select
+                <SellerFilterSelect
                   value={selectedSeller}
-                  onChange={(e) => {
-                    setSelectedSeller(e.target.value);
+                  onChange={(id) => {
+                    setSelectedSeller(id);
                     setCurrentPage(1);
                   }}
-                  className="px-3 py-2 border border-neutral-300 rounded text-sm bg-white focus:outline-none focus:ring-1 focus:ring-green-500 focus:border-green-500 min-w-[130px]">
-                  {sellers.map((seller) => (
-                    <option
-                      key={seller}
-                      value={seller === "All Seller" ? "all" : seller}>
-                      {seller}
-                    </option>
-                  ))}
-                </select>
+                  className="px-3 py-2 border border-neutral-300 rounded text-sm bg-white focus:outline-none focus:ring-1 focus:ring-green-500 focus:border-green-500 min-w-[130px]"
+                />
               </div>
 
               {/* Filter by Status */}

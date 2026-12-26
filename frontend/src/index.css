@@ -48,7 +48,8 @@
      the page, because sticky headers do not stick to this app's page scroll. */
   .app-screen {
     position: fixed;
-    top: env(safe-area-inset-top, 0px);
+    /* less the space the mobile app already leaves itself (see nativeStatusBar.ts) */
+    top: max(0px, calc(env(safe-area-inset-top, 0px) - var(--native-top-space, 0px)));
     right: 0;
     bottom: env(safe-area-inset-bottom, 0px);
     left: 0;

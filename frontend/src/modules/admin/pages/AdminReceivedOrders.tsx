@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { getOrdersByStatus, type Order } from '../../../services/api/admin/adminOrderService';
 import { useAuth } from '../../../context/AuthContext';
+import SellerFilterSelect from '../components/SellerFilterSelect';
 
 type SortField = 'orderId' | 'customerDetails' | 'address' | 'orderDate' | 'status' | 'deliveryBoyStatus' | 'amount';
 type SortDirection = 'asc' | 'desc';
@@ -10,7 +11,7 @@ export default function AdminReceivedOrders() {
   const { isAuthenticated, token } = useAuth();
   const [orders, setOrders] = useState<Order[]>([]);
   const [dateRange, setDateRange] = useState('');
-  const [seller, setSeller] = useState('All Sellers');
+  const [seller, setSeller] = useState("");
   const [status, setStatus] = useState('Received');
   const [entriesPerPage, setEntriesPerPage] = useState('10');
   const [searchQuery, setSearchQuery] = useState('');
@@ -55,6 +56,10 @@ export default function AdminReceivedOrders() {
           params.dateTo = dateTo;
         }
 
+        if (seller) {
+          params.seller = seller;
+        }
+
         const response = await getOrdersByStatus('Received', params);
         if (response.success) {
           setOrders(response.data);
@@ -79,7 +84,7 @@ export default function AdminReceivedOrders() {
     };
 
     fetchOrders();
-  }, [isAuthenticated, token, currentPage, entriesPerPage, searchQuery, dateRange]);
+  }, [isAuthenticated, token, currentPage, entriesPerPage, searchQuery, seller, dateRange]);
 
   const handleClearDate = () => {
     setDateRange('');
@@ -350,19 +355,14 @@ export default function AdminReceivedOrders() {
                 <label className="text-xs sm:text-sm font-medium text-neutral-700 whitespace-nowrap">
                   Sellers
                 </label>
-                <select
+                <SellerFilterSelect
                   value={seller}
-                  onChange={(e) => {
-                    setSeller(e.target.value);
+                  onChange={(id) => {
+                    setSeller(id);
                     setCurrentPage(1);
                   }}
                   className="w-full sm:w-auto px-3 py-2 border border-neutral-300 rounded text-xs sm:text-sm text-neutral-900 bg-white focus:outline-none focus:ring-1 focus:ring-green-500 focus:border-green-500"
-                >
-                  <option>All Sellers</option>
-                  <option>Seller 1</option>
-                  <option>Seller 2</option>
-                  <option>Seller 3</option>
-                </select>
+                />
               </div>
 
               {/* Status Filter */}

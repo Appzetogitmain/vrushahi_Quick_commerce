@@ -7,6 +7,7 @@ import {
 } from "../../../services/otpService";
 import { generateToken } from "../../../services/jwtService";
 import { asyncHandler } from "../../../utils/asyncHandler";
+import { CUSTOMER_SUSPENDED } from "../../../middleware/auth";
 
 /**
  * Send SMS OTP to customer mobile number
@@ -20,6 +21,10 @@ export const sendSmsOtp = asyncHandler(async (req: Request, res: Response) => {
       success: false,
       message: "Valid 10-digit mobile number is required",
     });
+  }
+
+  if (await Customer.exists({ phone: mobile, status: "Inactive" })) {
+    return res.status(403).json(CUSTOMER_SUSPENDED);
   }
 
   // Send SMS OTP - no need to check if customer exists
@@ -74,6 +79,10 @@ export const verifySmsOtp = asyncHandler(async (req: Request, res: Response) => 
   // Find or create customer
   let customer = await Customer.findOne({ phone: mobile });
   let isNewUser = false;
+
+  if (customer?.status === "Inactive") {
+    return res.status(403).json(CUSTOMER_SUSPENDED);
+  }
 
   if (!customer) {
     // Auto-create new customer. Name is a placeholder until the user fills it

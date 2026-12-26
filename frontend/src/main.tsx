@@ -4,6 +4,7 @@ import App from './App.tsx'
 import './index.css'
 import './styles/anti-flash.css'
 import { reloadForNewVersion } from './utils/chunkReload'
+import { trackNativeStatusBar } from './utils/nativeStatusBar'
 
 // Vite fires this when a lazy chunk 404s (stale tab after a deploy)
 window.addEventListener('vite:preloadError', (event) => {
@@ -22,6 +23,7 @@ const isAndroidWebView =
   (/; wv\)/.test(navigator.userAgent) || 'flutter_inappwebview' in window);
 if (isAndroidWebView) {
   document.documentElement.style.setProperty('--status-bar-fallback', '40px');
+  trackNativeStatusBar();
 }
 
 const rootElement = document.getElementById('root');

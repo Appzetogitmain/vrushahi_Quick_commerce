@@ -1541,7 +1541,21 @@ export default function OrderDetail() {
       <div className="max-w-2xl mx-auto">
         {/* Scrollable Content */}
         <div className="px-4 py-6 space-y-6 pb-32">
-          
+          {/* The rider asked for the OTP to collect a returned product */}
+          {order?.items?.filter((item: any) => item.returnInfo?.pickupOtp).map((item: any) => (
+            <div key={item._id} className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-amber-900">Return pickup OTP</h3>
+                <p className="text-xs text-amber-800 mt-1 break-words">
+                  Share this with the delivery partner only when you hand over {item.productName || "the product"}.
+                </p>
+              </div>
+              <span className="shrink-0 rounded-xl border-2 border-dashed border-amber-400 bg-white px-4 py-2 font-mono text-2xl font-black tracking-[0.2em] text-amber-900">
+                {item.returnInfo.pickupOtp}
+              </span>
+            </div>
+          ))}
+
           {/* Active Order Live Tracking Components */}
           {!showConfirmation && !["Delivered", "Cancelled", "Rejected", "Returned"].includes(orderStatus) && !orderStatus?.startsWith("Return") && (
             <motion.div 

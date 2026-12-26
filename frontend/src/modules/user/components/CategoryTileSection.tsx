@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { motion } from "framer-motion";
 import { Link, useNavigate } from "react-router-dom";
 import { getImageUrl } from "../../../services/api/uploadService";
@@ -27,6 +28,33 @@ interface CategoryTileSectionProps {
   backgroundImage?: string;
   backgroundColor?: string;
   titleColor?: string;
+}
+
+/** Up to 4 product images; ones that fail to load are left out */
+function TileImageGrid({ images, name }: { images: string[]; name: string }) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const shown = images.filter((img) => img && !failed.includes(img));
+
+  if (shown.length === 0) {
+    return (
+      <div className="w-full h-full flex items-center justify-center text-3xl text-neutral-300">
+        {name.charAt(0)}
+      </div>
+    );
+  }
+  return (
+    <div className={`w-full h-full grid gap-0.5 p-0.5 ${shown.length > 1 ? "grid-cols-2" : ""} ${shown.length > 2 ? "grid-rows-2" : ""}`}>
+      {shown.map((img, idx) => (
+        <img
+          key={idx}
+          src={getImageUrl(img)}
+          alt=""
+          className="w-full h-full min-h-0 object-contain bg-white rounded-sm"
+          onError={() => setFailed((prev) => [...prev, img])}
+        />
+      ))}
+    </div>
+  );
 }
 
 export default function CategoryTileSection({
@@ -233,29 +261,7 @@ export default function CategoryTileSection({
                     {hasImages ? (
                       showProductCount ? (
                         // Bestsellers: 2x2 grid
-                        <div className="w-full h-full grid grid-cols-2 gap-0.5 p-0.5">
-                          {images.slice(0, 4).map((img, idx) =>
-                            img ? (
-                              <img
-                                key={idx}
-                                src={getImageUrl(img)}
-                                alt=""
-                                className="w-full h-full object-contain bg-white rounded-sm"
-                                onError={(e) => {
-                                  // Hide broken image
-                                  const target = e.target as HTMLImageElement;
-                                  target.style.display = 'none';
-                                }}
-                              />
-                            ) : (
-                              <div
-                                key={idx}
-                                className="w-full h-full bg-neutral-200 rounded-sm flex items-center justify-center text-xs text-neutral-400">
-                                {idx + 1}
-                              </div>
-                            )
-                          )}
-                        </div>
+                        <TileImageGrid images={images.slice(0, 4) as string[]} name={tile.name} />
                       ) : (
                         // Other sections: Single image - use contain to show full image without cropping
                         <img
@@ -281,7 +287,7 @@ export default function CategoryTileSection({
                   </div>
 
                   {/* Product count - shown first (only for bestsellers) */}
-                  {showProductCount && tile.productCount && (
+                  {showProductCount && !!tile.productCount && (
                     <div className="mb-1.5 flex justify-center">
                       <span className="inline-block bg-neutral-100 text-neutral-600 text-[10px] font-medium px-2 py-0.5 rounded-full leading-tight">
                         +{tile.productCount} more

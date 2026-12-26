@@ -6,6 +6,7 @@ import {
   type Order,
 } from "../../../services/api/admin/adminOrderService";
 import { useAuth } from "../../../context/AuthContext";
+import SellerFilterSelect from "../components/SellerFilterSelect";
 import {
   GATEWAY_REFUND_LABELS,
   getMainOrderNumber,
@@ -26,6 +27,7 @@ export default function AdminPendingRefundOrders() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [view, setView] = useState<"Pending" | "Refunded">("Pending");
   const [dateRange, setDateRange] = useState("");
+  const [seller, setSeller] = useState("");
   const [entriesPerPage, setEntriesPerPage] = useState("10");
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -74,6 +76,10 @@ export default function AdminPendingRefundOrders() {
         params.dateTo = dateTo;
       }
 
+      if (seller) {
+        params.seller = seller;
+      }
+
       const response = await getAllOrders(params);
       if (response.success) {
         setOrders(response.data);
@@ -94,7 +100,7 @@ export default function AdminPendingRefundOrders() {
 
   useEffect(() => {
     fetchOrders();
-  }, [isAuthenticated, token, currentPage, entriesPerPage, searchQuery, dateRange, view]);
+  }, [isAuthenticated, token, currentPage, entriesPerPage, searchQuery, seller, dateRange, view]);
 
   const handleClearDate = () => {
     setDateRange("");
@@ -286,6 +292,21 @@ export default function AdminPendingRefundOrders() {
                     </button>
                   )}
                 </div>
+              </div>
+
+              {/* Sellers Filter */}
+              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 w-full lg:w-auto">
+                <label className="text-xs sm:text-sm font-medium text-neutral-700 whitespace-nowrap">
+                  Sellers
+                </label>
+                <SellerFilterSelect
+                  value={seller}
+                  onChange={(id) => {
+                    setSeller(id);
+                    setCurrentPage(1);
+                  }}
+                  className="w-full sm:w-auto px-3 py-2 border border-neutral-300 rounded text-xs sm:text-sm text-neutral-900 bg-white focus:outline-none"
+                />
               </div>
 
               {/* Entries Limit */}

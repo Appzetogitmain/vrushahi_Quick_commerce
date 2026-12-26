@@ -16,6 +16,12 @@ declare global {
 
 // edndgvoercnewrecc
 
+export const CUSTOMER_SUSPENDED = {
+  success: false,
+  code: 'ACCOUNT_SUSPENDED',
+  message: 'Your account has been suspended. Please contact support.',
+};
+
 /**
  * Authenticate user by verifying JWT token
  */
@@ -45,6 +51,12 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
             success: false,
             message: 'Your account has been deleted or deactivated',
           });
+          return;
+        }
+        // A payment already made must still be confirmed, or the money is taken without an order
+        const isPaymentCheck = /\/payments?\/verify\/?(\?|$)/.test(req.originalUrl);
+        if (customer.status === 'Inactive' && !isPaymentCheck) {
+          res.status(401).json(CUSTOMER_SUSPENDED);
           return;
         }
       }

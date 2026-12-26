@@ -5,6 +5,7 @@ import {
   type Order,
 } from "../../../services/api/admin/adminOrderService";
 import { useAuth } from "../../../context/AuthContext";
+import SellerFilterSelect from '../components/SellerFilterSelect';
 
 type SortField =
   | "orderId"
@@ -21,7 +22,7 @@ export default function AdminShippedOrders() {
   const { isAuthenticated, token } = useAuth();
   const [orders, setOrders] = useState<Order[]>([]);
   const [dateRange, setDateRange] = useState("");
-  const [seller, setSeller] = useState("All Sellers");
+  const [seller, setSeller] = useState("");
   const [status, setStatus] = useState("Shipped");
   const [entriesPerPage, setEntriesPerPage] = useState("10");
   const [searchQuery, setSearchQuery] = useState("");
@@ -68,6 +69,10 @@ export default function AdminShippedOrders() {
           params.dateTo = dateTo;
         }
 
+        if (seller) {
+          params.seller = seller;
+        }
+
         const response = await getOrdersByStatus("Shipped", params);
         if (response.success) {
           setOrders(response.data);
@@ -103,6 +108,7 @@ export default function AdminShippedOrders() {
     currentPage,
     entriesPerPage,
     searchQuery,
+    seller,
     dateRange,
   ]);
 
@@ -380,18 +386,14 @@ export default function AdminShippedOrders() {
                 <label className="text-xs sm:text-sm font-medium text-neutral-700 whitespace-nowrap">
                   Sellers
                 </label>
-                <select
+                <SellerFilterSelect
                   value={seller}
-                  onChange={(e) => {
-                    setSeller(e.target.value);
+                  onChange={(id) => {
+                    setSeller(id);
                     setCurrentPage(1);
                   }}
-                  className="w-full sm:w-auto px-3 py-2 border border-neutral-300 rounded text-xs sm:text-sm text-neutral-900 bg-white focus:outline-none focus:ring-1 focus:ring-green-500 focus:border-green-500">
-                  <option>All Sellers</option>
-                  <option>Seller 1</option>
-                  <option>Seller 2</option>
-                  <option>Seller 3</option>
-                </select>
+                  className="w-full sm:w-auto px-3 py-2 border border-neutral-300 rounded text-xs sm:text-sm text-neutral-900 bg-white focus:outline-none focus:ring-1 focus:ring-green-500 focus:border-green-500"
+                />
               </div>
 
               {/* Status Filter */}

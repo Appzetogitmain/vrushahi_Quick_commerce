@@ -291,6 +291,25 @@ export default function Home() {
             </div>
           )}
 
+          {/* Bestseller cards created by the admin */}
+          {activeTab === "all" && isTabLoaded && homeData.bestsellers?.length > 0 && (
+            <div className="mt-6 md:mt-0 md:px-4 lg:px-8">
+              <CategoryTileSection
+                title="Bestsellers"
+                tiles={homeData.bestsellers.map((card: any) => ({
+                  id: card.id,
+                  categoryId: card.categoryId,
+                  name: card.name,
+                  productImages: card.productImages,
+                  // Products besides the 4 pictured ones
+                  productCount: Math.max(0, (card.productCount || 0) - 4),
+                }))}
+                columns={3}
+                showProductCount={true}
+              />
+            </div>
+          )}
+
           {/* Dynamic Home Sections */}
           {isTabLoaded && (activeTab === "all" || (homeData.homeSections && homeData.homeSections.length > 0)) && (
             <div className="md:px-4 lg:px-8">

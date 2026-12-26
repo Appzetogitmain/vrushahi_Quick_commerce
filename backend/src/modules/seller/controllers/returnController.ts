@@ -98,6 +98,7 @@ export const getReturnRequests = asyncHandler(
     }
 
     const returns = await Return.find(query)
+      .select('+sellerOtp')
       .populate({
         path: 'orderItem',
         select: 'productName productImage quantity unitPrice total sku variation product',
@@ -187,6 +188,8 @@ export const getReturnRequests = asyncHandler(
         riderImages: ret.riderImages || [],
         customerOtpVerified: ret.customerOtpVerified || false,
         sellerOtpVerified: ret.sellerOtpVerified || false,
+        // Set once the rider asks for it, until the product is handed over
+        handoverOtp: ret.sellerOtpVerified ? undefined : ret.sellerOtp,
         deliveryBoyName: ret.deliveryBoy ? ((ret.deliveryBoy as any).name === "undefined undefined" || !(ret.deliveryBoy as any).name ? "Not Assigned" : (ret.deliveryBoy as any).name) : "Not Assigned",
         assignedAt: ret.assignedAt,
         returnPickupFee: ret.returnPickupFee || defaultPickupFee,

@@ -11,7 +11,6 @@ import {
 } from '../../../services/api/delivery/deliveryService';
 import ReturnImage from '../../../components/ReturnImage';
 import { uploadImage } from '../../../services/api/uploadService';
-import { useDeliveryOrderNotifications } from '../../../hooks/useDeliveryOrderNotifications';
 
 export default function DeliveryReturnOrderDetail() {
   const { id } = useParams<{ id: string }>();
@@ -34,15 +33,15 @@ export default function DeliveryReturnOrderDetail() {
   const [riderImages, setRiderImages] = useState<string[]>([]);
   const [isUploading, setIsUploading] = useState(false);
 
-  // Socket for live OTP listening
-  const { socket } = useDeliveryOrderNotifications();
-
   const fetchDetails = async () => {
     try {
       setLoading(true);
       if (!id) return;
       const data = await getReturnPickupDetails(id);
       setReturnReq(data);
+      // Keep the OTP boxes after the page is reopened
+      setCustomerOtpSent(!!data.customerOtpSentAt);
+      setSellerOtpSent(!!data.sellerOtpSentAt);
       if (data.qcStatus) setQcStatus(data.qcStatus);
       if (data.qcNotes) setQcNotes(data.qcNotes);
       if (data.riderImages && data.riderImages.length > 0) {
@@ -58,30 +57,6 @@ export default function DeliveryReturnOrderDetail() {
   useEffect(() => {
     fetchDetails();
   }, [id]);
-
-  useEffect(() => {
-    if (!socket || !returnReq) return;
-
-    const handleCustOtp = (data: any) => {
-      if (data.returnId === id) {
-        setSuccessMsg(`Customer OTP sent successfully`);
-      }
-    };
-
-    const handleSellOtp = (data: any) => {
-      if (data.returnId === id) {
-        setSuccessMsg(`Seller OTP sent successfully`);
-      }
-    };
-
-    socket.on('return-otp-sent', handleCustOtp);
-    socket.on('return-handover-otp-sent', handleSellOtp);
-
-    return () => {
-      socket.off('return-otp-sent', handleCustOtp);
-      socket.off('return-handover-otp-sent', handleSellOtp);
-    };
-  }, [socket, returnReq, id]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -385,7 +360,7 @@ export default function DeliveryReturnOrderDetail() {
                   disabled={actionLoading}
                   className="w-full py-3 bg-amber-600 text-white rounded-lg text-sm font-bold hover:bg-amber-700 disabled:opacity-50 transition-colors"
                 >
-                  Send OTP to Customer
+                  {customerOtpSent ? 'Send OTP Again' : 'Send OTP to Customer'}
                 </button>
                 
                 {customerOtpSent && (
@@ -447,7 +422,7 @@ export default function DeliveryReturnOrderDetail() {
                   disabled={actionLoading}
                   className="w-full py-3 bg-blue-600 text-white rounded-lg text-sm font-bold hover:bg-blue-700 disabled:opacity-50 transition-colors"
                 >
-                  Send OTP to Seller
+                  {sellerOtpSent ? 'Send OTP Again' : 'Send OTP to Seller'}
                 </button>
                 
                 {sellerOtpSent && (

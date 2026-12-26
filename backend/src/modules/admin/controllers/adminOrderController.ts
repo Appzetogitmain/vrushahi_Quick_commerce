@@ -60,6 +60,10 @@ const withCategoryNames = async (orders: any[]) => {
   });
 };
 
+/** Limits of a day (YYYY-MM-DD) in India, so that the last day of a range is included */
+const startOfIndiaDay = (day: string) => new Date(`${day}T00:00:00+05:30`);
+const endOfIndiaDay = (day: string) => new Date(`${day}T23:59:59.999+05:30`);
+
 /**
  * Get all orders with filters
  */
@@ -87,8 +91,8 @@ export const getAllOrders = asyncHandler(
     if (adminRefundStatus) query.adminRefundStatus = adminRefundStatus;
     if (dateFrom || dateTo) {
       query.orderDate = {};
-      if (dateFrom) query.orderDate.$gte = new Date(dateFrom as string);
-      if (dateTo) query.orderDate.$lte = new Date(dateTo as string);
+      if (dateFrom) query.orderDate.$gte = startOfIndiaDay(dateFrom as string);
+      if (dateTo) query.orderDate.$lte = endOfIndiaDay(dateTo as string);
     }
     if (search) {
       query.$or = [
@@ -999,8 +1003,8 @@ export const exportOrders = asyncHandler(
     if (status) query.status = status;
     if (dateFrom || dateTo) {
       query.orderDate = {};
-      if (dateFrom) query.orderDate.$gte = new Date(dateFrom as string);
-      if (dateTo) query.orderDate.$lte = new Date(dateTo as string);
+      if (dateFrom) query.orderDate.$gte = startOfIndiaDay(dateFrom as string);
+      if (dateTo) query.orderDate.$lte = endOfIndiaDay(dateTo as string);
     }
 
     const orders = await Order.find(query)

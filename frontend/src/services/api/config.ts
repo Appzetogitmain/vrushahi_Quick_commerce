@@ -126,6 +126,10 @@ api.interceptors.response.use(
 
         localStorage.removeItem("authToken");
         localStorage.removeItem("userData");
+        if (error.response.data?.code === "ACCOUNT_SUSPENDED") {
+          // Shown on the login page, so the customer knows why they were signed out
+          sessionStorage.setItem("loginNotice", error.response.data.message);
+        }
         window.location.href = redirectPath;
       }
       // If no token was present, user is just browsing as guest - don't redirect

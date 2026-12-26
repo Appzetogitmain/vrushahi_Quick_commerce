@@ -53,9 +53,13 @@ export interface IReturn extends Document {
   qcStatus?: "Pending" | "Passed" | "Failed";
   qcNotes?: string;
   riderImages?: string[];
+  /** Told to the rider by the customer. Only loaded when selected with "+customerOtp" */
   customerOtp?: string;
+  customerOtpSentAt?: Date;
   customerOtpVerified?: boolean;
+  /** Told to the rider by the seller. Only loaded when selected with "+sellerOtp" */
   sellerOtp?: string;
+  sellerOtpSentAt?: Date;
   sellerOtpVerified?: boolean;
   returnPickupFee?: number;
   riderPayoutProcessed?: boolean;
@@ -203,14 +207,18 @@ const ReturnSchema = new Schema<IReturn>(
     },
     customerOtp: {
       type: String,
+      select: false,
     },
+    customerOtpSentAt: { type: Date },
     customerOtpVerified: {
       type: Boolean,
       default: false,
     },
     sellerOtp: {
       type: String,
+      select: false,
     },
+    sellerOtpSentAt: { type: Date },
     sellerOtpVerified: {
       type: Boolean,
       default: false,

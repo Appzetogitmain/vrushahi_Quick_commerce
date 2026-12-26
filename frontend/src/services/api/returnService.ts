@@ -26,6 +26,8 @@ export interface ReturnRequest {
   refundMethod?: string;
   images?: string[];
   bankDetails?: any;
+  /** OTP to tell the rider who brings the product back; set once the rider asks for it */
+  handoverOtp?: string;
 }
 
 export interface ReturnRequestDetail {
