@@ -3,6 +3,25 @@ import { asyncHandler } from "../../../utils/asyncHandler";
 import FAQ from "../../../models/FAQ";
 
 /**
+ * Active FAQs for one audience, in the order the admin added them. FAQs saved before
+ * the audience existed have no role; the admin page shows those as "All".
+ */
+export const findFAQsFor = (role: "Customer" | "Seller" | "Delivery Partner") =>
+    FAQ.find({ status: "Active", role: { $in: [role, "All", null] } } as any)
+        .sort({ order: 1, createdAt: 1, _id: 1 })
+        .lean();
+
+/** FAQ page of the customer or seller app */
+export const getFAQsFor = (role: "Customer" | "Seller") =>
+    asyncHandler(async (_req: Request, res: Response) => {
+        return res.status(200).json({
+            success: true,
+            message: "FAQs fetched successfully",
+            data: await findFAQsFor(role),
+        });
+    });
+
+/**
  * Get all FAQs
  */
 export const getFAQs = asyncHandler(async (req: Request, res: Response) => {
@@ -45,6 +64,7 @@ export const getFAQs = asyncHandler(async (req: Request, res: Response) => {
     const skip = (parseInt(page as string) - 1) * parseInt(limit as string);
     const sort: any = {};
     sort[sortBy as string] = sortOrder === "asc" ? 1 : -1;
+    sort._id = 1; // keeps pages stable when the sorted values are equal
 
     const [faqs, total] = await Promise.all([
         FAQ.find(query)

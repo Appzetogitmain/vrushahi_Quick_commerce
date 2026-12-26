@@ -24,7 +24,6 @@ import {
 } from "../../../utils/imageUpload";
 import { getImageUrl } from "../../../services/api/uploadService";
 import { useToast } from "../../../context/ToastContext";
-import { useNavigate } from "react-router-dom";
 import { useKeyboardOpen } from "../../../hooks/useKeyboardOpen";
 
 interface ProductWizardProps {
@@ -54,6 +53,7 @@ interface ProductWizardProps {
   onCreateCategory?: (name: string) => Promise<string | null>;
   onCreateSubcategory?: (name: string) => Promise<string | null>;
   isEdit?: boolean;
+  onCancel: () => void;
 }
 
 const ProductWizard: React.FC<ProductWizardProps> = ({
@@ -82,7 +82,8 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
   handleRemoveMainImage,
   onCreateCategory,
   onCreateSubcategory,
-  isEdit
+  isEdit,
+  onCancel
 }) => {
   const [currentStep, setCurrentStep] = useState(1);
   const [mode, setMode] = useState<"wizard" | "single">("wizard");
@@ -115,7 +116,6 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
   ];
 
   const { showToast } = useToast();
-  const navigate = useNavigate();
 
   const submitNewCategory = async () => {
     if (!onCreateCategory) return;
@@ -1160,7 +1160,7 @@ const ProductWizard: React.FC<ProductWizardProps> = ({
              <div className="flex justify-between md:justify-start md:space-x-2">
                <button
                  type="button"
-                 onClick={() => navigate('/seller/product/list')}
+                 onClick={onCancel}
                  className="flex items-center space-x-1 sm:space-x-2 py-2 sm:py-3 px-3 sm:px-6 rounded-xl font-bold transition-all text-rose-500 hover:bg-rose-50"
                  title="Discard changes and go back"
                >

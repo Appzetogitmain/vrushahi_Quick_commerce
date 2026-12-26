@@ -7,7 +7,6 @@ const router = Router();
 router.use(authenticate);
 router.use(requireUserType('Seller'));
 
-// Seller gets FAQs (internally faqController should support fetching only those matching role="Seller" or "All")
-router.get("/", faqController.getFAQs);
+router.get("/", faqController.getFAQsFor("Seller"));
 
 export default router;

@@ -8,7 +8,7 @@ const router = Router();
 
 // Public routes
 router.get("/", getHomeContent);
-router.get("/faqs", faqController.getFAQs);
+router.get("/faqs", faqController.getFAQsFor("Customer"));
 router.get("/settings", settingsController.getPublicAppSettings);
 router.get("/search", getGlobalSearch);
 

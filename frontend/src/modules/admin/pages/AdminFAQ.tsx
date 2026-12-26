@@ -16,6 +16,8 @@ export default function AdminFAQ() {
   const [faqAnswer, setFaqAnswer] = useState("");
   const [faqRole, setFaqRole] = useState<"All" | "Customer" | "Seller" | "Delivery Partner">("All");
   const [faqs, setFaqs] = useState<FAQ[]>([]);
+  const [total, setTotal] = useState(0);
+  const [reloadKey, setReloadKey] = useState(0);
   const [searchTerm, setSearchTerm] = useState("");
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
@@ -47,7 +49,11 @@ export default function AdminFAQ() {
         });
 
         if (response.success) {
+          const count = response.pagination?.total ?? response.data.length;
           setFaqs(response.data);
+          setTotal(count);
+          // The last FAQ of the last page was deleted
+          setCurrentPage((page) => Math.min(page, Math.max(1, Math.ceil(count / rowsPerPage))));
         } else {
           setError("Failed to load FAQs");
         }
@@ -71,15 +77,14 @@ export default function AdminFAQ() {
     rowsPerPage,
     sortColumn,
     sortDirection,
+    reloadKey,
   ]);
 
   // Note: Filtering is done server-side, so we just use the faqs as is
   const displayedFAQs = faqs;
 
-  // For pagination display (simplified - in real app, this would come from API)
-  const totalPages = Math.ceil(displayedFAQs.length / rowsPerPage);
+  const totalPages = Math.max(1, Math.ceil(total / rowsPerPage));
   const startIndex = (currentPage - 1) * rowsPerPage;
-  const endIndex = startIndex + rowsPerPage;
 
   const handleSort = (column: string) => {
     if (sortColumn === column) {
@@ -148,8 +153,14 @@ export default function AdminFAQ() {
         const response = await createFAQ(faqData);
 
         if (response.success) {
-          // Add to local state
-          setFaqs((prev) => [...prev, response.data]);
+          // New FAQs come last: open the page that has it
+          // (not "total": a search may be limiting the list)
+          const count = (await getFAQs({ limit: 1 })).pagination?.total ?? total + 1;
+          setSearchTerm("");
+          setSortColumn(null);
+          setSortDirection("asc");
+          setCurrentPage(Math.max(1, Math.ceil(count / rowsPerPage)));
+          setReloadKey((key) => key + 1);
           alert("FAQ added successfully!");
         } else {
           alert("Failed to add FAQ: " + (response.message || "Unknown error"));
@@ -188,8 +199,7 @@ export default function AdminFAQ() {
       const response = await deleteFAQ(id);
 
       if (response.success) {
-        // Remove from local state
-        setFaqs((prev) => prev.filter((faq) => faq._id !== id));
+        setReloadKey((key) => key + 1);
         alert("FAQ deleted successfully!");
 
         // Reset form if editing this FAQ
@@ -544,9 +554,8 @@ export default function AdminFAQ() {
             {/* Pagination Footer */}
             <div className="px-4 sm:px-6 py-3 border-t border-neutral-200 flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-0">
               <div className="text-xs sm:text-sm text-neutral-700">
-                Showing {startIndex + 1} to{" "}
-                {Math.min(endIndex, displayedFAQs.length)} of{" "}
-                {displayedFAQs.length} entries
+                Showing {total === 0 ? 0 : startIndex + 1} to{" "}
+                {startIndex + displayedFAQs.length} of {total} entries
               </div>
               <div className="flex items-center gap-2">
                 <button

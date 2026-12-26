@@ -3,7 +3,7 @@ import { Request, Response } from "express";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import Delivery from "../../../models/Delivery";
 import Order from "../../../models/Order";
-import FAQ from "../../../models/FAQ";
+import { findFAQsFor } from "../../admin/controllers/adminFAQController";
 import AppSettings from "../../../models/AppSettings";
 import mongoose from "mongoose";
 import Return from "../../../models/Return";
@@ -231,11 +231,7 @@ export const getDashboardStats = asyncHandler(async (req: Request, res: Response
  * Get Help & Support Data
  */
 export const getHelpSupport = asyncHandler(async (_req: Request, res: Response) => {
-    // Fetch dynamic FAQs where role is "Delivery Partner" or "All"
-    const faqItems = await FAQ.find({
-        status: "Active",
-        role: { $in: ["Delivery Partner", "All"] }
-    }).sort({ createdAt: -1 });
+    const faqItems = await findFAQsFor("Delivery Partner");
 
     const settings = await AppSettings.getSettings();
 

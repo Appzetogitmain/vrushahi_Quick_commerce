@@ -142,7 +142,7 @@ export default function FAQ() {
                     </button>
                     {isOpen && (
                       <div className="px-4 pb-4 pt-0">
-                        <p className="text-sm md:text-base text-neutral-600 leading-relaxed">
+                        <p className="text-sm md:text-base text-neutral-600 leading-relaxed whitespace-pre-line">
                           {item.answer}
                         </p>
                       </div>

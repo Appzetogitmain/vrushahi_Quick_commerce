@@ -39,6 +39,7 @@ export default function SellerAddProduct() {
   // Admins edit products on this page too, but only sellers may create
   // categories from here; admins have their own Category page.
   const isAdmin = useLocation().pathname.startsWith("/admin");
+  const listPath = isAdmin ? "/admin/product/list" : "/seller/product/list";
   const { showToast } = useToast();
   
   const [formData, setFormData] = useState({
@@ -633,7 +634,7 @@ export default function SellerAddProduct() {
       const res = id ? await updateProduct(id, productData) : await createProduct(productData);
       if (res.success) {
         showToast(id ? "Product updated!" : "Product published!", "success");
-        navigate("/seller/product/list");
+        navigate(listPath);
       } else {
         showToast(res.message, "error");
       }
@@ -693,6 +694,7 @@ export default function SellerAddProduct() {
         removeVariation={removeVariation}
         handleRemoveMainImage={handleRemoveMainImage}
         isEdit={!!id}
+        onCancel={() => navigate(listPath)}
       />
 
       <BulkUploadProductModal
@@ -701,7 +703,7 @@ export default function SellerAddProduct() {
         onSuccess={() => {
           setIsBulkUploadModalOpen(false);
           showToast("Products uploaded successfully!", "success");
-          navigate("/seller/product/list");
+          navigate(listPath);
         }}
       />
     </div>

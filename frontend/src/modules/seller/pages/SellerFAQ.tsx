@@ -16,8 +16,7 @@ export default function SellerFAQ() {
     try {
       setLoading(true);
       setError(null);
-      // Backend automatically handles role="Seller" or returns "All"
-      const response = await getSellerFAQs({ role: "Seller" });
+      const response = await getSellerFAQs();
       if (response.success) {
         setFaqs(response.data);
       } else {
