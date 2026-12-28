@@ -111,8 +111,8 @@ export const getOrders = asyncHandler(
       orderDate: order.orderDate.toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' }),
       status: order.status === 'On the way' ? 'On the way' : order.status,
       amount: sellerItemsByOrder[order._id.toString()] || 0,
-      customerName: (order.customer as any)?.name || order.customerName || '',
-      customerPhone: (order.customer as any)?.phone || order.customerPhone || '',
+      customerName: order.customerName || (order.customer as any)?.name || '',
+      customerPhone: order.customerPhone || (order.customer as any)?.phone || '',
       deliveryBoyName: (order.deliveryBoy as any)?.name || '',
     }));
 
@@ -261,9 +261,9 @@ export const getOrderById = asyncHandler(
       deliveryDate: order.estimatedDeliveryDate ? order.estimatedDeliveryDate.toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
       timeSlot: order.timeSlot || 'N/A',
       status: order.status === 'On the way' ? 'Out For Delivery' : order.status,
-      customerName: (order.customer as any)?.name || order.customerName || '',
+      customerName: order.customerName || (order.customer as any)?.name || '',
       customerEmail: (order.customer as any)?.email || order.customerEmail || '',
-      customerPhone: (order.customer as any)?.phone || order.customerPhone || '',
+      customerPhone: order.customerPhone || (order.customer as any)?.phone || '',
       deliveryBoyName: (order.deliveryBoy as any)?.name || '',
       deliveryBoyPhone: (order.deliveryBoy as any)?.mobile || '',
       items: formattedItems,

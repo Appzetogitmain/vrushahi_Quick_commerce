@@ -108,6 +108,9 @@ export function OrdersProvider({ children }: { children: ReactNode }) {
       // Construct payload
       const payload = {
         address: {
+          // Who receives the order
+          name: order.address.name,
+          phone: order.address.phone,
           address: order.address.street || order.address.address || "",
           city: order.address.city,
           state: order.address.state || "",

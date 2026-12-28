@@ -216,8 +216,8 @@ export default function DeliveryReturnOrderDetail() {
           <h3 className="font-bold text-neutral-900 border-b pb-2">Pickup Information</h3>
           <div>
             <p className="text-xs text-neutral-500">Customer</p>
-            <p className="font-semibold text-neutral-900">{customer.name || order.customerName}</p>
-            <p className="text-xs text-neutral-600">{customer.phone || order.customerPhone}</p>
+            <p className="font-semibold text-neutral-900">{order.customerName || customer.name}</p>
+            <p className="text-xs text-neutral-600">{order.customerPhone || customer.phone}</p>
           </div>
           <div>
             <p className="text-xs text-neutral-500">Pickup Address</p>

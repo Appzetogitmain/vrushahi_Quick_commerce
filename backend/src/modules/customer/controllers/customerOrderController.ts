@@ -174,12 +174,17 @@ export const createOrder = async (req: Request, res: Response) => {
             });
         }
 
+        // Whoever receives the order, as entered with the address. It can be someone else than
+        // the account holder, whose own details are used only when the address has none.
+        const receiverName = String(address.name || address.fullName || '').trim();
+        const receiverPhone = String(address.phone || '').replace(/\D/g, '').slice(-10);
+
         // Initialize Order first to get an ID
         const newOrder = new Order({
             customer: new mongoose.Types.ObjectId(userId),
-            customerName: customer.name,
+            customerName: receiverName || customer.name,
             customerEmail: customer.email && !/@(kosil|vrushahi)\.temp$/i.test(customer.email) ? customer.email : "",
-            customerPhone: customer.phone,
+            customerPhone: receiverPhone.length === 10 ? receiverPhone : customer.phone,
             deliveryAddress: {
                 address: address.address || address.street || 'N/A',
                 city: address.city || 'N/A',
