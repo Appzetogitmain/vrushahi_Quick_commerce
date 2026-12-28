@@ -3,7 +3,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Info } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { getSellerProfile, updateSellerProfile, sendDeleteOtp, deleteSellerAccount } from '../../../services/api/auth/sellerAuthService';
+import { getSellerProfile, updateSellerProfile, deleteSellerAccount } from '../../../services/api/auth/sellerAuthService';
 import { useAuth } from '../../../context/AuthContext';
 import { getCategories, Category } from '../../../services/api/categoryService';
 import { uploadImage, uploadDocument, getImageUrl } from '../../../services/api/uploadService';
@@ -70,41 +70,13 @@ const SellerAccountSettings = () => {
   const savedVerificationRef = useRef<Record<string, string>>({});
 
   // Delete Account States & Flow
-  const [deleteStep, setDeleteStep] = useState(0); // 0 = Closed, 1 = Warning, 2 = OTP Re-Auth, 3 = Confirmation Text
-  const [deleteOtp, setDeleteOtp] = useState('');
+  const [deleteStep, setDeleteStep] = useState(0); // 0 = Closed, 1 = Warning, 2 = Confirmation Text
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
-  const [otpSending, setOtpSending] = useState(false);
 
   const startDeleteFlow = () => {
     setDeleteStep(1);
-    setDeleteOtp('');
     setDeleteConfirmText('');
-  };
-
-  const handleSendDeleteOtp = async () => {
-    try {
-      setOtpSending(true);
-      const res = await sendDeleteOtp();
-      if (res.success) {
-        showToast(res.message || 'OTP sent successfully to registered number', 'success');
-        setDeleteStep(2);
-      } else {
-        showToast(res.message || 'Failed to send OTP', 'error');
-      }
-    } catch (err: any) {
-      showToast(err.response?.data?.message || 'Failed to send OTP', 'error');
-    } finally {
-      setOtpSending(false);
-    }
-  };
-
-  const handleVerifyOtpAndNext = () => {
-    if (!deleteOtp || !/^[0-9]{4}$/.test(deleteOtp)) {
-      showToast('Please enter a valid 4-digit verification OTP', 'error');
-      return;
-    }
-    setDeleteStep(3);
   };
 
   const handleConfirmDelete = async (e: React.FormEvent) => {
@@ -116,7 +88,7 @@ const SellerAccountSettings = () => {
 
     try {
       setDeleting(true);
-      const res = await deleteSellerAccount({ otp: deleteOtp, confirmText: 'DELETE' });
+      const res = await deleteSellerAccount({ confirmText: 'DELETE' });
       if (res.success) {
         showToast('Your seller account has been deleted successfully', 'success');
         setDeleteStep(0);
@@ -128,9 +100,6 @@ const SellerAccountSettings = () => {
     } catch (err: any) {
       const errMsg = err.response?.data?.message || 'Deletion failed';
       showToast(errMsg, 'error');
-      if (errMsg.toLowerCase().includes('otp')) {
-        setDeleteStep(2); // Send back to OTP step if OTP is invalid
-      }
     } finally {
       setDeleting(false);
     }
@@ -1309,64 +1278,16 @@ const SellerAccountSettings = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={handleSendDeleteOtp}
-                      disabled={otpSending}
+                      onClick={() => setDeleteStep(2)}
                       className="flex-1 py-3 rounded-xl bg-red-600 text-white font-bold text-xs hover:bg-red-700 transition-all shadow-md shadow-red-100 uppercase tracking-wider border-none cursor-pointer">
-                      {otpSending ? "Sending..." : "Continue"}
+                      Continue
                     </button>
                   </div>
                 </div>
               )}
 
-              {/* Step 2: OTP Verification */}
+              {/* Step 2: Explicit Text Confirmation */}
               {deleteStep === 2 && (
-                <div className="text-center animate-fadeIn">
-                  <div className="mx-auto mb-3.5 w-12 h-12 rounded-2xl bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-600">
-                    <svg viewBox="0 0 24 24" className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <rect x="5" y="11" width="14" height="11" rx="2" ry="2"/>
-                      <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-                    </svg>
-                  </div>
-                  <h3 className="text-lg font-bold text-neutral-900 mb-1.5">
-                    Security Verification
-                  </h3>
-                  <p className="text-[12px] text-neutral-500 mb-4 px-2 leading-relaxed">
-                    We've generated a secure verification code to confirm store ownership. Please enter the 4-digit code sent to your registered number.
-                  </p>
-
-                  <div className="max-w-xs mx-auto mb-4">
-                    <input
-                      type="text"
-                      maxLength={4}
-                      value={deleteOtp}
-                      onChange={(e) => setDeleteOtp(e.target.value.replace(/\D/g, ""))}
-                      placeholder="• • • •"
-                      className="w-full text-center tracking-[1.2em] font-mono text-lg rounded-xl border border-neutral-200 px-3 py-3 focus:outline-none focus:ring-2 focus:ring-teal-600/10 focus:border-teal-600 transition-all placeholder-neutral-300"
-                    />
-                    <p className="text-[10px] font-bold text-neutral-400 mt-2">
-                      (Local Dev Mode Code: <span className="text-teal-600 font-extrabold">1234</span>)
-                    </p>
-                  </div>
-
-                  <div className="flex gap-3 mt-5">
-                    <button
-                      type="button"
-                      onClick={() => setDeleteStep(1)}
-                      className="flex-1 py-3 rounded-xl border border-neutral-200 text-neutral-600 font-bold text-xs hover:bg-neutral-50 transition-all uppercase tracking-wider cursor-pointer">
-                      Back
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleVerifyOtpAndNext}
-                      className="flex-1 py-3 rounded-xl bg-teal-600 text-white font-bold text-xs hover:bg-teal-700 transition-all shadow-md shadow-teal-100 uppercase tracking-wider border-none cursor-pointer">
-                      Verify OTP
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Step 3: Explicit Text Confirmation */}
-              {deleteStep === 3 && (
                 <form onSubmit={handleConfirmDelete} className="text-center animate-fadeIn">
                   <div className="mx-auto mb-3.5 w-12 h-12 rounded-2xl bg-red-100 border border-red-200 flex items-center justify-center text-red-600">
                     <svg viewBox="0 0 24 24" className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1377,14 +1298,14 @@ const SellerAccountSettings = () => {
                     Final Confirmation
                   </h3>
                   <p className="text-[12px] text-neutral-500 mb-4 px-2 leading-relaxed">
-                    To completely finalize the soft-deletion process, please type <strong className="text-red-600 uppercase font-extrabold">DELETE</strong> below.
+                    To permanently delete your account, please type <strong className="text-red-600 uppercase font-extrabold">DELETE</strong> below.
                   </p>
 
                   <div className="max-w-xs mx-auto mb-4">
                     <input
                       type="text"
                       value={deleteConfirmText}
-                      onChange={(e) => setDeleteConfirmText(e.target.value)}
+                      onChange={(e) => setDeleteConfirmText(e.target.value.toUpperCase())}
                       placeholder="Type DELETE here"
                       className="w-full text-center uppercase font-bold text-xs rounded-xl border border-neutral-200 px-3 py-3 focus:outline-none focus:ring-2 focus:ring-red-600/10 focus:border-red-600 transition-all placeholder-neutral-300"
                     />
@@ -1394,7 +1315,7 @@ const SellerAccountSettings = () => {
                     <button
                       type="button"
                       disabled={deleting}
-                      onClick={() => setDeleteStep(2)}
+                      onClick={() => setDeleteStep(1)}
                       className="flex-1 py-3 rounded-xl border border-neutral-200 text-neutral-600 font-bold text-xs hover:bg-neutral-50 transition-all uppercase tracking-wider cursor-pointer">
                       Back
                     </button>

@@ -58,17 +58,9 @@ export const updateProfile = async (
 };
 
 /**
- * Send OTP for account deletion
- */
-export const sendDeleteOtp = async (): Promise<{ success: boolean; message: string; sessionId?: string }> => {
-  const response = await api.post<{ success: boolean; message: string; sessionId?: string }>('/customer/profile/delete-otp');
-  return response.data;
-};
-
-/**
  * Delete customer account securely
  */
-export const deleteAccount = async (data: { otp: string; confirmText: string }): Promise<{ success: boolean; message: string }> => {
+export const deleteAccount = async (data: { confirmText: string }): Promise<{ success: boolean; message: string }> => {
   const response = await api.delete<{ success: boolean; message: string }>('/customer/profile', { data });
   return response.data;
 };

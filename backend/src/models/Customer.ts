@@ -78,7 +78,9 @@ const CustomerSchema = new Schema<ICustomer>(
       unique: true,
       trim: true,
       validate: {
-        validator: function (v: string) {
+        validator: function (this: any, v: string) {
+          // A deleted account gives up its number, so that it can sign up again
+          if (this?.status === 'Deleted' && /^deleted_[0-9a-f]{24}$/.test(v)) return true;
           return /^[0-9]{10}$/.test(v);
         },
         message: 'Phone number must be 10 digits',

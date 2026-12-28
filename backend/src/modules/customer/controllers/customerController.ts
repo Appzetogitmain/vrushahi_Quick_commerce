@@ -1,12 +1,14 @@
 // @ts-nocheck
 import { Request, Response } from "express";
 import Customer from "../../../models/Customer";
+import Address from "../../../models/Address";
+import Order from "../../../models/Order";
+import Return from "../../../models/Return";
 import Policy from "../../../models/Policy";
 import AppSettings from "../../../models/AppSettings";
 import { getStatsOfCustomer } from "../../../services/orderStatsService";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import AuditLog from "../../../models/AuditLog";
-import { sendSmsOtp, verifySmsOtp } from "../../../services/otpService";
 
 // Older signups stored a fake "<mobile>@kosil.temp" email; never show it.
 const isPlaceholderEmail = (email?: string) =>
@@ -299,43 +301,11 @@ export const getAppConfig = asyncHandler(async (_req: Request, res: Response) =>
 });
 
 /**
- * Send OTP for customer account deletion
- */
-export const sendDeleteOtp = asyncHandler(async (req: Request, res: Response) => {
-  const userId = req.user?.userId;
-
-  if (!userId || (req as any).user?.userType !== "Customer") {
-    return res.status(401).json({
-      success: false,
-      message: "Unauthorized or not a customer",
-    });
-  }
-
-  const customer = await Customer.findById(userId);
-
-  if (!customer || customer.status === "Deleted") {
-    return res.status(404).json({
-      success: false,
-      message: "Customer not found",
-    });
-  }
-
-  // Generate and send OTP using the OTP service
-  const result = await sendSmsOtp(customer.phone, 'Customer');
-
-  return res.status(200).json({
-    success: true,
-    message: result.message,
-    sessionId: result.sessionId,
-  });
-});
-
-/**
  * Delete customer account (soft delete with data anonymization & session revocation)
  */
 export const deleteAccount = asyncHandler(async (req: Request, res: Response) => {
   const userId = req.user?.userId;
-  const { otp, confirmText } = req.body;
+  const { confirmText } = req.body;
 
   if (!userId || (req as any).user?.userType !== "Customer") {
     return res.status(401).json({
@@ -351,13 +321,6 @@ export const deleteAccount = asyncHandler(async (req: Request, res: Response) =>
     });
   }
 
-  if (!otp || !/^[0-9]{4}$/.test(otp)) {
-    return res.status(400).json({
-      success: false,
-      message: "Valid 4-digit OTP is required",
-    });
-  }
-
   const customer = await Customer.findById(userId);
 
   if (!customer || customer.status === "Deleted") {
@@ -367,55 +330,52 @@ export const deleteAccount = asyncHandler(async (req: Request, res: Response) =>
     });
   }
 
-  // Verify the OTP securely using SMS verification service
-  // Note: on localhost this securely checks the developer-configured '1234' bypass automatically
-  const isValid = await verifySmsOtp('DB_VERIFIED_' + customer.phone, otp, customer.phone, 'Customer');
-  if (!isValid) {
-    return res.status(401).json({
-      success: false,
-      message: "Invalid or expired OTP",
-    });
-  }
+  // Read before the account is anonymized
+  const auditDetails = {
+    reason: "User requested deletion",
+    registrationDate: customer.registrationDate,
+    ...(await getStatsOfCustomer(customer._id)),
+  };
 
-  const originalPhone = customer.phone;
-  const originalEmail = customer.email;
-
-  // Log the deletion activity for security audit
-  await AuditLog.create({
-    userId,
-    userType: "Customer",
-    action: "DELETE_ACCOUNT",
-    details: {
-      reason: "User requested deletion",
-      registrationDate: customer.registrationDate,
-      ...(await getStatsOfCustomer(customer._id)),
-    },
-    ipAddress: req.ip,
-    userAgent: req.headers["user-agent"],
-  });
+  // The admin pays manual refunds to these bank details, so keep them while one is due
+  const [refundDue, openReturn] = await Promise.all([
+    Order.exists({ customer: customer._id, adminRefundStatus: "Pending" }),
+    Return.exists({ customer: customer._id, status: { $in: ["Pending", "Approved", "Processing"] } }),
+  ]);
 
   // Soft delete and anonymize personal information
   customer.status = "Deleted";
   customer.deletedAt = new Date();
-  
-  // Anonymize key data while maintaining sparse index uniqueness rules
   customer.name = "Deleted User";
-  if (originalEmail) {
-    customer.email = `deleted_${customer._id}@deleted.com`;
-  }
-  customer.phone = `deleted_${originalPhone}_${Date.now()}`;
-  
-  // Clear address details, coordinates and notification tokens
+  // Unset rather than replaced: the unique index on email is sparse
+  customer.email = undefined;
+  customer.phone = `deleted_${customer._id}`;
+  customer.dateOfBirth = undefined;
   customer.address = undefined;
   customer.city = undefined;
   customer.state = undefined;
   customer.pincode = undefined;
   customer.latitude = undefined;
   customer.longitude = undefined;
+  customer.locationUpdatedAt = undefined;
   customer.fcmTokens = [];
   customer.fcmTokenMobile = [];
+  if (!refundDue && !openReturn) customer.bankDetails = undefined;
 
+  // Validated first, so that addresses are not removed from an account that stays
+  await customer.validate();
+  await Address.deleteMany({ customer: customer._id });
   await customer.save();
+
+  // The account is gone by now, so a problem with the log must not report a failure
+  await AuditLog.create({
+    userId,
+    userType: "Customer",
+    action: "DELETE_ACCOUNT",
+    details: auditDetails,
+    ipAddress: req.ip,
+    userAgent: req.headers["user-agent"],
+  }).catch((err) => console.error(`Account deletion of customer ${userId} not logged:`, err));
 
   return res.status(200).json({
     success: true,
