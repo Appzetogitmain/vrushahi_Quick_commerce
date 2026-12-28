@@ -11,6 +11,21 @@ import { calculateProductPrice } from '../../utils/priceUtils';
 import GoogleMapsLocationPicker from '../../components/GoogleMapsLocationPicker';
 import { GOOGLE_MAPS_LOADER_OPTIONS } from '../../utils/googleMapsLoader';
 
+/** Splits a saved "Flat, Street" line for the form. The street keeps everything after the flat, commas included. */
+const splitAddressLine = (line = ''): { flat: string; street: string } => {
+  const comma = line.indexOf(', ');
+  return comma === -1
+    ? { flat: '', street: line }
+    : { flat: line.slice(0, comma), street: line.slice(comma + 2) };
+};
+
+/** The street of an address being edited is its whole saved line, so it can include the flat */
+const getEditedLines = (edited?: OrderAddress): { flat: string; street: string } => {
+  const flat = edited?.flat || '';
+  const street = edited?.street || '';
+  return !flat || street === flat || street.startsWith(`${flat}, `) ? splitAddressLine(street) : { flat, street };
+};
+
 export default function CheckoutAddress() {
   const { config: appConfig } = useAppConfig();
   const { cart } = useCart();
@@ -23,14 +38,15 @@ export default function CheckoutAddress() {
   const editAddress = (location.state as any)?.editAddress as OrderAddress | undefined;
   // A Buy Now checkout must get its item back after the address is saved
   const buyNowItem = (location.state as any)?.buyNowItem;
+  // Opened from the saved addresses list, not while checking out
+  const fromAddressBook = (location.state as any)?.fromAddressBook === true;
   const isNew = (location.state as any)?.isNew !== false && !editAddress;
 
   const [savedAddresses, setSavedAddresses] = useState<Address[]>([]);
   const [address, setAddress] = useState<OrderAddress>({
     name: editAddress?.name || '',
     phone: editAddress?.phone || '',
-    flat: editAddress?.flat || '',
-    street: editAddress?.street || '',
+    ...getEditedLines(editAddress),
     city: editAddress?.city || '',
     pincode: editAddress?.pincode || '',
     state: editAddress?.state || '',
@@ -64,12 +80,10 @@ export default function CheckoutAddress() {
             if (!editAddress && !isNew) {
               const homeAddr = response.data.find(a => a.type === 'Home');
               if (homeAddr) {
-                const parts = homeAddr.address.split(', ');
                 setAddress({
                   name: homeAddr.fullName,
                   phone: homeAddr.phone,
-                  flat: parts[0] || '',
-                  street: parts[1] || '',
+                  ...splitAddressLine(homeAddr.address),
                   city: homeAddr.city,
                   state: homeAddr.state || '',
                   pincode: homeAddr.pincode,
@@ -96,8 +110,7 @@ export default function CheckoutAddress() {
       setAddress({
         name: editAddress.name || '',
         phone: editAddress.phone || '',
-        flat: editAddress.flat || '',
-        street: editAddress.street || '',
+        ...getEditedLines(editAddress),
         city: editAddress.city || '',
         pincode: editAddress.pincode || '',
         state: editAddress.state || '',
@@ -214,15 +227,22 @@ export default function CheckoutAddress() {
         await addAddress(payload);
       }
 
-      // Show success feedback logic if needed or just navigate
+      if (fromAddressBook) {
+        showToast('Address saved successfully', 'success');
+        navigate(-1);
+        return;
+      }
+
+      // Without anything to check out, checkout would only say that the cart is empty
+      const hasItems = !!buyNowItem || (cart?.items?.length || 0) > 0;
       setTimeout(() => {
         setIsSaving(false);
-        navigate('/checkout', { replace: true, state: buyNowItem ? { buyNowItem } : null });
+        navigate(hasItems ? '/checkout' : '/address-book', { replace: true, state: buyNowItem ? { buyNowItem } : null });
       }, 500);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error saving address:', error);
       setIsSaving(false);
-      // Show error toast
+      showToast(error?.message || 'Could not save the address. Please try again.', 'error');
     }
   };
 

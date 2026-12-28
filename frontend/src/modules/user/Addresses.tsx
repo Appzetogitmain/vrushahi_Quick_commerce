@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getAddresses, deleteAddress, Address } from '../../services/api/customerAddressService';
+import { getAddresses, deleteAddress, toEditAddress, Address } from '../../services/api/customerAddressService';
 import Button from '../../components/ui/button';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -63,7 +63,7 @@ export default function Addresses() {
                     <h1 className="text-sm font-bold text-neutral-900 tracking-tight">Saved Addresses</h1>
                 </div>
                 <Button
-                    onClick={() => navigate('/checkout/address')}
+                    onClick={() => navigate('/checkout/address', { state: { isNew: true, fromAddressBook: true } })}
                     className="bg-[#ff3269] text-white rounded-xl text-xs font-bold px-4 py-2 hover:bg-[#ff1f5a] shadow-lg shadow-pink-100 transition-all active:scale-95 border-none"
                 >
                     ADD NEW
@@ -113,7 +113,9 @@ export default function Addresses() {
                                     >
                                         Delete
                                     </button>
-                                    <button className="text-xs font-bold text-purple-600 hover:text-purple-700 uppercase tracking-widest transition-colors">
+                                    <button
+                                        onClick={() => navigate('/checkout/address', { state: { editAddress: toEditAddress(addr), fromAddressBook: true } })}
+                                        className="text-xs font-bold text-purple-600 hover:text-purple-700 uppercase tracking-widest transition-colors">
                                         Edit
                                     </button>
                                 </div>
@@ -126,7 +128,7 @@ export default function Addresses() {
                         <h2 className="text-lg font-bold text-neutral-900 mb-2">No saved addresses</h2>
                         <p className="text-sm mb-6">Add an address to start ordering</p>
                         <Button
-                            onClick={() => navigate('/checkout/address')}
+                            onClick={() => navigate('/checkout/address', { state: { isNew: true, fromAddressBook: true } })}
                             className="bg-[#ff3269] text-white rounded-xl px-10 py-3 font-bold transition-all hover:bg-[#ff1f5a] shadow-lg shadow-pink-100 active:scale-95 border-none"
                         >
                             Add New Address

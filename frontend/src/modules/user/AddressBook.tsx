@@ -4,6 +4,7 @@ import {
   Address,
   deleteAddress,
   getAddresses,
+  toEditAddress,
   updateAddress,
 } from "../../services/api/customerAddressService";
 
@@ -141,7 +142,7 @@ export default function AddressBook() {
         </div>
         <div className="ml-auto">
           <button
-            onClick={() => navigate("/checkout/address", { state: { isNew: true } })}
+            onClick={() => navigate("/checkout/address", { state: { isNew: true, fromAddressBook: true } })}
             className="px-5 py-2 text-sm font-bold text-neutral-900 bg-transparent border border-neutral-200 rounded-xl hover:bg-neutral-50 transition-all active:scale-95"
           >
             Add new
@@ -199,20 +200,7 @@ export default function AddressBook() {
                         </div>
                         <button
                           onClick={() => {
-                            const mapped: any = {
-                              id: addr._id,
-                              _id: addr._id,
-                              name: addr.fullName,
-                              phone: addr.phone,
-                              flat: addr.address.split(', ')[0] || '',
-                              street: addr.address.split(', ')[1] || '',
-                              city: addr.city,
-                              state: addr.state,
-                              pincode: addr.pincode,
-                              landmark: addr.landmark,
-                              type: addr.type
-                            };
-                            navigate("/checkout/address", { state: { editAddress: mapped } });
+                            navigate("/checkout/address", { state: { editAddress: toEditAddress(addr), fromAddressBook: true } });
                           }}
                           className="flex items-center gap-1 text-xs font-bold text-neutral-500 hover:text-neutral-900 transition-colors p-1"
                           disabled={isBusy}

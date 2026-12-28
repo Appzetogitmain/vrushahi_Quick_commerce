@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useLocation } from "../hooks/useLocation";
 import GoogleMapsAutocomplete from "./GoogleMapsAutocomplete";
+import SavedAddressPicker from "./SavedAddressPicker";
 
 interface LocationPermissionRequestProps {
   onLocationGranted: () => void;
@@ -98,8 +99,8 @@ export default function LocationPermissionRequest({
   }
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" aria-modal="true" role="dialog">
-      <div className="bg-white rounded-lg shadow-xl max-w-md w-full p-6 relative">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 pb-24 md:pb-4" aria-modal="true" role="dialog">
+      <div className="bg-white rounded-lg shadow-xl max-w-md w-full max-h-full overflow-y-auto p-6 relative">
         {skipable && (
           <button
             onClick={onLocationGranted}
@@ -139,6 +140,8 @@ export default function LocationPermissionRequest({
 
         {!showManualInput ? (
           <>
+            <SavedAddressPicker onSelected={onLocationGranted} />
+
             {locationError && (
               <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg">
                 <p className="text-sm text-red-600 mb-2 font-medium">
@@ -181,7 +184,7 @@ export default function LocationPermissionRequest({
                 ) : locationError ? (
                   "Retry Location Access"
                 ) : (
-                  "Allow Location Access"
+                  isChangeMode ? "Use My Current Location" : "Allow Location Access"
                 )}
               </button>
 

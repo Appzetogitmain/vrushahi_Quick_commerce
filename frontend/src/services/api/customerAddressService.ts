@@ -22,6 +22,24 @@ export interface AddressResponse {
 }
 
 /**
+ * A saved address in the form the address page edits. The street is the whole
+ * saved line; the page takes the flat out of it.
+ */
+export const toEditAddress = (addr: Address) => ({
+    id: addr._id,
+    _id: addr._id,
+    name: addr.fullName,
+    phone: addr.phone,
+    flat: addr.address.split(', ')[0] || '',
+    street: addr.address,
+    city: addr.city,
+    state: addr.state,
+    pincode: addr.pincode,
+    landmark: addr.landmark,
+    type: addr.type,
+});
+
+/**
  * Get all addresses
  */
 export const getAddresses = async (): Promise<AddressResponse> => {
