@@ -831,6 +831,9 @@ export async function handleOrderRejection(
   try {
     const state = notificationStates.get(orderId);
 
+    // Stops the alert on this rider's other devices
+    io.to(`delivery-${String(deliveryBoyId).trim()}`).emit("order-rejection-acknowledged", { orderId });
+
     // Remember the decline on the order itself, so the order is not offered
     // to this rider again (survives app restarts and server restarts).
     try {
@@ -907,11 +910,6 @@ export async function handleOrderRejection(
         await alertAdminsNoRider(orderId, "all_declined");
         notificationStates.delete(orderId);
       }
-    } else {
-      // Emit rejection acknowledgment to the specific delivery boy
-      io.to(`delivery-${deliveryBoyId}`).emit("order-rejection-acknowledged", {
-        orderId,
-      });
     }
 
     console.log(`🚫 Delivery boy ${deliveryBoyId} rejected order ${orderId}`);

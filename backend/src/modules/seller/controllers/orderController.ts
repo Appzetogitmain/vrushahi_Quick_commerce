@@ -366,6 +366,11 @@ export const updateOrderStatus = asyncHandler(
       }
     }
 
+    // Stops the new-order alert on the seller's other devices
+    (req.app.get("io") as SocketIOServer | undefined)
+      ?.to(`seller-${sellerId}`)
+      .emit("seller-order-answered", { orderId: String(order._id), status });
+
     if ((status === "Cancelled" || status === "Rejected") && previousStatus !== "Cancelled" && previousStatus !== "Rejected") {
       try {
         const { restoreProductStock } = require("../../../services/orderService");

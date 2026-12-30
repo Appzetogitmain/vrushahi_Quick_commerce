@@ -169,6 +169,16 @@ export default function SellerLayout({ children }: SellerLayoutProps) {
     setOrderAlerts((prev) => prev.filter((n) => String(n.orderId) !== String(orderId)));
   }, []);
 
+  // Answered on another device: stop ringing here too
+  useEffect(() => {
+    const onAnswered = (event: Event) => {
+      const orderId = (event as CustomEvent).detail?.orderId;
+      if (orderId) dismissOrderAlert(orderId);
+    };
+    window.addEventListener('seller-order-answered', onAnswered);
+    return () => window.removeEventListener('seller-order-answered', onAnswered);
+  }, [dismissOrderAlert]);
+
   // Global scroll lock for all modals in Seller Panel
   useEffect(() => {
     const checkModals = () => {

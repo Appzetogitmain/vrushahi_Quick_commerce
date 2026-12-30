@@ -348,7 +348,7 @@ export async function handleReturnPickupAcceptance(
  * Handle rejection of return pickup
  */
 export async function handleReturnPickupRejection(
-    _io: SocketIOServer,
+    io: SocketIOServer,
     returnId: string,
     deliveryBoyId: string
 ): Promise<{ success: boolean; message: string; allRejected: boolean }> {
@@ -362,6 +362,9 @@ export async function handleReturnPickupRejection(
         if (!returnReq) {
             return { success: false, message: 'Return pickup is no longer available', allRejected: false };
         }
+
+        // Stops the alert on this rider's other devices
+        io?.to(`delivery-${riderId}`).emit('return-rejection-acknowledged', { returnId });
 
         const rejected = new Set(returnReq.rejectedByDeliveryBoys.map(String));
         const allRejected = returnReq.offeredToDeliveryBoys.every((id: any) => rejected.has(String(id)));

@@ -255,6 +255,16 @@ export const useDeliveryOrderNotifications = () => {
             setState(prev => withoutNotification(prev, data.returnId));
         });
 
+        // This rider declined on another device
+        socket.on('order-rejection-acknowledged', (data: { orderId: string }) => {
+            dismissedRef.current.add(data.orderId);
+            setState(prev => withoutNotification(prev, data.orderId));
+        });
+
+        socket.on('return-rejection-acknowledged', (data: { returnId: string }) => {
+            setState(prev => withoutNotification(prev, data.returnId));
+        });
+
         socket.on('order-rejected-by-all', (data: { orderId: string }) => {
             console.log('❌ All delivery boys rejected order:', data);
 

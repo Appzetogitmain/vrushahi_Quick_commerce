@@ -90,6 +90,11 @@ export const useSellerSocket = (onNotificationReceived?: (notification: SellerNo
             }
         });
 
+        // Accepted or rejected, maybe on another device of this seller
+        newSocket.on('seller-order-answered', (data: { orderId: string }) => {
+            window.dispatchEvent(new CustomEvent('seller-order-answered', { detail: data }));
+        });
+
         // Account notifications, e.g. approved or rejected by the admin
         newSocket.on('new-seller-notification', (notification) => {
             window.dispatchEvent(new CustomEvent('seller_notification_received', { detail: notification }));
