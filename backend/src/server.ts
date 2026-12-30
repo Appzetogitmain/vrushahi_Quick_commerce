@@ -24,6 +24,7 @@ import { processExpiredReturnOffers } from "./services/returnNotificationService
 import { checkAndExpireSubscriptions } from "./services/subscriptionService";
 import { cancelUnpaidOnlineOrders } from "./services/unpaidOrderCleanupService";
 import { checkOpenPayoutQrs } from "./services/riderPayoutQrService";
+import { checkOpenOrderQrs } from "./services/paymentService";
 
 const app: Application = express();
 const httpServer = createServer(app);
@@ -189,6 +190,11 @@ async function startServer() {
   // Every 30 seconds: settle rider payout QRs that were paid, even if no webhook arrived
   cron.schedule("*/30 * * * * *", () => {
     checkOpenPayoutQrs(io).catch((err) => console.error("[PayoutQR] Job error:", err));
+  });
+
+  // Every 30 seconds: same for the QRs riders show to customers
+  cron.schedule("*/30 * * * * *", () => {
+    checkOpenOrderQrs(io).catch((err) => console.error("[QR] Job error:", err));
   });
 
   httpServer.listen(PORT, () => {

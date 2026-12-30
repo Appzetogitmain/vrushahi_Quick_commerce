@@ -6,7 +6,10 @@ import vrushahiLogo from '@assets/vrumarket-logo/WhatsApp_Image_2026-07-29_at_16
 interface QrPaymentModalProps {
     isOpen: boolean;
     onClose: () => void;
-    qrString: string;
+    /** Razorpay's UPI QR picture: paid directly in the customer's UPI app */
+    imageUrl?: string;
+    /** Payment link shown as a QR, only when no UPI QR could be made */
+    qrString?: string;
     amount: number;
     orderNumber: string;
     expiresAt?: Date;
@@ -41,7 +44,7 @@ const Icons = {
     )
 };
 
-export default function QrPaymentModal({ isOpen, onClose, qrString, amount, orderNumber, expiresAt, paymentStatus }: QrPaymentModalProps) {
+export default function QrPaymentModal({ isOpen, onClose, imageUrl, qrString, amount, orderNumber, expiresAt, paymentStatus }: QrPaymentModalProps) {
     const [timeLeft, setTimeLeft] = useState<string>('');
 
     useEffect(() => {
@@ -134,6 +137,11 @@ export default function QrPaymentModal({ isOpen, onClose, qrString, amount, orde
                                         </div>
 
                                         {/* QR Code Frame */}
+                                        {imageUrl ? (
+                                            <div className="mb-6 w-full max-w-[260px] bg-white p-2 rounded-xl shadow-sm border border-neutral-100">
+                                                <img src={imageUrl} alt="UPI payment QR" className="w-full h-auto max-h-[50vh] object-contain rounded-lg" />
+                                            </div>
+                                        ) : qrString && (
                                         <div className="relative p-6 bg-white border-2 border-neutral-100 rounded-[2.5rem] shadow-inner mb-6 group">
                                             <div className="absolute inset-0 bg-neutral-50 rounded-[2.5rem] -z-0 opacity-50"></div>
                                             <div className="relative z-10 bg-white p-4 rounded-3xl shadow-sm border border-neutral-50">
@@ -156,6 +164,7 @@ export default function QrPaymentModal({ isOpen, onClose, qrString, amount, orde
                                             {/* Scanning Animation */}
                                             <div className="absolute top-0 left-0 w-full h-[2px] bg-blue-500/50 shadow-[0_0_15px_blue] rounded-full animate-scan pointer-events-none"></div>
                                         </div>
+                                        )}
 
                                         <div className="space-y-4 w-full">
                                             <div className="flex items-center justify-center gap-2 bg-blue-50 text-blue-600 py-2 px-4 rounded-full text-xs font-bold">

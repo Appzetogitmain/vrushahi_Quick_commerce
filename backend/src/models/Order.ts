@@ -46,6 +46,7 @@ export interface IOrder extends Document {
   qrPaymentStatus?: "None" | "Pending" | "Paid" | "Failed" | "Cancelled";
   qrRazorpayOrderId?: string;
   qrPaymentLinkId?: string;
+  qrCodeId?: string;
   qrExpiryAt?: Date;
 
   // Order Status
@@ -309,6 +310,11 @@ const OrderSchema = new Schema<IOrder>(
       trim: true,
     },
     qrPaymentLinkId: {
+      type: String,
+      trim: true,
+    },
+    // Razorpay UPI QR code; the payment link above is only used when no QR code can be made
+    qrCodeId: {
       type: String,
       trim: true,
     },
@@ -614,6 +620,7 @@ OrderSchema.index({ status: 1 });
 OrderSchema.index({ orderDate: -1 });
 OrderSchema.index({ deliveryBoy: 1 });
 OrderSchema.index({ paymentId: 1 }, { sparse: true });
+OrderSchema.index({ qrExpiryAt: 1 }, { sparse: true });
 OrderSchema.index({ "gatewayRefunds.refundId": 1 }, { sparse: true });
 
 const Order = (mongoose.models.Order as mongoose.Model<IOrder>) || mongoose.model<IOrder>("Order", OrderSchema);

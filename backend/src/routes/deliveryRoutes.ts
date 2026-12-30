@@ -48,6 +48,7 @@ router.post("/orders/:id/check-customer-proximity", deliveryOrderController.chec
 
 // New Payment Routes
 router.post("/orders/:id/create-qr-payment", deliveryOrderController.createQrPayment);
+router.get("/orders/:id/qr-payment-status", deliveryOrderController.getQrPaymentStatus);
 router.post("/orders/:id/mark-cash-paid", deliveryOrderController.markCashPaid);
 
 // Return Pickup Routes

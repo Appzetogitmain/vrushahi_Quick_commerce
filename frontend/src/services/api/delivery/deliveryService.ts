@@ -225,6 +225,12 @@ export const createQrPayment = async (orderId: string) => {
     }
 };
 
+/** Has the QR shown to the customer been paid? */
+export const getQrPaymentStatus = async (orderId: string): Promise<boolean> => {
+    const response = await api.get(`${BASE_URL}/orders/${orderId}/qr-payment-status`);
+    return !!response.data?.data?.paid;
+};
+
 export const markCashPaid = async (orderId: string, otp: string) => {
     try {
         const response = await api.post(`${BASE_URL}/orders/${orderId}/mark-cash-paid`, { otp });

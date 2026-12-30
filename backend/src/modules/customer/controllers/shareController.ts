@@ -55,6 +55,31 @@ const getPreviewImageUrl = (product: any): string => {
   return image.startsWith("https://") ? image : `${SITE_URL}/icons/icon-512.png`;
 };
 
+const isResized = (imageUrl: string) =>
+  imageUrl.startsWith(API_URL) || imageUrl.includes(`w_${IMAGE_WIDTH},h_${IMAGE_HEIGHT}`);
+
+const preparedImages = new Set<string>();
+
+/**
+ * Cloudinary makes the preview picture the first time it is requested, which can
+ * be too slow for WhatsApp. Request it when the product is opened, so it is ready
+ * before anyone shares it. Runs in the background and never throws.
+ */
+export const preparePreviewImage = (product: any): void => {
+  const url = getPreviewImageUrl(product);
+  if (!url.startsWith("https://res.cloudinary.com/") || !isResized(url) || preparedImages.has(url)) return;
+  preparedImages.add(url);
+  fetch(url, { signal: AbortSignal.timeout(30000) })
+    .then(async (response) => {
+      await response.arrayBuffer();
+      if (!response.ok) throw new Error(`status ${response.status}`);
+    })
+    .catch((error) => {
+      preparedImages.delete(url); // try again next time
+      console.warn(`[Share] Could not prepare preview picture ${url}:`, error?.message);
+    });
+};
+
 /**
  * Small page with the product's name and picture for apps that build link
  * previews. They don't run the website's JavaScript, so nginx sends them here.
@@ -67,7 +92,14 @@ export const getProductPreview = asyncHandler(async (req: Request, res: Response
       (product ? `Buy ${product.productName} on VruMarket` : "Your own & reliable store")
   );
   const url = product ? `${SITE_URL}/product/${product._id}` : SITE_URL;
-  const image = escapeHtml(getPreviewImageUrl(product));
+  const imageUrl = getPreviewImageUrl(product);
+  const image = escapeHtml(imageUrl);
+  // With the size given, apps can lay out the preview before they have the picture
+  const imageSize = isResized(imageUrl)
+    ? `
+<meta property="og:image:width" content="${IMAGE_WIDTH}" />
+<meta property="og:image:height" content="${IMAGE_HEIGHT}" />`
+    : "";
 
   res
     .status(product ? 200 : 404)
@@ -85,7 +117,7 @@ export const getProductPreview = asyncHandler(async (req: Request, res: Response
 <meta property="og:title" content="${title}" />
 <meta property="og:description" content="${description}" />
 <meta property="og:url" content="${url}" />
-<meta property="og:image" content="${image}" />
+<meta property="og:image" content="${image}" />${imageSize}
 <meta property="og:image:alt" content="${title}" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="${title}" />

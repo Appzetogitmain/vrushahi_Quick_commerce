@@ -8,6 +8,7 @@ import HomeSection from "../../../models/HomeSection";
 import { findSellersWithinRange, getApprovedSellerIds } from "../../../utils/locationHelper";
 import { populateProductsSubcategory } from "../../../utils/productHelper";
 import { getClosedShopProducts } from "../../../utils/shopStatus";
+import { preparePreviewImage } from "./shareController";
 
 // Which of the products in ?ids=a,b belong to a shop that is closed right now (public)
 export const getClosedShops = async (req: Request, res: Response) => {
@@ -393,6 +394,8 @@ export const getProductById = async (req: Request, res: Response) => {
         message: "Product not found or unavailable",
       });
     }
+
+    preparePreviewImage(product);
 
     await populateProductsSubcategory(product);
 

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useKeyboardOpen } from '../../../hooks/useKeyboardOpen';
 import { useParams, useNavigate } from 'react-router-dom';
-import { getOrderDetails, updateOrderStatus, getSellerLocationsForOrder, sendDeliveryOtp, verifyDeliveryOtp, updateDeliveryLocation, checkSellerProximity, confirmSellerPickup, checkCustomerProximity, sendSellerPickupOtp, createQrPayment, markCashPaid } from '../../../services/api/delivery/deliveryService';
+import { getOrderDetails, getQrPaymentStatus, updateOrderStatus, getSellerLocationsForOrder, sendDeliveryOtp, verifyDeliveryOtp, updateDeliveryLocation, checkSellerProximity, confirmSellerPickup, checkCustomerProximity, sendSellerPickupOtp, createQrPayment, markCashPaid } from '../../../services/api/delivery/deliveryService';
 import QrPaymentModal from '../components/QrPaymentModal';
 import { useAuth } from '../../../context/AuthContext';
 import deliveryIcon from '@assets/deliveryboy/deliveryIcon.png';
@@ -127,7 +127,7 @@ export default function DeliveryOrderDetail() {
 
     // QR Payment State
     const [showQrModal, setShowQrModal] = useState(false);
-    const [qrData, setQrData] = useState<{ qrString: string; amount: number; expiresAt: Date } | null>(null);
+    const [qrData, setQrData] = useState<{ imageUrl?: string; qrString?: string; amount: number; expiresAt: Date } | null>(null);
     const [qrPaymentStatus, setQrPaymentStatus] = useState<'none' | 'pending' | 'paid' | 'failed'>('none');
     const [paymentProcessing, setPaymentProcessing] = useState(false);
 
@@ -189,6 +189,7 @@ export default function DeliveryOrderDetail() {
             const result = await createQrPayment(id);
             if (result.success) {
                 setQrData({
+                    imageUrl: result.data.imageUrl,
                     qrString: result.data.qrString,
                     amount: result.data.amount,
                     expiresAt: new Date(result.data.expiresAt)
@@ -210,10 +211,9 @@ export default function DeliveryOrderDetail() {
         if (qrPaymentStatus !== 'pending' || !id) return;
         const interval = setInterval(async () => {
             try {
-                const latest: any = await getOrderDetails(id);
-                if (latest?.paymentStatus === 'Paid' || latest?.qrPaymentStatus === 'Paid') {
+                if (await getQrPaymentStatus(id)) {
                     setQrPaymentStatus('paid');
-                    setOrder(latest);
+                    setOrder(await getOrderDetails(id));
                     setTimeout(() => setShowQrModal(false), 2000);
                 }
             } catch {
@@ -1219,6 +1219,7 @@ export default function DeliveryOrderDetail() {
                 <QrPaymentModal
                     isOpen={showQrModal}
                     onClose={() => setShowQrModal(false)}
+                    imageUrl={qrData.imageUrl}
                     qrString={qrData.qrString}
                     amount={qrData.amount}
                     orderNumber={order.orderId}

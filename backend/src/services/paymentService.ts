@@ -359,19 +359,21 @@ export const cancelRazorpayPaymentLink = async (linkId?: string) => {
 export const createRazorpayQRCode = async (
     amount: number,
     description: string,
-    notes: any = {}
+    notes: any = {},
+    { name = 'Vrushahi Settlement', closeBy }: { name?: string; closeBy?: Date } = {}
 ) => {
     try {
         const razorpay = getRazorpayInstance();
 
         const options: any = {
             type: 'upi_qr',
-            name: 'Vrushahi Settlement',
+            name,
             usage: 'single_use',
             fixed_amount: true,
             payment_amount: Math.round(amount * 100),
             description,
-            notes
+            notes,
+            ...(closeBy && { close_by: Math.floor(closeBy.getTime() / 1000) })
         };
 
         const qrCode = await razorpay.qrCode.create(options);
@@ -390,6 +392,13 @@ export const createRazorpayQRCode = async (
 };
 
 /**
+ * Fetch a QR code (to reuse an active one)
+ */
+export const fetchRazorpayQRCode = async (qrCodeId: string) => {
+    return (await getRazorpayInstance().qrCode.fetch(qrCodeId)) as any;
+};
+
+/**
  * Close a QR code so it can no longer be paid. Never throws.
  */
 export const closeRazorpayQRCode = async (qrCodeId: string) => {
@@ -397,12 +406,12 @@ export const closeRazorpayQRCode = async (qrCodeId: string) => {
         await getRazorpayInstance().qrCode.close(qrCodeId);
     } catch (error: any) {
         // Already paid/expired QR codes can't be closed - that's fine
-        console.warn(`[PayoutQR] Could not close ${qrCodeId}:`, error?.error?.description || error?.message);
+        console.warn(`[QR] Could not close ${qrCodeId}:`, error?.error?.description || error?.message);
     }
 };
 
 /**
- * Successful, not refunded payments received on a rider's settlement QR or payment link
+ * Successful, not refunded payments received on a QR code or payment link
  */
 export const fetchPayoutPayments = async (razorpayId: string, kind: 'qr_code' | 'payment_link'): Promise<any[]> => {
     const razorpay = getRazorpayInstance();
@@ -843,6 +852,12 @@ export const handleWebhook = async (
                 await handlePaymentLinkPaid(body, io);
                 break;
 
+            case 'qr_code.credited': {
+                const orderId = body.payload.qr_code?.entity?.notes?.orderId;
+                if (orderId) await settleQrOrderPayment(String(orderId), body.payload.payment.entity.id, io);
+                break;
+            }
+
             case 'payment.failed':
                 await handlePaymentFailed(body.payload.payment.entity);
                 break;
@@ -889,7 +904,8 @@ const handlePaymentCaptured = async (payload: any, io?: any) => {
             order = await Order.findOne({ $or: [{ qrRazorpayOrderId: razorpayOrderId }, { paymentId: razorpayOrderId }] });
         }
 
-        if (!order) {
+        // UPI QR payments have no Razorpay order; searching without one would match an unrelated payment
+        if (!order && razorpayOrderId) {
             // Check if payment mapping exists
             const payment = await Payment.findOne({ razorpayOrderId });
             if (payment) order = await Order.findById(payment.order);
@@ -1004,6 +1020,73 @@ const handleRiderPayout = async (payment: any, io?: any) => {
     }
 };
 
+/**
+ * Mark an order as paid through the QR / payment link the rider showed.
+ * Safe to call more than once for the same payment.
+ */
+const settleQrOrderPayment = async (orderId: string, razorpayPaymentId: string, io?: any) => {
+    const prev = await claimOrderForQrPayment(orderId, razorpayPaymentId);
+    if (prev) {
+        await finalizeQrOrderPayment(prev, razorpayPaymentId, io);
+        return;
+    }
+
+    // Already processed - or the rider collected cash while the customer also paid the QR.
+    const latest: any = await Order.findById(orderId).select('paidVia paymentId orderNumber');
+    if (latest?.paidVia === 'CASH' && latest.paymentId !== razorpayPaymentId) {
+        try {
+            const razorpay = getRazorpayInstance();
+            await razorpay.payments.refund(razorpayPaymentId, {
+                notes: { orderId: String(orderId), reason: 'Order already paid in cash' },
+            });
+            console.warn(`[QR] Order ${latest.orderNumber} was paid in cash; refunded duplicate QR payment ${razorpayPaymentId}`);
+        } catch (refundErr: any) {
+            console.error(`[QR] Failed to refund duplicate QR payment ${razorpayPaymentId}:`, refundErr?.error?.description || refundErr?.message);
+        }
+    }
+};
+
+/**
+ * Ask Razorpay whether an order's UPI QR was paid, and mark the order paid if so.
+ * Works without the webhook.
+ */
+export const checkOrderQrPayment = async (order: { _id: any; qrCodeId?: string }, io?: any): Promise<boolean> => {
+    if (!order.qrCodeId) return false;
+    const [payment] = await fetchPayoutPayments(order.qrCodeId, 'qr_code');
+    if (!payment) return false;
+    await settleQrOrderPayment(String(order._id), payment.id, io);
+    return true;
+};
+
+/** A payment started just before the QR expired can still arrive a little later */
+const ORDER_QR_LATE_PAYMENT_MS = 15 * 60 * 1000;
+let checkingOrderQrs = false;
+
+/**
+ * Background job: finds paid order QRs even if the rider closed the app and no
+ * webhook arrived. Includes QRs dropped for cash, so a double payment is refunded.
+ */
+export const checkOpenOrderQrs = async (io?: any) => {
+    if (checkingOrderQrs) return;
+    checkingOrderQrs = true;
+    try {
+        const orders = await Order.find({
+            qrExpiryAt: { $gt: new Date(Date.now() - ORDER_QR_LATE_PAYMENT_MS) },
+            qrCodeId: { $exists: true },
+            qrPaymentStatus: { $in: ['Pending', 'Cancelled'] },
+        }).select('qrCodeId').lean();
+        for (const order of orders) {
+            try {
+                await checkOrderQrPayment(order as any, io);
+            } catch (error: any) {
+                console.error(`[QR] Could not check ${order.qrCodeId}:`, error?.error?.description || error?.message);
+            }
+        }
+    } finally {
+        checkingOrderQrs = false;
+    }
+};
+
 const handlePaymentLinkPaid = async (body: any, io?: any) => {
     try {
         const payload = body.payload;
@@ -1020,25 +1103,7 @@ const handlePaymentLinkPaid = async (body: any, io?: any) => {
             console.warn(`[Webhook] Payment link ${paymentLink.id} is not the active link for order ${orderId}; needs manual review/refund`);
         }
 
-        const prev = await claimOrderForQrPayment(orderId, razorpayPaymentId);
-        if (!prev) {
-            // Already processed - or the rider collected cash while the customer also paid the QR.
-            const latest: any = await Order.findById(orderId).select('paidVia paymentId orderNumber');
-            if (latest?.paidVia === 'CASH' && latest.paymentId !== razorpayPaymentId) {
-                try {
-                    const razorpay = getRazorpayInstance();
-                    await razorpay.payments.refund(razorpayPaymentId, {
-                        notes: { orderId: String(orderId), reason: 'Order already paid in cash' },
-                    });
-                    console.warn(`[QR] Order ${latest.orderNumber} was paid in cash; refunded duplicate QR payment ${razorpayPaymentId}`);
-                } catch (refundErr: any) {
-                    console.error(`[QR] Failed to refund duplicate QR payment ${razorpayPaymentId}:`, refundErr?.error?.description || refundErr?.message);
-                }
-            }
-            return;
-        }
-
-        await finalizeQrOrderPayment(prev, razorpayPaymentId, io);
+        await settleQrOrderPayment(String(orderId), razorpayPaymentId, io);
     } catch (error) {
         console.error('Error handling payment link paid:', error);
     }
@@ -1047,6 +1112,8 @@ const handlePaymentLinkPaid = async (body: any, io?: any) => {
 const handlePaymentFailed = async (payload: any) => {
     try {
         const razorpayOrderId = payload.order_id;
+        // UPI QR payments have no Razorpay order; searching without one would match an unrelated payment
+        if (!razorpayOrderId) return;
 
         // Find payment record
         const payment = await Payment.findOne({ razorpayOrderId });

@@ -840,8 +840,10 @@ export const checkCustomerProximity = asyncHandler(async (req: Request, res: Res
     });
 });
 
+const ORDER_QR_LIFETIME_MS = 20 * 60 * 1000;
+
 /**
- * Create QR Payment
+ * Create QR Payment: a UPI QR code the customer pays directly from any UPI app
  */
 export const createQrPayment = asyncHandler(async (req: Request, res: Response) => {
     const { id } = req.params;
@@ -865,10 +867,37 @@ export const createQrPayment = asyncHandler(async (req: Request, res: Response) 
         return res.status(400).json({ success: false, message: "QR payment can be generated only when the order is Out for Delivery" });
     }
 
-    const { createRazorpayPaymentLink, fetchRazorpayPaymentLink, cancelRazorpayPaymentLink } = await import('../../../services/paymentService');
+    const {
+        createRazorpayPaymentLink, fetchRazorpayPaymentLink, cancelRazorpayPaymentLink,
+        createRazorpayQRCode, fetchRazorpayQRCode, closeRazorpayQRCode, checkOrderQrPayment
+    } = await import('../../../services/paymentService');
     const amountPaise = Math.round(order.total * 100);
 
-    // 1. Reuse the active link if it's still payable for the same amount (avoids multiple live QRs / double payment)
+    // 1a. Reuse the active QR code if it's still payable for the same amount
+    if (order.qrCodeId && order.qrPaymentStatus === 'Pending') {
+        let existing: any;
+        try {
+            if (await checkOrderQrPayment(order, req.app.get("io"))) {
+                return res.status(400).json({ success: false, message: "Payment already received for this order. Please refresh." });
+            }
+            existing = await fetchRazorpayQRCode(order.qrCodeId);
+        } catch (error: any) {
+            // The earlier QR may be paid; never ask the customer to pay again without knowing
+            console.error(`[QR] Could not check ${order.qrCodeId}:`, error?.error?.description || error?.message);
+            return res.status(502).json({ success: false, message: "Could not check the earlier QR right now. Please try again." });
+        }
+        if (existing.status === 'active'
+            && existing.payment_amount === amountPaise
+            && existing.close_by * 1000 > Date.now() + 60 * 1000) {
+            return res.status(200).json({
+                success: true,
+                data: { imageUrl: existing.image_url, amount: order.total, expiresAt: new Date(existing.close_by * 1000) }
+            });
+        }
+        await closeRazorpayQRCode(order.qrCodeId);
+    }
+
+    // 1b. Reuse the active link if it's still payable for the same amount (avoids multiple live QRs / double payment)
     if (order.qrPaymentLinkId && order.qrPaymentStatus === 'Pending') {
         try {
             const existing = await fetchRazorpayPaymentLink(order.qrPaymentLinkId);
@@ -891,7 +920,28 @@ export const createQrPayment = asyncHandler(async (req: Request, res: Response) 
         await cancelRazorpayPaymentLink(order.qrPaymentLinkId);
     }
 
-    // 2. Create Payment Link (Razorpay minimum expiry is 15 min; we use 20)
+    // 2. Create the UPI QR code
+    const expiresAt = new Date(Date.now() + ORDER_QR_LIFETIME_MS);
+    const qrResult = await createRazorpayQRCode(
+        order.total,
+        `Payment for Order ${order.orderNumber}`,
+        { orderId: id, type: 'ORDER_QR' },
+        { name: 'VruMarket', closeBy: expiresAt }
+    );
+    if (qrResult.success) {
+        const qr = qrResult.data as any;
+        order.qrCodeId = qr.id;
+        order.qrPaymentLinkId = undefined;
+        order.qrPaymentStatus = 'Pending';
+        order.qrExpiryAt = expiresAt;
+        await order.save();
+        return res.status(200).json({
+            success: true,
+            data: { imageUrl: qr.image_url, amount: order.total, expiresAt }
+        });
+    }
+
+    // 3. Fallback when Razorpay can't make a QR code: Payment Link (Razorpay minimum expiry is 15 min; we use 20)
     const linkResult = await createRazorpayPaymentLink(
         id,
         '',
@@ -908,9 +958,10 @@ export const createQrPayment = asyncHandler(async (req: Request, res: Response) 
         return res.status(400).json(linkResult);
     }
 
-    // 3. Update Order with Payment Link details and Lock status
+    // 4. Update Order with Payment Link details and Lock status
     const paymentLinkData = linkResult.data as any;
     order.qrPaymentLinkId = paymentLinkData.id;
+    order.qrCodeId = undefined;
     order.qrPaymentStatus = 'Pending';
     order.qrExpiryAt = new Date(paymentLinkData.expire_by * 1000);
     await order.save();
@@ -923,6 +974,29 @@ export const createQrPayment = asyncHandler(async (req: Request, res: Response) 
             expiresAt: order.qrExpiryAt
         }
     });
+});
+
+/**
+ * Has the QR shown to the customer been paid? Asks Razorpay directly, so it works without the webhook.
+ */
+export const getQrPaymentStatus = asyncHandler(async (req: Request, res: Response) => {
+    const order = await Order.findOne({ _id: req.params.id, deliveryBoy: req.user?.userId })
+        .select('paymentStatus qrPaymentStatus qrCodeId');
+    if (!order) {
+        return res.status(404).json({ success: false, message: "Order not found" });
+    }
+
+    let paid = order.paymentStatus === 'Paid' || order.qrPaymentStatus === 'Paid';
+    if (!paid && order.qrPaymentStatus === 'Pending') {
+        const { checkOrderQrPayment } = await import('../../../services/paymentService');
+        try {
+            paid = await checkOrderQrPayment(order, req.app.get("io"));
+        } catch (error: any) {
+            console.error(`[QR] Could not check ${order.qrCodeId}:`, error?.error?.description || error?.message);
+            return res.status(502).json({ success: false, message: "Could not check the payment right now" });
+        }
+    }
+    return res.status(200).json({ success: true, data: { paid } });
 });
 
 /**
@@ -955,7 +1029,8 @@ export const markCashPaid = asyncHandler(async (req: Request, res: Response) => 
     if (order.qrPaymentStatus === "Pending") {
         // We allow discarding an active QR payment in favor of cash.
         // Cancel it on Razorpay too so the customer can't also pay the old QR.
-        const { cancelRazorpayPaymentLink } = await import('../../../services/paymentService');
+        const { cancelRazorpayPaymentLink, closeRazorpayQRCode } = await import('../../../services/paymentService');
+        if (order.qrCodeId) await closeRazorpayQRCode(order.qrCodeId);
         await cancelRazorpayPaymentLink(order.qrPaymentLinkId);
         order.qrPaymentStatus = "Cancelled";
     }
