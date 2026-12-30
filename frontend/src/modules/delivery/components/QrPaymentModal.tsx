@@ -44,6 +44,32 @@ const Icons = {
     )
 };
 
+/**
+ * Razorpay's picture is a tall poster with the QR on a white card in the middle.
+ * Shown whole, the QR is too small to scan, so only that card is shown.
+ * The numbers are the card's place in the poster, relative to the shown width.
+ */
+const POSTER_RATIO = 1644 / 674;
+function UpiQrImage({ src }: { src: string }) {
+    const [isPoster, setIsPoster] = useState(true);
+    return (
+        <div
+            className="mb-4 w-full max-w-[270px] overflow-hidden rounded-xl border border-neutral-200"
+            style={isPoster ? { aspectRatio: '350 / 465' } : undefined}
+        >
+            <img
+                src={src}
+                alt="UPI payment QR"
+                // A picture in another shape is shown whole, so the QR is never cut off
+                onLoad={(e) => setIsPoster(Math.abs(e.currentTarget.naturalHeight / e.currentTarget.naturalWidth - POSTER_RATIO) < 0.05)}
+                style={isPoster
+                    ? { width: '142.86%', maxWidth: 'none', marginLeft: '-21.43%', marginTop: '-108.6%' }
+                    : { width: '100%' }}
+            />
+        </div>
+    );
+}
+
 export default function QrPaymentModal({ isOpen, onClose, imageUrl, qrString, amount, orderNumber, expiresAt, paymentStatus }: QrPaymentModalProps) {
     const [timeLeft, setTimeLeft] = useState<string>('');
 
@@ -86,7 +112,7 @@ export default function QrPaymentModal({ isOpen, onClose, imageUrl, qrString, am
                             initial={{ scale: 0.9, opacity: 0, y: 20 }}
                             animate={{ scale: 1, opacity: 1, y: 0 }}
                             exit={{ scale: 0.9, opacity: 0, y: 20 }}
-                            className="relative w-full max-w-sm bg-white rounded-3xl shadow-2xl overflow-hidden"
+                            className="relative w-full max-w-sm max-h-full bg-white rounded-3xl shadow-2xl overflow-x-hidden overflow-y-auto"
                         >
                             {/* Header */}
                             <div className="p-4 border-b border-neutral-100 flex items-center justify-between bg-neutral-50/50">
@@ -138,9 +164,7 @@ export default function QrPaymentModal({ isOpen, onClose, imageUrl, qrString, am
 
                                         {/* QR Code Frame */}
                                         {imageUrl ? (
-                                            <div className="mb-6 w-full max-w-[260px] bg-white p-2 rounded-xl shadow-sm border border-neutral-100">
-                                                <img src={imageUrl} alt="UPI payment QR" className="w-full h-auto max-h-[50vh] object-contain rounded-lg" />
-                                            </div>
+                                            <UpiQrImage key={imageUrl} src={imageUrl} />
                                         ) : qrString && (
                                         <div className="relative p-6 bg-white border-2 border-neutral-100 rounded-[2.5rem] shadow-inner mb-6 group">
                                             <div className="absolute inset-0 bg-neutral-50 rounded-[2.5rem] -z-0 opacity-50"></div>
