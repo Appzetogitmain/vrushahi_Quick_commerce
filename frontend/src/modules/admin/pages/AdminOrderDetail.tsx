@@ -597,6 +597,14 @@ export default function AdminOrderDetail() {
                 <span className="text-neutral-600">Method:</span>
                 <span className="ml-2 font-medium">{order.paymentMethod}</span>
               </div>
+              {order.paidVia && (
+                <div>
+                  <span className="text-neutral-600">Collected by:</span>
+                  <span className={`ml-2 font-medium ${order.paidVia === 'ONLINE_QR' ? 'text-blue-600' : ''}`}>
+                    {order.paidVia === 'ONLINE_QR' ? 'QR (paid online to admin, rider has no cash)' : 'Cash (taken by rider)'}
+                  </span>
+                </div>
+              )}
               <div>
                 <span className="text-neutral-600">Status:</span>
                 <span className="ml-2 font-medium capitalize">{order.paymentStatus}</span>

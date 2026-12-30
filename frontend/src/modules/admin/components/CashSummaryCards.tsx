@@ -3,6 +3,7 @@ import React from 'react';
 interface CashSummaryCardsProps {
   stats: {
     totalCodCollected: number;
+    totalPaidByQr?: number;
     totalSubmitted: number;
     pendingAmount: number;
     agentsWithPending: number;
@@ -13,9 +14,9 @@ interface CashSummaryCardsProps {
 const CashSummaryCards: React.FC<CashSummaryCardsProps> = ({ stats, loading }) => {
   const cards = [
     {
-      title: 'Total COD Collected',
+      title: 'Total Cash Collected',
       value: `₹${stats.totalCodCollected.toLocaleString()}`,
-      description: 'Gross cash with riders',
+      description: `By riders, all time. Paid by QR to admin: ₹${(stats.totalPaidByQr || 0).toLocaleString()}`,
       color: 'blue',
       icon: (
         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">

@@ -261,9 +261,11 @@ export const getCashCollectionStats = asyncHandler(async (_req: Request, res: Re
   // We use Order aggregate for historical 'Total Collected'
   const codResult = await Order.aggregate([
     { $match: { paymentMethod: 'COD', status: 'Delivered' } },
-    { $group: { _id: null, total: { $sum: '$total' } } }
+    { $group: { _id: { $eq: ['$paidVia', 'ONLINE_QR'] }, total: { $sum: '$total' } } }
   ]);
-  const totalCodHistorical = codResult[0]?.total || 0;
+  // COD orders paid by QR went straight to the admin; riders never had that money
+  const totalCodHistorical = codResult.find((r) => !r._id)?.total || 0;
+  const totalPaidByQr = codResult.find((r) => r._id)?.total || 0;
 
   // 2. Total Submitted to Admin (Historical)
   const submittedResult = await CashCollection.aggregate([
@@ -286,6 +288,7 @@ export const getCashCollectionStats = asyncHandler(async (_req: Request, res: Re
     success: true,
     data: {
       totalCodCollected: totalCodHistorical,
+      totalPaidByQr,
       totalSubmitted: totalSubmittedHistorical,
       pendingAmount,
       agentsWithPending

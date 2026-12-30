@@ -3,6 +3,8 @@ import { ApiResponse } from "./types";
 
 export interface CashCollectionStats {
   totalCodCollected: number;
+  /** COD orders the customer paid by the rider's QR, straight to the admin */
+  totalPaidByQr?: number;
   totalSubmitted: number;
   pendingAmount: number;
   agentsWithPending: number;

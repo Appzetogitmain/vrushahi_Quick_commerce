@@ -260,6 +260,8 @@ export default function DeliveryOrderDetail() {
             navigate('/delivery', { replace: true });
         } catch (err: any) {
             alert(err.message || 'Failed to verify OTP');
+            // The customer may have paid by QR meanwhile; then the next try must not record cash
+            getOrderDetails(id).then(setOrder).catch(() => { /* keep the current order */ });
         } finally {
             setOtpVerifying(false);
         }

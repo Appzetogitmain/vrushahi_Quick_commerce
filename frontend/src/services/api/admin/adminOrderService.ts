@@ -59,6 +59,8 @@ export interface Order {
   total: number;
   paymentMethod: string;
   paymentStatus: "Pending" | "Paid" | "Failed" | "Refunded";
+  /** How a COD order was paid at the door */
+  paidVia?: "CASH" | "ONLINE_QR";
   paymentId?: string;
   status:
   | "Received"
