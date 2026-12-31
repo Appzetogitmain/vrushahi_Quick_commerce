@@ -58,7 +58,7 @@ export default function FAQ() {
   return (
     <div className="pb-24 md:pb-8 bg-white min-h-screen">
       {/* Header */}
-      <div className="bg-gradient-to-b from-violet-200 via-violet-100 to-white pb-6 md:pb-8 pt-12 md:pt-16">
+      <div className="bg-gradient-to-b from-violet-200 via-violet-100 to-white pb-6 md:pb-8 pt-[max(3rem,calc(1rem+var(--status-bar-inset)))] md:pt-16">
         <div className="px-4 md:px-6 lg:px-8">
           <button
             onClick={() => navigate(-1)}

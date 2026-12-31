@@ -11,18 +11,18 @@
     font-family: 'Outfit', sans-serif;
     margin: 0;
     padding: 0;
-    padding-top: env(safe-area-inset-top);
     padding-bottom: env(safe-area-inset-bottom);
     width: 100%;
     overflow-x: hidden;
   }
 
   :root {
-    /* Extra header space needed to clear the phone's status bar. Only non-zero
-       when the app's WebView draws under the status bar but reports no
-       safe-area inset (body already pads by the inset when it is reported). */
-    --status-bar-height: max(var(--status-bar-fallback, 0px), env(safe-area-inset-top, 0px)); /* full height, for position: fixed elements */
-    --status-bar-inset: max(0px, calc(var(--status-bar-fallback, 0px) - env(safe-area-inset-top, 0px)));
+    /* Space needed to clear the phone's status bar. The body adds no top padding
+       of its own, so every page header (fixed or not) needs the full height. */
+    --status-bar-height: max(var(--status-bar-fallback, 0px), env(safe-area-inset-top, 0px));
+    --status-bar-inset: var(--status-bar-height);
+    /* Store page: only the part a phone does not report itself */
+    --status-bar-unreported: max(0px, calc(var(--status-bar-fallback, 0px) - env(safe-area-inset-top, 0px)));
   }
 
   html {
@@ -127,6 +127,16 @@ video {
   to {
     opacity: 1;
     transform: translateX(-50%) translateY(0);
+  }
+}
+
+/* Customer pages on phones: let sticky headers stick to the page scroll. An
+   "overflow: hidden" ancestor stops them; "clip" cuts off the sides without that.
+   The class is set in AppLayout. */
+@media (max-width: 767px) {
+  html.sticky-page-headers :is(body, #root, .app-shell, .app-shell-main) {
+    overflow-x: clip !important;
+    overflow-y: visible !important;
   }
 }
 

@@ -1,5 +1,5 @@
 import RouteErrorBoundary from "./RouteErrorBoundary";
-import { ReactNode, useEffect, useRef, useState } from 'react';
+import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -125,6 +125,13 @@ export default function AppLayout({ children }: AppLayoutProps) {
     });
   }, [location.pathname]);
 
+  // Home and the store page have their own fixed headers (see index.css)
+  const hasStickyHeader = !['/', '/user/home'].includes(location.pathname) && !location.pathname.startsWith('/store/');
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle('sticky-page-headers', hasStickyHeader);
+    return () => document.documentElement.classList.remove('sticky-page-headers');
+  }, [hasStickyHeader]);
+
   const isCategoriesActive = isActive('/categories') || location.pathname.startsWith('/category/');
 
   useEffect(() => {
@@ -146,9 +153,9 @@ export default function AppLayout({ children }: AppLayoutProps) {
   const isKeyboardOpen = useKeyboardOpen();
 
   return (
-    <div className="flex flex-col min-h-screen w-full overflow-x-hidden">
-      <div className="md:w-full md:bg-white md:min-h-screen overflow-x-hidden">
-        <div className="md:w-full md:min-h-screen md:flex md:flex-col overflow-x-hidden">
+    <div className="app-shell flex flex-col min-h-screen w-full overflow-x-hidden">
+      <div className="app-shell md:w-full md:bg-white md:min-h-screen overflow-x-hidden">
+        <div className="app-shell md:w-full md:min-h-screen md:flex md:flex-col overflow-x-hidden">
           {showComingSoon ? (
             <ComingSoonScreen onChangeLocation={() => setShowLocationChangeModal(true)} />
           ) : (
@@ -183,7 +190,7 @@ export default function AppLayout({ children }: AppLayoutProps) {
               )}
 
               {/* Main Content */}
-              <main ref={mainRef} className={`flex-1 overflow-y-auto overflow-x-hidden scrollbar-hide pb-24 md:flex md:flex-col ${showFooter ? 'md:pb-0' : 'md:pb-12'}`}>
+              <main ref={mainRef} className={`app-shell-main flex-1 overflow-y-auto overflow-x-hidden scrollbar-hide pb-24 md:flex md:flex-col ${showFooter ? 'md:pb-0' : 'md:pb-12'}`}>
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={location.pathname}

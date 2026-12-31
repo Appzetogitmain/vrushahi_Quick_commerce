@@ -175,7 +175,7 @@ export default function SellerStore() {
         : null;
 
     return (
-        <div className="min-h-screen bg-neutral-50 pb-20 md:pb-8 pt-[calc(52px+var(--status-bar-inset))] md:pt-[calc(76px+var(--status-bar-inset))] transition-all duration-300">
+        <div className="min-h-screen bg-neutral-50 pb-20 md:pb-8 pt-[calc(52px+var(--status-bar-unreported))] md:pt-[calc(76px+var(--status-bar-unreported))] transition-all duration-300">
             {/* Premium Top Navigation Bar - Responsive */}
             <nav className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 bg-white ${
                 scrolled ? 'shadow-md pt-[calc(0.375rem+var(--status-bar-height))] pb-1.5 md:pt-[calc(0.5rem+var(--status-bar-height))] md:pb-2' : 'border-b border-gray-100 pt-[calc(0.5rem+var(--status-bar-height))] pb-2 md:pt-[calc(0.75rem+var(--status-bar-height))] md:pb-3'
