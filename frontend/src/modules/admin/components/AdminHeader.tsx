@@ -4,6 +4,7 @@ import { useAuth } from "../../../context/AuthContext";
 import { getNotifications, type Notification, markMultipleAsRead } from "../../../services/api/admin/adminNotificationService";
 import { getAdminNotificationPath } from "../utils/notificationLink";
 import { useSocketManager } from "../../../hooks/useSocketManager";
+import NoRiderAlert from "./NoRiderAlert";
 import vrushahiLogo from "@assets/vrumarket-logo/WhatsApp_Image_2026-07-29_at_16.30.57-removebg-preview.png";
 
 interface AdminHeaderProps {
@@ -370,6 +371,8 @@ export default function AdminHeader({
           </button>
         </div>
       </div>
+
+      <NoRiderAlert refreshKey={notifications[0]?._id} />
 
       {/* Logout Confirmation Modal */}
       {showLogoutModal && (

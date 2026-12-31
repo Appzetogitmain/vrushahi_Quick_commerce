@@ -6,6 +6,7 @@ import QrPaymentModal from '../components/QrPaymentModal';
 import { useAuth } from '../../../context/AuthContext';
 import deliveryIcon from '@assets/deliveryboy/deliveryIcon.png';
 import GoogleMapsTracking from '../../../components/GoogleMapsTracking';
+import ContactAdmin from '../../../components/ContactAdmin';
 
 // Helper to get delivery icon URL (works in both dev and production)
 const getDeliveryIconUrl = () => {
@@ -1111,6 +1112,13 @@ export default function DeliveryOrderDetail() {
                         <span className="text-xl font-bold text-neutral-900">₹{order.totalAmount}</span>
                     </div>
                 </div>
+
+                {!isFinished && (
+                    <ContactAdmin
+                        orderNumber={order.orderId}
+                        text="OTP not working, or any problem with this order? Contact Vrumarket."
+                    />
+                )}
 
                 {/* Order Info */}
                 <div className="bg-white rounded-2xl p-5 shadow-sm border border-neutral-100 mb-20">

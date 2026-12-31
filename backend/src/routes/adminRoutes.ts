@@ -147,6 +147,7 @@ router.put("/products/bulk-update", productController.bulkUpdateProducts);
 // ==================== Order Routes ====================
 router.get("/orders", orderController.getAllOrders);
 router.get("/orders/status/:status", orderController.getOrdersByStatus);
+router.get("/orders/needs-rider", orderController.getOrdersNeedingRider);
 router.get("/orders/:id", orderController.getOrderById);
 router.patch("/orders/:id/status", orderController.updateOrderStatus);
 router.get("/orders/:id/assignable-riders", orderController.getAssignableRiders);

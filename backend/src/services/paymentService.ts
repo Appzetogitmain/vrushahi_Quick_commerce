@@ -1058,6 +1058,27 @@ export const checkOrderQrPayment = async (order: { _id: any; qrCodeId?: string }
     return true;
 };
 
+/**
+ * Drop an order's unpaid QR because the customer paid cash instead. Returns true
+ * when the customer had already paid the QR, so cash must not be recorded.
+ * Otherwise marks the QR cancelled on the order (the caller saves it).
+ */
+export const dropOrderQrForCash = async (order: any, io?: any): Promise<boolean> => {
+    if (order.qrPaymentStatus !== 'Pending') return false;
+    if (order.qrCodeId) {
+        await closeRazorpayQRCode(order.qrCodeId);
+        try {
+            if (await checkOrderQrPayment(order, io)) return true;
+        } catch (error: any) {
+            // Don't hold up the delivery: the background job refunds a QR payment made as well as cash
+            console.error(`[QR] Could not check ${order.qrCodeId}:`, error?.error?.description || error?.message);
+        }
+    }
+    await cancelRazorpayPaymentLink(order.qrPaymentLinkId);
+    order.qrPaymentStatus = 'Cancelled';
+    return false;
+};
+
 /** A payment started just before the QR expired can still arrive a little later */
 const ORDER_QR_LATE_PAYMENT_MS = 15 * 60 * 1000;
 let checkingOrderQrs = false;

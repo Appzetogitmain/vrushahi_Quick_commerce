@@ -20,6 +20,10 @@ import { notifySellersOfOrderUpdate } from "../../../services/sellerNotification
 import { notifyDeliveryBoysOfReturnPickup, notifyReturnRiderChange } from "../../../services/returnNotificationService";
 import { sendNotification, sendOrderStatusNotification } from "../../../services/notificationService";
 import { getRiderJourney, resetPendingPickups } from "../../../services/riderTrackingService";
+import { NO_RIDER } from "../../../services/noRiderAlertService";
+import { dropOrderQrForCash } from "../../../services/paymentService";
+import { processOrderStatusTransition } from "../../../services/orderService";
+import { settleSellerDeliveredOrder } from "../../../services/commissionService";
 import { ensureRoadDistance } from "../../../services/mapService";
 import { getRidersNearOrder, isRiderNearPickup, withdrawRiderOffer } from "../../../services/orderNotificationService";
 import AppSettings from "../../../models/AppSettings";
@@ -236,29 +240,26 @@ export const getOrderById = asyncHandler(
 );
 
 /**
- * Update order status
+ * Cancel an order, or mark it delivered when the delivery OTP could not be used.
+ * Every other status is set automatically (seller accepts, rider's OTPs).
  */
 export const updateOrderStatus = asyncHandler(
   async (req: Request, res: Response) => {
     const { id } = req.params;
-    const { status, adminNotes, cancellationReason } = req.body;
+    const { status, cancellationReason, cashCollected } = req.body;
+    const deliveryReason = String(req.body.deliveryReason || "").trim();
 
-    const validStatuses = [
-      "Received",
-      "Pending",
-      "Processed",
-      "Shipped",
-      "Out for Delivery",
-      "Delivered",
-      "Cancelled",
-      "Rejected",
-      "Returned",
-    ];
-
-    if (!validStatuses.includes(status)) {
+    if (status !== "Delivered" && status !== "Cancelled") {
       return res.status(400).json({
         success: false,
-        message: `Invalid status. Must be one of: ${validStatuses.join(", ")}`,
+        message: "Admin can only cancel an order or mark it delivered. Other statuses update automatically.",
+      });
+    }
+    const isDelivery = status === "Delivered";
+    if (isDelivery && !deliveryReason) {
+      return res.status(400).json({
+        success: false,
+        message: "Enter why this order is marked delivered without the OTP",
       });
     }
 
@@ -277,15 +278,44 @@ export const updateOrderStatus = asyncHandler(
         message: getStatusChangeError(previousStatus, status),
       });
     }
-    // Back to delivered after a return: it was already delivered and settled once
-    const isFirstDelivery = status === "Delivered" && previousStatus !== "Returned";
+    const hasRider = !!existingOrder.deliveryBoy;
+    if (isDelivery) {
+      // A return already settled this order once
+      if (previousStatus === "Returned") {
+        return res.status(400).json({ success: false, message: "A returned order cannot be marked delivered" });
+      }
+      // Without a rider, only older orders the seller had sent out themselves
+      if (!hasRider && !["Shipped", "Out for Delivery"].includes(previousStatus)) {
+        return res.status(400).json({ success: false, message: "Assign a rider to this order first" });
+      }
+
+      if (hasRider && existingOrder.paymentMethod?.toUpperCase() === "COD" && existingOrder.paymentStatus !== "Paid") {
+        // Settling adds this cash to what the rider owes, so it must really have been taken
+        if (cashCollected !== true) {
+          return res.status(400).json({
+            success: false,
+            message: "Confirm that the rider collected the cash for this order",
+          });
+        }
+        if (await dropOrderQrForCash(existingOrder, req.app.get("io"))) {
+          return res.status(409).json({
+            success: false,
+            message: "The customer already paid by QR, so the rider has no cash. Refresh and mark it delivered again.",
+          });
+        }
+        existingOrder.paymentStatus = "Paid";
+        existingOrder.paidVia = "CASH";
+      }
+
+      existingOrder.deliveredAt = new Date();
+      existingOrder.invoiceEnabled = true;
+      if (hasRider) existingOrder.deliveryBoyStatus = "Delivered";
+      existingOrder.adminNotes = [existingOrder.adminNotes, `Marked delivered by admin: ${deliveryReason}`]
+        .filter(Boolean)
+        .join("\n");
+    }
 
     existingOrder.status = status;
-    if (adminNotes) existingOrder.adminNotes = adminNotes;
-
-    if (isFirstDelivery) {
-      existingOrder.deliveredAt = new Date();
-    }
 
     if (status === "Cancelled") {
       existingOrder.cancelledAt = new Date();
@@ -314,7 +344,7 @@ export const updateOrderStatus = asyncHandler(
       });
     }
 
-    if ((status === "Cancelled" || status === "Rejected") && previousStatus !== "Cancelled" && previousStatus !== "Rejected") {
+    if (status === "Cancelled") {
       try {
         const { restoreProductStock } = require("../../../services/orderService");
         await restoreProductStock(order._id.toString());
@@ -324,23 +354,26 @@ export const updateOrderStatus = asyncHandler(
       await releaseCouponUse(order._id).catch((err) => console.error("Error releasing coupon use:", err));
     }
 
-    if (isFirstDelivery) {
+    if (isDelivery) {
       try {
-        const { distributeCommissions } = require("../../../services/commissionService");
-        await distributeCommissions(order._id.toString());
-        console.log(`[Admin Order Update] Manual delivery triggered commission and return-window lock distribution for Order ${order._id}`);
+        // Same settlement as when the rider enters the delivery OTP
+        if (hasRider) await processOrderStatusTransition(id, status, previousStatus);
+        else await settleSellerDeliveredOrder(id);
       } catch (commErr) {
-        console.error("Error distributing commissions on admin manual delivery:", commErr);
+        console.error("Error settling order marked delivered by admin:", commErr);
       }
     }
 
-    // Tell sellers when the order is confirmed or cancelled, or is already paid
-    const isCancelled = status === "Cancelled" || status === "Rejected";
-    if (status === "Processed" || isCancelled || order.paymentStatus === "Paid") {
-      const io: SocketIOServer = req.app.get("io");
-      if (io) {
-        if (isCancelled) withdrawRiderOffer(io, order._id.toString());
-        notifySellersOfOrderUpdate(io, order, "STATUS_UPDATE");
+    const io: SocketIOServer = req.app.get("io");
+    if (io) {
+      if (status === "Cancelled") withdrawRiderOffer(io, id);
+      notifySellersOfOrderUpdate(io, order, "STATUS_UPDATE");
+      if (isDelivery) {
+        const event = { orderId: id, orderNumber: order.orderNumber };
+        io.to(`order-${id}`).emit("order-delivered", { ...event, message: "Order has been delivered successfully" });
+        if (existingOrder.deliveryBoy) {
+          io.to(`delivery-${existingOrder.deliveryBoy}`).emit("order-delivered", { ...event, message: "Order marked delivered by Vrumarket" });
+        }
       }
     }
 
@@ -370,6 +403,31 @@ export const updateOrderStatus = asyncHandler(
       success: true,
       message: "Order status updated successfully",
       data: order,
+    });
+  }
+);
+
+// Orders left without a rider for longer than this no longer ring in the admin panel
+const NEEDS_RIDER_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Accepted orders no rider took. The admin panel rings while there are any.
+ */
+export const getOrdersNeedingRider = asyncHandler(
+  async (_req: Request, res: Response) => {
+    const orders = await Order.find({
+      noRiderAlertAt: { $gte: new Date(Date.now() - NEEDS_RIDER_MAX_AGE_MS) },
+      status: "Accepted",
+      ...NO_RIDER,
+    })
+      .select("orderNumber noRiderReason noRiderAlertAt")
+      .sort({ noRiderAlertAt: 1 })
+      .limit(20)
+      .lean();
+    return res.status(200).json({
+      success: true,
+      message: "Orders needing a rider fetched successfully",
+      data: orders,
     });
   }
 );

@@ -138,9 +138,12 @@ export interface GetOrdersParams {
 }
 
 export interface UpdateOrderStatusData {
-  status: string;
-  adminNotes?: string;
+  status: 'Delivered' | 'Cancelled';
   cancellationReason?: string;
+  /** Why the order is marked delivered without the OTP (required for Delivered) */
+  deliveryReason?: string;
+  /** Unpaid cash order: the rider has the money */
+  cashCollected?: boolean;
 }
 
 /** A rider close enough to the order's store to be assigned by the admin */
@@ -233,6 +236,21 @@ export const updateOrderStatus = async (
     `/admin/orders/${id}/status`,
     data
   );
+  return response.data;
+};
+
+export interface OrderNeedingRider {
+  _id: string;
+  orderNumber: string;
+  noRiderReason?: string;
+  noRiderAlertAt: string;
+}
+
+/**
+ * Accepted orders that no rider took
+ */
+export const getOrdersNeedingRider = async (): Promise<ApiResponse<OrderNeedingRider[]>> => {
+  const response = await api.get<ApiResponse<OrderNeedingRider[]>>('/admin/orders/needs-rider');
   return response.data;
 };
 

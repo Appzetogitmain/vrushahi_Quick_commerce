@@ -462,7 +462,7 @@ const OrderSchema = new Schema<IOrder>(
     riderOfferStartedAt: { type: Date },
 
     // Set when admins were alerted that no rider took the order
-    noRiderAlertAt: { type: Date },
+    noRiderAlertAt: { type: Date, index: true, sparse: true },
     noRiderReason: { type: String },
 
     // Notes

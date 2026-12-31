@@ -1026,29 +1026,13 @@ export const markCashPaid = asyncHandler(async (req: Request, res: Response) => 
         return res.status(400).json({ success: false, message: otpError.message });
     }
 
-    if (order.qrPaymentStatus === "Pending") {
-        // We allow discarding an active QR payment in favor of cash.
-        // Cancel it on Razorpay too so the customer can't also pay the old QR.
-        const { cancelRazorpayPaymentLink, closeRazorpayQRCode, checkOrderQrPayment } = await import('../../../services/paymentService');
-        if (order.qrCodeId) {
-            await closeRazorpayQRCode(order.qrCodeId);
-            // The customer may have just paid it; then the rider must not be charged for cash
-            let paidByQr = false;
-            try {
-                paidByQr = await checkOrderQrPayment(order, req.app.get("io"));
-            } catch (error: any) {
-                // Don't hold up the delivery: the background job refunds a QR payment made as well as cash
-                console.error(`[QR] Could not check ${order.qrCodeId}:`, error?.error?.description || error?.message);
-            }
-            if (paidByQr) {
-                return res.status(400).json({
-                    success: false,
-                    message: "The customer already paid by QR. Don't take cash. Enter the OTP again to complete the delivery."
-                });
-            }
-        }
-        await cancelRazorpayPaymentLink(order.qrPaymentLinkId);
-        order.qrPaymentStatus = "Cancelled";
+    // An unpaid QR is dropped in favor of cash, so the customer can't also pay it
+    const { dropOrderQrForCash } = await import('../../../services/paymentService');
+    if (await dropOrderQrForCash(order, req.app.get("io"))) {
+        return res.status(400).json({
+            success: false,
+            message: "The customer already paid by QR. Don't take cash. Enter the OTP again to complete the delivery."
+        });
     }
 
     const previousStatus = order.status;

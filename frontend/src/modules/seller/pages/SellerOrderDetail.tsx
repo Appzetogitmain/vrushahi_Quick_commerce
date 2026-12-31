@@ -1,4 +1,3 @@
-import { canChangeOrderStatus } from "../../../utils/orderStatus";
 import { useParams, useNavigate } from "react-router-dom";
 import { useState, useEffect } from "react";
 import {
@@ -7,6 +6,8 @@ import {
   OrderDetail,
 } from "../../../services/api/orderService";
 import RiderJourneyPanel from "../../../components/RiderJourneyPanel";
+import OrderStatusTracker from "../../../components/OrderStatusTracker";
+import ContactAdmin from "../../../components/ContactAdmin";
 import { useSellerSocket } from "../hooks/useSellerSocket";
 import jsPDF from "jspdf";
 import { getImageUrl } from "../../../services/api/uploadService";
@@ -69,17 +70,13 @@ export default function SellerOrderDetail() {
     };
   }, [socket, id, orderDetail?.invoiceNumber]);
 
-  // Handle status update
-  const handleStatusUpdate = async (newStatus: string) => {
+  // Accept or reject a new order; later statuses update automatically
+  const handleStatusUpdate = async (newStatus: "Accepted" | "Rejected") => {
     if (!orderDetail) return;
-    if (
-      orderStatus !== "Received" &&
-      !window.confirm(`Change order status from ${orderStatus} to ${newStatus}? It cannot go back to an earlier status.`)
-    ) return;
 
     try {
       const response = await updateOrderStatus(orderDetail.id, {
-        status: newStatus as any,
+        status: newStatus,
       });
       if (response.success) {
         setOrderStatus(newStatus);
@@ -89,6 +86,8 @@ export default function SellerOrderDetail() {
       }
     } catch (err: any) {
       alert(err.response?.data?.message || "Failed to update order status");
+      // Someone else may have changed it: show where the order is now
+      fetchOrderDetail(true);
     }
   };
 
@@ -405,17 +404,6 @@ export default function SellerOrderDetail() {
     window.print();
   };
 
-  // Only the current status and the ones it may still move to.
-  // With a rider, pickup and delivery are confirmed by OTP.
-  const statusOptions = [
-    orderStatus,
-    ...["Accepted", "Out for Delivery", "Delivered", "Cancelled"].filter(
-      (status) =>
-        canChangeOrderStatus(orderStatus, status) &&
-        (status === "Accepted" || status === "Cancelled" || orderStatus === "Returned" || !orderDetail.riderJourney)
-    ),
-  ];
-
   const getStatusBadgeClass = (status: string) => {
     switch (status) {
       case "Accepted":
@@ -511,15 +499,9 @@ export default function SellerOrderDetail() {
                   </button>
                 </div>
               ) : (
-                <select
-                  value={orderStatus}
-                  onChange={(e) => handleStatusUpdate(e.target.value)}
-                  className="w-full sm:w-64 px-4 py-2 border border-neutral-300 rounded-lg text-sm text-neutral-900 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
-                  disabled={statusOptions.length === 1}>
-                  {statusOptions.map((status) => (
-                    <option key={status} value={status}>{status}</option>
-                  ))}
-                </select>
+                <p className="text-sm text-neutral-600">
+                  The status updates automatically as the rider picks up and delivers the order.
+                </p>
               )}
             </div>
             <button
@@ -557,6 +539,16 @@ export default function SellerOrderDetail() {
               Print Invoice
             </button>
           </div>
+          <div className="mt-5">
+            <OrderStatusTracker status={orderStatus} />
+          </div>
+          {orderStatus !== "Received" && (
+            <ContactAdmin
+              className="mt-5"
+              orderNumber={orderDetail.orderNumber || orderDetail.invoiceNumber}
+              text="Item out of stock, or need to cancel? Contact Vrumarket."
+            />
+          )}
         </div>
       </div>
 

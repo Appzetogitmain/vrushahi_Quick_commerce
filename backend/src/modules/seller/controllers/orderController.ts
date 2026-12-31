@@ -5,7 +5,6 @@ import Order from "../../../models/Order";
 import OrderItem from "../../../models/OrderItem";
 import { asyncHandler } from "../../../utils/asyncHandler";
 import Seller from "../../../models/Seller";
-import { settleSellerDeliveredOrder } from "../../../services/commissionService";
 import { notifyDeliveryBoysOfNewOrder } from "../../../services/orderNotificationService";
 import { getPendingSellerOrderAlerts } from "../../../services/sellerNotificationService";
 import { getInvoiceGst } from "../../../services/gstService";
@@ -13,7 +12,7 @@ import { getRiderJourney } from "../../../services/riderTrackingService";
 import { sendOrderStatusNotification } from "../../../services/notificationService";
 import { Server as SocketIOServer } from "socket.io";
 import { getOrderNumber } from "../../../utils/orderNumber";
-import { canChangeOrderStatus, getStatusChangeError, saveIfStatusIs } from "../../../utils/orderStatus";
+import { saveIfStatusIs } from "../../../utils/orderStatus";
 
 /**
  * Get seller's orders with filters, sorting, and pagination
@@ -288,7 +287,8 @@ export const getOrderById = asyncHandler(
 );
 
 /**
- * Update order status (seller can update: Accepted, On the way, Delivered, Cancelled)
+ * Accept or reject a new order. Every later status is set by the rider's pickup
+ * and delivery OTPs, or by the admin.
  */
 export const updateOrderStatus = asyncHandler(
   async (req: Request, res: Response) => {
@@ -296,12 +296,11 @@ export const updateOrderStatus = asyncHandler(
     const { id } = req.params;
     const { status } = req.body;
 
-    // Validate allowed status updates for seller
-    const allowedStatuses = ['Accepted', 'Out for Delivery', 'Delivered', 'Cancelled', 'Rejected'];
+    const allowedStatuses = ['Accepted', 'Rejected'];
     if (!allowedStatuses.includes(status)) {
       return res.status(400).json({
         success: false,
-        message: `Invalid status. Seller can only update to: ${allowedStatuses.join(', ')}`,
+        message: "You can only accept or reject a new order. The status then updates automatically. Contact Vrumarket if there is a problem.",
       });
     }
 
@@ -325,45 +324,23 @@ export const updateOrderStatus = asyncHandler(
     }
 
     const previousStatus = order.status;
-    if (!canChangeOrderStatus(previousStatus, status)) {
+    if (previousStatus !== "Received") {
       return res.status(400).json({
         success: false,
-        message: getStatusChangeError(previousStatus, status),
-      });
-    }
-    // Back to delivered after a return: it was already delivered and settled once
-    const isFirstDelivery = status === "Delivered" && previousStatus !== "Returned";
-
-    // Once a rider has the order, pickup and delivery are confirmed with OTPs
-    if (order.deliveryBoy && (status === "Out for Delivery" || isFirstDelivery)) {
-      return res.status(400).json({
-        success: false,
-        message: "The rider confirms pickup and delivery with an OTP for this order",
+        message: `This order is already ${previousStatus}. Contact Vrumarket if there is a problem.`,
       });
     }
 
     order.status = status;
-    if (isFirstDelivery) {
-      // Single guarded write, so a double tap cannot settle the order twice
-      const deliveredAt = new Date();
-      const claimed = await Order.updateOne({ _id: id, status: previousStatus }, { $set: { status, deliveredAt } });
-      if (!claimed.modifiedCount) {
-        return res.status(409).json({
-          success: false,
-          message: "Order was just updated. Please refresh and try again",
-        });
-      }
-    } else {
-      if (status === "Accepted" && !order.sellerAcceptedAt) {
-        // Starts the window in which riders can still pick up the order
-        order.sellerAcceptedAt = new Date();
-      }
-      if (!(await saveIfStatusIs(order, previousStatus))) {
-        return res.status(409).json({
-          success: false,
-          message: "Order was just updated. Please refresh and try again",
-        });
-      }
+    if (status === "Accepted") {
+      // Starts the window in which riders can still pick up the order
+      order.sellerAcceptedAt = new Date();
+    }
+    if (!(await saveIfStatusIs(order, previousStatus))) {
+      return res.status(409).json({
+        success: false,
+        message: "Order was just updated. Please refresh and try again",
+      });
     }
 
     // Stops the new-order alert on the seller's other devices
@@ -371,18 +348,18 @@ export const updateOrderStatus = asyncHandler(
       ?.to(`seller-${sellerId}`)
       .emit("seller-order-answered", { orderId: String(order._id), status });
 
-    if ((status === "Cancelled" || status === "Rejected") && previousStatus !== "Cancelled" && previousStatus !== "Rejected") {
+    if (status === "Rejected") {
       try {
         const { restoreProductStock } = require("../../../services/orderService");
         await restoreProductStock(order._id.toString());
       } catch (err) {
-        console.error("Error restoring stock on seller cancellation:", err);
+        console.error("Error restoring stock on seller rejection:", err);
       }
       await releaseCouponUse(order._id).catch((err) => console.error("Error releasing coupon use:", err));
     }
 
     // Trigger delivery notification if seller accepts the order
-    if (status === 'Accepted' && previousStatus !== 'Accepted') {
+    if (status === 'Accepted') {
         try {
             const io: SocketIOServer = (req.app.get("io") as SocketIOServer);
             if (io) {
@@ -406,15 +383,6 @@ export const updateOrderStatus = asyncHandler(
             console.error('Error notifying delivery boys on seller acceptance:', notifyError);
             // Don't fail the request, just log
         }
-    }
-
-    // Settle the seller's earning (credits only what was not already credited at payment)
-    if (isFirstDelivery) {
-      try {
-        await settleSellerDeliveredOrder(order._id.toString());
-      } catch (err) {
-        console.error("Error settling order delivered by seller:", err);
-      }
     }
 
     // Customer's open order page reloads itself

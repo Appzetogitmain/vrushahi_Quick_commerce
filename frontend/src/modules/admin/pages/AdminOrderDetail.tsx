@@ -1,10 +1,10 @@
 import { useParams, useNavigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
-import { canChangeOrderStatus } from '../../../utils/orderStatus';
 import { getOrderById, updateOrderStatus, processAdminRefund, Order } from '../../../services/api/admin/adminOrderService';
 import { GATEWAY_REFUND_LABELS, getMainOrderNumber, getRefundAmount, getStoreNames, isRefundInProgress } from '../utils/refund';
 import { getHoldText } from '../../../utils/earningHold';
 import RiderJourneyPanel from '../../../components/RiderJourneyPanel';
+import OrderStatusTracker from '../../../components/OrderStatusTracker';
 import AssignDeliveryBoyModal from '../components/AssignDeliveryBoyModal';
 
 export default function AdminOrderDetail() {
@@ -20,6 +20,9 @@ export default function AdminOrderDetail() {
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
+  const [showDeliveredModal, setShowDeliveredModal] = useState(false);
+  const [deliveryReason, setDeliveryReason] = useState('');
+  const [cashCollected, setCashCollected] = useState(false);
 
   // Fetch order detail from API
   useEffect(() => {
@@ -45,23 +48,25 @@ export default function AdminOrderDetail() {
     fetchOrderDetail();
   }, [id]);
 
-  // Handle status update
-  const handleStatusUpdate = async (newStatus: string) => {
-    if (!order) return;
-    if (!window.confirm(`Change order status from ${order.status} to ${newStatus}? It cannot go back to an earlier status.`)) return;
-
+  // The delivery OTP could not be used: complete the order by hand
+  const handleMarkDelivered = async () => {
+    if (!order || !deliveryReason.trim()) return;
     setUpdating(true);
     try {
-      const response = await updateOrderStatus(order._id, { status: newStatus });
-      if (response.success && response.data) {
-        await reloadOrder();
-        alert('Order status updated successfully');
+      const response = await updateOrderStatus(order._id, {
+        status: 'Delivered',
+        deliveryReason: deliveryReason.trim(),
+        cashCollected,
+      });
+      if (response.success) {
+        setShowDeliveredModal(false);
       } else {
-        alert('Failed to update order status');
+        alert(response.message || 'Failed to mark order delivered');
       }
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Failed to update order status');
+      alert(err.response?.data?.message || 'Failed to mark order delivered');
     } finally {
+      await reloadOrder();
       setUpdating(false);
     }
   };
@@ -76,13 +81,16 @@ export default function AdminOrderDetail() {
     }
   };
 
+  // The seller accepted, but no rider has the order yet
+  const needsRider = order?.status === 'Accepted' && !order.deliveryBoy;
+
   const handleCancelOrder = async () => {
     if (!order) return;
     setUpdating(true);
     try {
       const response = await updateOrderStatus(order._id, {
         status: 'Cancelled',
-        cancellationReason: cancelReason.trim() || 'No rider available',
+        cancellationReason: cancelReason.trim() || (needsRider ? 'No rider available' : 'Cancelled by admin'),
       });
       if (response.success) {
         setShowCancelModal(false);
@@ -185,23 +193,10 @@ export default function AdminOrderDetail() {
   const sellerCommissions = (order.commissions || []).filter((c: any) => c.type !== 'DELIVERY_BOY');
   const riderPay = (order.commissions || []).find((c: any) => c.type === 'DELIVERY_BOY');
 
-  // The seller accepted, but no rider has the order yet
-  const needsRider = order.status === 'Accepted' && !order.deliveryBoy;
-
-  // Only the current status and the ones it may still move to (accepting is done by the seller)
-  const statusOptions = [
-    order.status,
-    ...[
-      'Received',
-      'Processed',
-      'Shipped',
-      'Out for Delivery',
-      'Delivered',
-      'Cancelled',
-      'Rejected',
-      'Returned',
-    ].filter((status) => canChangeOrderStatus(order.status, status)),
-  ];
+  const isOpen = !['Delivered', 'Cancelled', 'Rejected', 'Returned'].includes(order.status);
+  // Without a rider, only older orders the seller had sent out themselves
+  const canMarkDelivered = isOpen && (!!order.deliveryBoy || ['Shipped', 'Out for Delivery'].includes(order.status));
+  const cashDue = !!order.deliveryBoy && order.paymentMethod?.toUpperCase() === 'COD' && order.paymentStatus !== 'Paid';
 
   return (
     <div className="p-4 sm:p-6 lg:p-8">
@@ -272,7 +267,7 @@ export default function AdminOrderDetail() {
               type="text"
               value={cancelReason}
               onChange={(e) => setCancelReason(e.target.value)}
-              placeholder="No rider available"
+              placeholder={needsRider ? 'No rider available' : 'Cancelled by admin'}
               maxLength={200}
               className="w-full px-3 py-2 border border-neutral-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
@@ -296,6 +291,54 @@ export default function AdminOrderDetail() {
         </div>
       )}
 
+      {showDeliveredModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-lg shadow-xl w-full max-w-md p-6">
+            <h2 className="text-lg font-semibold text-neutral-900">Mark order #{order.orderNumber} delivered?</h2>
+            <p className="text-sm text-neutral-600 mt-1">
+              Use this only when the customer has the order but the OTP could not be entered. Earnings are settled and this cannot be undone.
+            </p>
+            <label htmlFor="delivery-reason" className="block text-sm font-medium text-neutral-700 mt-4 mb-2">Reason</label>
+            <input
+              id="delivery-reason"
+              type="text"
+              value={deliveryReason}
+              onChange={(e) => setDeliveryReason(e.target.value)}
+              placeholder="e.g. Rider's phone switched off"
+              maxLength={200}
+              className="w-full px-3 py-2 border border-neutral-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+            {cashDue && (
+              <label className="flex items-start gap-2 mt-4 text-sm text-neutral-700">
+                <input
+                  type="checkbox"
+                  checked={cashCollected}
+                  onChange={(e) => setCashCollected(e.target.checked)}
+                  className="mt-0.5"
+                />
+                The rider collected the cash (₹{order.total?.toFixed(2)}). It is added to what the rider owes.
+              </label>
+            )}
+            <div className="flex justify-end gap-3 mt-6">
+              <button
+                onClick={() => setShowDeliveredModal(false)}
+                disabled={updating}
+                className="px-4 py-2 text-sm font-medium text-neutral-700 border border-neutral-300 rounded-lg hover:bg-neutral-50"
+              >
+                Go back
+              </button>
+              <button
+                onClick={handleMarkDelivered}
+                disabled={updating || !deliveryReason.trim() || (cashDue && !cashCollected)}
+                className="px-4 py-2 text-sm font-medium text-white bg-teal-600 hover:bg-teal-700 rounded-lg disabled:opacity-50"
+              >
+                {updating ? 'Saving...' : 'Mark delivered'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Content */}
         <div className="lg:col-span-2 space-y-6">
@@ -303,21 +346,32 @@ export default function AdminOrderDetail() {
           <div className="bg-white rounded-lg shadow p-6">
             <h2 className="text-lg font-semibold mb-4">Order Status</h2>
             <div className="mb-4">
-              <label className="block text-sm font-medium text-neutral-700 mb-2">
-                Current Status
-              </label>
-              <select
-                value={order.status}
-                onChange={(e) => handleStatusUpdate(e.target.value)}
-                disabled={updating || statusOptions.length === 1}
-                className="w-full px-3 py-2 border border-neutral-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-500"
-              >
-                {statusOptions.map((status) => (
-                  <option key={status} value={status}>
-                    {status}
-                  </option>
-                ))}
-              </select>
+              <OrderStatusTracker status={order.status} />
+              {isOpen && (
+                <div className="flex flex-wrap gap-3 mt-5">
+                  {canMarkDelivered && (
+                    <button
+                      onClick={() => setShowDeliveredModal(true)}
+                      disabled={updating}
+                      className="px-4 py-2 text-sm font-medium text-teal-700 border border-teal-300 hover:bg-teal-50 rounded-lg disabled:opacity-50"
+                    >
+                      Mark as delivered
+                    </button>
+                  )}
+                  {!needsRider && (
+                    <button
+                      onClick={() => setShowCancelModal(true)}
+                      disabled={updating}
+                      className="px-4 py-2 text-sm font-medium text-red-600 border border-red-300 hover:bg-red-50 rounded-lg disabled:opacity-50"
+                    >
+                      Cancel order
+                    </button>
+                  )}
+                </div>
+              )}
+              {order.adminNotes && (
+                <p className="mt-4 text-sm text-neutral-600 whitespace-pre-line">{order.adminNotes}</p>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-4 text-sm">
               <div>
