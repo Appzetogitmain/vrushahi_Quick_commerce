@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, ReactNode, useEffect, useRef } from 'react';
+import { metersBetween } from '../../../utils/mapRoute';
 import { updateStatus, getDeliveryProfile, updateGeneralLocation, getSellersInRadius } from '../../../services/api/delivery/deliveryService';
 
 interface SellerInRange {
@@ -32,9 +33,13 @@ export function DeliveryStatusProvider({ children }: { children: ReactNode }) {
   const watchIdRef = useRef<number | null>(null);
   const lastUpdateTimeRef = useRef<number>(0);
   const lastCoordsRef = useRef<{ latitude: number; longitude: number } | null>(null);
+  const lastSentRef = useRef<{ time: number; coords: { lat: number; lng: number } | null }>({ time: 0, coords: null });
   const refreshIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const LOCATION_SYNC_MS = 30000;
+  // While moving, customers following their order need the position more often
+  const MOVING_SYNC_MS = 10000;
+  const MOVED_METERS = 20;
 
   // Fetch initial status
   useEffect(() => {
@@ -123,6 +128,7 @@ export function DeliveryStatusProvider({ children }: { children: ReactNode }) {
     lastUpdateTimeRef.current = Date.now();
 
     if (coords) {
+      lastSentRef.current = { time: Date.now(), coords: { lat: coords.latitude, lng: coords.longitude } };
       try {
         await updateGeneralLocation(coords.latitude, coords.longitude);
       } catch (error) {
@@ -142,6 +148,17 @@ export function DeliveryStatusProvider({ children }: { children: ReactNode }) {
     // here on the first fix, or if the timer has fallen behind.
     if (Date.now() - lastUpdateTimeRef.current > LOCATION_SYNC_MS) {
       syncLocation();
+      return;
+    }
+
+    const lastSent = lastSentRef.current;
+    const here = { lat: latitude, lng: longitude };
+    if (
+      Date.now() - lastSent.time >= MOVING_SYNC_MS &&
+      (!lastSent.coords || metersBetween(lastSent.coords, here) >= MOVED_METERS)
+    ) {
+      lastSentRef.current = { time: Date.now(), coords: here };
+      updateGeneralLocation(latitude, longitude).catch((error) => console.error("Failed to update location", error));
     }
   };
 

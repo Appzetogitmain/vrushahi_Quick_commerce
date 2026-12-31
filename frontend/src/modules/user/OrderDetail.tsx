@@ -991,6 +991,9 @@ export default function OrderDetail() {
     otpMessage,
   } = useDeliveryTracking(id);
 
+  // Before pickup the rider goes to the store first
+  const beforePickup = orderStatus !== "Out for Delivery";
+
   // Seller locations for the order
   const [sellerLocations, setSellerLocations] = useState<any[]>([]);
   const [loadingSellerLocations, setLoadingSellerLocations] = useState(false);
@@ -1566,25 +1569,28 @@ export default function OrderDetail() {
               {/* Map Section */}
               <div className="rounded-3xl overflow-hidden shadow-2xl shadow-violet-100 ring-1 ring-violet-50">
                 <GoogleMapsTracking
-                  sellerLocations={sellerLocations.map((s) => ({
+                  className=""
+                  sellerLocations={beforePickup ? sellerLocations.map((s) => ({
                     lat: s.latitude,
                     lng: s.longitude,
                     name: s.storeName,
-                  }))}
+                  })) : []}
                   customerLocation={{
                     lat: order?.address?.latitude || 0,
                     lng: order?.address?.longitude || 0,
                   }}
                   deliveryLocation={deliveryLocation || undefined}
                   isTracking={isConnected && !!deliveryLocation}
-                  showRoute={isConnected && !!deliveryLocation}
+                  showRoute={!!deliveryLocation}
                   routeOrigin={deliveryLocation || undefined}
                   routeDestination={{
                     lat: order?.address?.latitude || 0,
                     lng: order?.address?.longitude || 0,
                   }}
+                  routeWaypoints={beforePickup ? sellerLocations.map((s) => ({ lat: s.latitude, lng: s.longitude })) : []}
                   onRouteInfoUpdate={setRouteInfo}
                   lastUpdate={lastUpdate}
+                  routeRefreshMs={30000}
                 />
               </div>
 

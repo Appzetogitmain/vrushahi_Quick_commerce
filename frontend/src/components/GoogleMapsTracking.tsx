@@ -1,10 +1,30 @@
-import { useCallback, useRef, useEffect, useState } from 'react'
+import { useCallback, useMemo, useRef, useEffect, useState } from 'react'
 // @ts-ignore - @react-google-maps/api types may not be available
 import { GoogleMap, useJsApiLoader, Marker, Polyline } from '@react-google-maps/api'
 import { motion } from 'framer-motion'
 import { GOOGLE_MAPS_LOADER_OPTIONS } from '../utils/googleMapsLoader';
-// Use direct public path which is more reliable in this setup
-const getDeliveryIconUrl = () => '/assets/deliveryboy/deliveryIcon.png';
+import { isValidPoint, metersBetween, routeAhead } from '../utils/mapRoute';
+
+const RIDER_ICON_URL = '/assets/deliveryboy/riderMarker.png';
+const FRESH_LOCATION_MS = 60000; // older than this is not shown as live
+const MIN_ROUTE_INTERVAL_MS = 5000;
+const OFF_ROUTE_METERS = 60; // the rider took another road: get a new route
+const OFF_ROUTE_INTERVAL_MS = 10000;
+const ANIMATION_MS = 3800; // slightly less than the 4 s between live positions
+const ANIMATION_FRAME_MS = 60;
+const JUMP_METERS = 1000; // too far to be a move between two positions
+const MIN_VIEW_DEGREES = 0.0015; // about 150 m around the points, so the map is never too close
+const DEFAULT_CENTER = { lat: 20.5937, lng: 78.9629 }; // India, until a location is known
+
+const emojiIcon = (emoji: string) =>
+    `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><text x="8" y="32" font-size="32">${emoji}</text></svg>`)}`;
+
+/** Keeps the same object until its values change, so passing a new one on each render is fine */
+function useSameValue<T>(value: T): T {
+    const ref = useRef(value);
+    if (JSON.stringify(ref.current) !== JSON.stringify(value)) ref.current = value;
+    return ref.current;
+}
 
 interface Location {
     lat: number
@@ -30,8 +50,16 @@ interface GoogleMapsTrackingProps {
         distanceValue: number; // raw meters
     } | null) => void
     lastUpdate?: Date | null // Last location update timestamp
-    routeRefreshMs?: number // Recalculate the route to the same destination at most this often
+    routeRefreshMs?: number // While the rider follows the route, recalculate it at most this often
+    className?: string // Spacing around the map
 }
+
+const MAP_OPTIONS = {
+    disableDefaultUI: true,
+    styles: [{ featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] }],
+}
+const ROUTE_LINE = { strokeColor: '#2563eb', strokeWeight: 6, strokeOpacity: 0.9 }
+const STRAIGHT_LINE = { strokeColor: '#ef4444', strokeWeight: 4, strokeOpacity: 0.7, geodesic: true }
 
 const mapContainerStyle = {
     width: '100%',
@@ -39,26 +67,38 @@ const mapContainerStyle = {
 }
 
 export default function GoogleMapsTracking({
-    storeLocation,
-    sellerLocations = [],
-    customerLocation,
-    deliveryLocation,
+    storeLocation: storeLocationProp,
+    sellerLocations: sellerLocationsProp,
+    customerLocation: customerLocationProp,
+    deliveryLocation: deliveryLocationProp,
     isTracking,
-    showRoute = false,
-    routeOrigin,
-    routeDestination,
-    routeWaypoints = [],
+    showRoute: showRouteProp = false,
+    routeOrigin: routeOriginProp,
+    routeDestination: routeDestinationProp,
+    routeWaypoints: routeWaypointsProp,
     destinationName,
     onRouteInfoUpdate,
     lastUpdate,
-    routeRefreshMs = 0
+    routeRefreshMs = 0,
+    className = 'mx-4 mt-4'
 }: GoogleMapsTrackingProps) {
     const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY
-    const mapRef = useRef<any>(null)
+    // A place without a saved location (0,0) must never reach the map
+    const allSellers = useSameValue(
+        [storeLocationProp, ...(sellerLocationsProp || [])].filter(isValidPoint) as Location[]
+    );
+    const customerLocation = useSameValue(isValidPoint(customerLocationProp) ? customerLocationProp : undefined);
+    const deliveryLocation = useSameValue(isValidPoint(deliveryLocationProp) ? deliveryLocationProp : undefined);
+    const routeOrigin = useSameValue(isValidPoint(routeOriginProp) ? routeOriginProp : undefined);
+    const routeDestination = useSameValue(isValidPoint(routeDestinationProp) ? routeDestinationProp : undefined);
+    const routeWaypoints = useSameValue((routeWaypointsProp || []).filter(isValidPoint));
+    const showRoute = showRouteProp && !!routeOrigin && !!routeDestination;
+
+    const [map, setMap] = useState<any>(null)
     const directionsServiceRef = useRef<any>(null)
-    const directionsRendererRef = useRef<any>(null)
-    const lastRouteCalcRef = useRef<{ time: number, origin: Location, destination?: Location }>({ time: 0, origin: { lat: 0, lng: 0 } })
-    const hasInitialBoundsFitted = useRef<boolean>(false)
+    // The last route asked for; stops is the destination and waypoints
+    const lastRouteCalcRef = useRef<{ time: number, stops: string }>({ time: 0, stops: '' })
+    const [route, setRoute] = useState<{ stops: string, path: Location[] } | null>(null)
     const [userHasInteracted, setUserHasInteracted] = useState<boolean>(false)
     const [isFullScreen, setIsFullScreen] = useState<boolean>(false)
     const [routeInfo, setRouteInfo] = useState<{
@@ -68,16 +108,14 @@ export default function GoogleMapsTracking({
         distanceValue: number;
     } | null>(null)
     const [routeError, setRouteError] = useState<string | null>(null)
-    const [isGPSWeak, setIsGPSWeak] = useState<boolean>(false)
+    const [locationAgeMs, setLocationAgeMs] = useState(0)
 
-    // Check for weak GPS signal (no updates for > 45 seconds)
+    // Know when the shown location is old, so it is not presented as live
     useEffect(() => {
         if (!lastUpdate) return;
 
         const checkGPS = () => {
-            const now = new Date().getTime();
-            const lastTime = new Date(lastUpdate).getTime();
-            setIsGPSWeak(now - lastTime > 45000); // 45 seconds threshold
+            setLocationAgeMs(Date.now() - new Date(lastUpdate).getTime());
         };
 
         const interval = setInterval(checkGPS, 10000); // Check every 10 seconds
@@ -95,200 +133,69 @@ export default function GoogleMapsTracking({
 
     const { isLoaded, loadError } = useJsApiLoader(GOOGLE_MAPS_LOADER_OPTIONS)
 
-    // Combine storeLocation with sellerLocations
-    const allSellers = storeLocation ? [storeLocation, ...sellerLocations] : sellerLocations;
+    // Only for the initial load; the map is fitted to the locations after that
+    const [initialCenter] = useState(deliveryLocation || customerLocation || allSellers[0] || DEFAULT_CENTER);
 
-    // Center will be updated dynamically based on deliveryLocation
-    const center = deliveryLocation || (allSellers.length > 0 ? {
-        lat: (allSellers[0].lat + customerLocation.lat) / 2,
-        lng: (allSellers[0].lng + customerLocation.lng) / 2
-    } : customerLocation)
+    const stops = JSON.stringify([routeDestination, routeWaypoints]);
+    const routePath = showRoute && route?.stops === stops ? route.path : null;
 
-    const path = [
-        ...allSellers,
-        ...(deliveryLocation ? [deliveryLocation] : []),
-        customerLocation
-    ].filter(loc => loc && (loc.lat !== 0 || loc.lng !== 0))
-
-    // Auto-center and fit bounds when location or route changes
+    // Keep the rider and everything still ahead in view, until the user moves the map
     useEffect(() => {
-        if (!isLoaded || !mapRef.current || userHasInteracted || !window.google?.maps) return;
+        if (!map || userHasInteracted) return;
+
+        if (deliveryLocation && isFullScreen) {
+            map.panTo(deliveryLocation);
+            map.setZoom(17);
+            return;
+        }
+
+        const points: Location[] = deliveryLocation ? [deliveryLocation] : [];
+        if (showRoute) {
+            points.push(routeOrigin!, routeDestination!, ...routeWaypoints);
+            if (routePath) points.push(...routeAhead(routePath, routeOrigin!).path);
+        } else {
+            points.push(...allSellers);
+            if (customerLocation) points.push(customerLocation);
+        }
+        if (points.length === 0) return;
 
         const bounds = new window.google.maps.LatLngBounds();
-        let hasPoints = false;
+        points.forEach((point) => {
+            bounds.extend({ lat: point.lat - MIN_VIEW_DEGREES, lng: point.lng - MIN_VIEW_DEGREES });
+            bounds.extend({ lat: point.lat + MIN_VIEW_DEGREES, lng: point.lng + MIN_VIEW_DEGREES });
+        });
+        map.fitBounds(bounds, 40);
+    }, [map, deliveryLocation, showRoute, routeOrigin, routeDestination, routeWaypoints, routePath, allSellers, customerLocation, userHasInteracted, isFullScreen]);
 
-        // Add delivery location (focus point)
-        if (deliveryLocation) {
-            bounds.extend(deliveryLocation);
-            hasPoints = true;
-        }
-
-        // Add route points if visible
-        if (showRoute && routeOrigin && routeDestination) {
-            bounds.extend(routeOrigin);
-            bounds.extend(routeDestination);
-            routeWaypoints.forEach(wp => bounds.extend(wp));
-            hasPoints = true;
-        } else {
-            // Add other locations if route not showing
-            if (storeLocation) {
-                bounds.extend(storeLocation);
-                hasPoints = true;
-            }
-            sellerLocations.forEach(s => {
-                bounds.extend(s);
-                hasPoints = true;
-            });
-            bounds.extend(customerLocation);
-            hasPoints = true;
-        }
-
-        if (hasPoints) {
-            if (mapRef.current._setProgrammaticChange) {
-                mapRef.current._setProgrammaticChange(true);
-            }
-
-            // If in full screen or only have delivery location, focus on delivery boy
-            if (deliveryLocation && (isFullScreen || !showRoute)) {
-                mapRef.current.panTo(deliveryLocation);
-                if (!hasInitialBoundsFitted.current || isFullScreen) {
-                    mapRef.current.setZoom(isFullScreen ? 17 : 15);
-                    hasInitialBoundsFitted.current = true;
-                }
-            } else {
-                // Fit to include everything (route + locations)
-                mapRef.current.fitBounds(bounds, {
-                    top: 50,
-                    bottom: 50,
-                    left: 50,
-                    right: 50
-                });
-                hasInitialBoundsFitted.current = true;
-            }
-
-            if (mapRef.current._setProgrammaticChange) {
-                setTimeout(() => mapRef.current._setProgrammaticChange(false), 500);
-            }
-        }
-    }, [isLoaded, deliveryLocation, showRoute, routeOrigin, routeDestination, routeWaypoints, storeLocation, sellerLocations, customerLocation, userHasInteracted, isFullScreen]);
-
-    const handleRecenter = () => {
-        setUserHasInteracted(false);
-        hasInitialBoundsFitted.current = false;
-        if (mapRef.current) {
-            if (deliveryLocation && (isFullScreen || !showRoute)) {
-                mapRef.current.panTo(deliveryLocation);
-                mapRef.current.setZoom(isFullScreen ? 17 : 15);
-                hasInitialBoundsFitted.current = true;
-            } else {
-                const bounds = new window.google.maps.LatLngBounds();
-                if (deliveryLocation) bounds.extend(deliveryLocation);
-                if (showRoute && routeOrigin && routeDestination) {
-                    bounds.extend(routeOrigin);
-                    bounds.extend(routeDestination);
-                    routeWaypoints.forEach(wp => bounds.extend(wp));
-                } else {
-                    if (storeLocation) bounds.extend(storeLocation);
-                    sellerLocations.forEach(s => bounds.extend(s));
-                    bounds.extend(customerLocation);
-                }
-                mapRef.current.fitBounds(bounds, { top: 50, bottom: 50, left: 50, right: 50 });
-                hasInitialBoundsFitted.current = true;
-            }
-        }
-    };
+    // Also follows the rider again
+    const handleRecenter = () => setUserHasInteracted(false);
 
     const toggleFullScreen = () => {
         setIsFullScreen(!isFullScreen);
-        // Reset interaction/bounds to force re-fit in new size
         setUserHasInteracted(false);
-        hasInitialBoundsFitted.current = false;
     };
 
-    const onLoad = useCallback((map: any) => {
-        mapRef.current = map
-
-        // Track user interaction with the map (pan, zoom, drag)
-        let isProgrammaticChange = false;
-
-        const trackInteraction = () => {
-            if (!isProgrammaticChange) {
-                setUserHasInteracted(true);
-            }
-        };
-
-        // Add event listeners to track user interaction
-        map.addListener('dragstart', trackInteraction);
-        map.addListener('zoom_changed', () => {
-            if (!isProgrammaticChange) {
-                setTimeout(() => {
-                    if (!isProgrammaticChange) {
-                        trackInteraction();
-                    }
-                }, 100);
-            }
+    const onLoad = useCallback((loadedMap: any) => {
+        // A zoom counts as the user's only right after a gesture: fitting the map changes it too
+        let lastGestureAt = 0;
+        const onGesture = () => { lastGestureAt = Date.now(); };
+        const div: HTMLElement = loadedMap.getDiv();
+        for (const event of ['wheel', 'dblclick', 'touchmove']) {
+            div.addEventListener(event, onGesture, { passive: true, capture: true });
+        }
+        loadedMap.addListener('dragstart', () => setUserHasInteracted(true));
+        loadedMap.addListener('zoom_changed', () => {
+            if (Date.now() - lastGestureAt < 1000) setUserHasInteracted(true);
         });
-
-        // Store the flag setter for use in route calculation
-        map._setProgrammaticChange = (value: boolean) => {
-            isProgrammaticChange = value;
-        };
+        setMap(loadedMap);
     }, [])
 
     // Calculate and display route using Google Directions Service
-    const calculateAndDisplayRoute = useCallback((origin: Location, destination: Location, waypoints: Location[] = []) => {
-        if (!isLoaded || !mapRef.current || !window.google?.maps) {
-            console.log('⚠️ Cannot calculate route: map not loaded or not ready')
-            return
-        }
+    const calculateRoute = useCallback((origin: Location, destination: Location, waypoints: Location[], forStops: string) => {
+        lastRouteCalcRef.current = { time: Date.now(), stops: forStops }
 
-        // Validate origin and destination
-        if (!origin || !destination || !origin.lat || !origin.lng || !destination.lat || !destination.lng) {
-            console.log('⚠️ Cannot calculate route: invalid origin or destination', { origin, destination })
-            return
-        }
-
-        // Optimization: Throttle route calculation (min 5 seconds between calls)
-        // unless origin has moved significantly (> 50m)
-        const now = Date.now()
-        const lastCalc = lastRouteCalcRef.current
-        const timeDiff = now - lastCalc.time
-        const sameDestination = lastCalc.destination?.lat === destination.lat && lastCalc.destination?.lng === destination.lng
-
-        if (sameDestination && directionsRendererRef.current && timeDiff < routeRefreshMs) return
-
-        if (sameDestination && timeDiff < 5000) {
-            // Check if origin moved significantly
-            const latDiff = Math.abs(origin.lat - lastCalc.origin.lat)
-            const lngDiff = Math.abs(origin.lng - lastCalc.origin.lng)
-            // Rough approximation: 0.0005 degrees is ~50m
-            if (latDiff < 0.0005 && lngDiff < 0.0005) {
-                return // Skip calculation
-            }
-        }
-
-        lastRouteCalcRef.current = { time: now, origin: { ...origin }, destination: { ...destination } }
-
-        // Initialize DirectionsService if not already initialized
         if (!directionsServiceRef.current) {
             directionsServiceRef.current = new window.google.maps.DirectionsService()
-        }
-
-        // Initialize or reuse DirectionsRenderer
-        if (!directionsRendererRef.current) {
-            directionsRendererRef.current = new window.google.maps.DirectionsRenderer({
-                map: mapRef.current,
-                suppressMarkers: true, // We'll use custom markers
-                preserveViewport: true, // Preserve viewport - we'll center manually
-                polylineOptions: {
-                    strokeColor: '#3b82f6',
-                    strokeWeight: 6,
-                    strokeOpacity: 0.9,
-                },
-            })
-        } else {
-            // Ensure preserveViewport is true so route updates don't change viewport
-            directionsRendererRef.current.setOptions({ preserveViewport: true })
         }
 
         // Prepare waypoints
@@ -308,9 +215,11 @@ export default function GoogleMapsTracking({
                     departureTime: new Date(),
                     trafficModel: 'bestguess'
                 },
-                optimizeWaypoints: true,
+                optimizeWaypoints: waypoints.length > 1,
             },
             (result: any, status: any) => {
+                // The rider has another stop by now
+                if (lastRouteCalcRef.current.stops !== forStops) return
                 if (status === 'OK' && result.routes && result.routes[0]) {
                     setRouteError(null)
                     // Extract route information
@@ -349,10 +258,17 @@ export default function GoogleMapsTracking({
                         })
                     }
 
-                    directionsRendererRef.current.setDirections(result);
+                    // Every bend of the road, for a line that follows it exactly
+                    setRoute({
+                        stops: forStops,
+                        path: route.legs.flatMap((leg: any) =>
+                            leg.steps.flatMap((step: any) => step.path.map((p: any) => ({ lat: p.lat(), lng: p.lng() })))
+                        ),
+                    });
                 } else {
                     console.error('❌ Directions request failed:', status, { origin, destination })
                     setRouteInfo(null)
+                    setRoute(null)
 
                     // Fallback to straight line if route fails
                     if (status === 'ZERO_RESULTS') {
@@ -365,28 +281,34 @@ export default function GoogleMapsTracking({
                 }
             }
         )
-    }, [isLoaded, routeRefreshMs])
+    }, [])
 
-    // Handle route calculation when routeOrigin and routeDestination are provided
+    // Get a route when there is none to these stops, the rider left it, or it is getting old
     useEffect(() => {
-        if (showRoute && routeOrigin && routeDestination && isLoaded && mapRef.current) {
-            // Recalculate route when origin, destination or waypoints change
-            calculateAndDisplayRoute(routeOrigin, routeDestination, routeWaypoints)
-        } else if (!showRoute && directionsRendererRef.current) {
-            // Clear route if showRoute is false
-            directionsRendererRef.current.setMap(null)
-            directionsRendererRef.current = null
+        if (!map) return
+        if (!showRoute) {
+            lastRouteCalcRef.current = { time: 0, stops: '' }
+            setRoute(null)
             setRouteInfo(null)
+            setRouteError(null)
+            return
         }
-    }, [showRoute, routeOrigin, routeDestination, routeWaypoints, isLoaded, calculateAndDisplayRoute])
+        const last = lastRouteCalcRef.current
+        const elapsed = Date.now() - last.time
+        if (last.stops === stops) {
+            const offRoute = !!routePath && routeAhead(routePath, routeOrigin!).offRouteMeters > OFF_ROUTE_METERS
+            const wait = Math.max(MIN_ROUTE_INTERVAL_MS, routeRefreshMs)
+            if (elapsed < (offRoute ? Math.min(wait, OFF_ROUTE_INTERVAL_MS) : wait)) return
+        }
+        calculateRoute(routeOrigin!, routeDestination!, routeWaypoints, stops)
+        // routePath is left out: a new route must not ask for the next one
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [map, showRoute, routeOrigin, routeDestination, routeWaypoints, stops, routeRefreshMs, calculateRoute])
 
     // Interpolation State
     const [animatedDeliveryLocation, setAnimatedDeliveryLocation] = useState<Location | undefined>(deliveryLocation);
     const animationRef = useRef<number>();
     const lastDeliveryLocationRef = useRef<Location | undefined>(deliveryLocation);
-
-    // Center is only for initial load, we use panTo/fitBounds for updates
-    const [initialCenter] = useState(center);
 
     // Animation Logic
     useEffect(() => {
@@ -407,12 +329,21 @@ export default function GoogleMapsTracking({
 
         const startLocation = animatedDeliveryLocation || lastDeliveryLocationRef.current;
         const targetLocation = deliveryLocation;
+        if (metersBetween(startLocation, targetLocation) > JUMP_METERS) {
+            setAnimatedDeliveryLocation(targetLocation);
+            lastDeliveryLocationRef.current = targetLocation;
+            return;
+        }
         const startTime = performance.now();
-        const duration = 3800; // Slightly less than 4s interval to ensure completion
+        let lastFrame = 0;
 
         const animate = (currentTime: number) => {
-            const elapsed = currentTime - startTime;
-            const progress = Math.min(elapsed / duration, 1);
+            const progress = Math.min((currentTime - startTime) / ANIMATION_MS, 1);
+            if (progress < 1 && currentTime - lastFrame < ANIMATION_FRAME_MS) {
+                animationRef.current = requestAnimationFrame(animate);
+                return;
+            }
+            lastFrame = currentTime;
 
             // Ease out slightly for more natural movement (optional, linear is fine for tracking)
             // const ease = 1 - Math.pow(1 - progress, 3);
@@ -441,10 +372,32 @@ export default function GoogleMapsTracking({
         };
     }, [deliveryLocation]);
 
+    // The line starts at the rider and only shows the road still ahead
+    const remainingPath = useMemo(
+        () => (routePath && animatedDeliveryLocation ? routeAhead(routePath, animatedDeliveryLocation).path : routePath),
+        [routePath, animatedDeliveryLocation]
+    );
+    const straightPath = useMemo(
+        () => (showRoute && routeError ? [routeOrigin!, ...routeWaypoints, routeDestination!] : null),
+        [showRoute, routeError, routeOrigin, routeWaypoints, routeDestination]
+    );
+
+    const icons = useMemo(() => {
+        if (!isLoaded || !window.google?.maps?.Size) return null;
+        const { Size, Point, SymbolPath } = window.google.maps;
+        return {
+            home: { url: emojiIcon('📍'), scaledSize: new Size(40, 40), anchor: new Point(20, 36) },
+            store: { url: emojiIcon('🏪'), scaledSize: new Size(40, 40), anchor: new Point(20, 24) },
+            nextStore: { path: SymbolPath.CIRCLE, scale: 10, fillColor: '#ef4444', fillOpacity: 1, strokeWeight: 3, strokeColor: '#ffffff' },
+            rider: { url: RIDER_ICON_URL, scaledSize: new Size(34, 60), anchor: new Point(17, 30) },
+        } as any;
+    }, [isLoaded]);
+
+    const isFresh = locationAgeMs < FRESH_LOCATION_MS;
 
     const containerClasses = isFullScreen
         ? "fixed inset-0 z-[100] bg-white w-screen h-screen flex flex-col"
-        : "relative mx-4 mt-4 rounded-lg overflow-hidden shadow-sm";
+        : `relative ${className} rounded-lg overflow-hidden shadow-sm`;
 
     if (loadError) {
         return (
@@ -475,22 +428,17 @@ export default function GoogleMapsTracking({
         <div className={containerClasses}>
             {/* Map UI Overlays */}
             <div className={`absolute ${isFullScreen ? 'left-6 top-[calc(1.5rem+var(--status-bar-height))]' : 'left-3 top-3'} flex flex-col gap-2 z-10`}>
-                {isTracking && (
+                {isTracking && isFresh && (
                     <div className="flex items-center gap-2">
                         <div className="h-3 w-3 rounded-full bg-green-500 animate-pulse"></div>
                         <span className="text-white bg-black/70 px-2 py-1 rounded text-sm font-medium">Live</span>
                     </div>
                 )}
 
-                {isGPSWeak && isTracking && (
-                    <motion.div
-                        initial={{ opacity: 0, x: -20 }}
-                        animate={{ opacity: 1, x: 0 }}
-                        className="bg-red-600 text-white px-3 py-1.5 rounded-md text-xs font-semibold shadow-lg flex items-center gap-2"
-                    >
-                        <span className="animate-pulse">⚠️</span>
-                        GPS Signal Weak
-                    </motion.div>
+                {deliveryLocation && !isFresh && (
+                    <div className="bg-amber-600 text-white px-3 py-1.5 rounded-md text-xs font-semibold shadow-lg">
+                        Rider location from {locationAgeMs < 3600000 ? `${Math.floor(locationAgeMs / 60000)} min` : 'over an hour'} ago
+                    </div>
                 )}
 
                 {routeInfo && isFullScreen && (
@@ -544,14 +492,14 @@ export default function GoogleMapsTracking({
             )}
 
             {/* Warning when customer location is missing */}
-            {isTracking && (!customerLocation || customerLocation.lat === 0) && (
+            {isTracking && !customerLocation && (
                 <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-10 w-max max-w-[90%]">
                     <div className="bg-orange-50 border border-orange-200 text-orange-800 px-4 py-3 rounded-lg text-xs font-medium shadow-lg flex flex-col items-center gap-1 text-center">
                         <div className="flex items-center gap-2">
                              <span>📍</span>
                              <span className="font-bold">Location Unavailable</span>
                         </div>
-                        <span>Customer hasn't pinned their location.</span>
+                        <span>The delivery address has no location on the map.</span>
                         <span className="text-orange-600/80 text-[10px]">Please rely on the written address.</span>
                     </div>
                 </div>
@@ -562,30 +510,14 @@ export default function GoogleMapsTracking({
                 center={initialCenter}
                 zoom={13}
                 onLoad={onLoad}
-                options={{
-                    zoomControl: false,
-                    streetViewControl: false,
-                    mapTypeControl: false,
-                    fullscreenControl: false,
-                    disableDefaultUI: true,
-                    styles: [
-                        {
-                            featureType: "poi",
-                            elementType: "labels",
-                            stylers: [{ visibility: "off" }]
-                        }
-                    ]
-                }}
+                options={MAP_OPTIONS}
             >
                 {/* Customer Marker */}
                 {/* Customer Marker - Only show if valid location */}
-                {customerLocation && (customerLocation.lat !== 0 || customerLocation.lng !== 0) && (
+                {customerLocation && (
                 <Marker
                     position={customerLocation}
-                    icon={{
-                        url: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><text x="8" y="32" font-size="32">📍</text></svg>')}`,
-                        scaledSize: window.google?.maps?.Size ? new window.google.maps.Size(40, 40) : undefined
-                    } as any}
+                    icon={icons?.home}
                     title="Delivery Address"
                 />
                 )}
@@ -595,17 +527,7 @@ export default function GoogleMapsTracking({
                     <Marker
                         key={`seller-${index}`}
                         position={seller}
-                        icon={showRoute && routeDestination?.lat === seller.lat ? {
-                            path: window.google?.maps?.SymbolPath?.CIRCLE || 0,
-                            scale: 10,
-                            fillColor: '#ef4444',
-                            fillOpacity: 1,
-                            strokeWeight: 3,
-                            strokeColor: '#ffffff',
-                        } : {
-                            url: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><text x="8" y="32" font-size="32">🏪</text></svg>')}`,
-                            scaledSize: window.google?.maps?.Size ? new window.google.maps.Size(40, 40) : undefined
-                        } as any}
+                        icon={showRoute && routeDestination?.lat === seller.lat ? icons?.nextStore : icons?.store}
                         title={seller.name || "Seller Shop"}
                     />
                 ))}
@@ -614,24 +536,16 @@ export default function GoogleMapsTracking({
                 {animatedDeliveryLocation && (
                     <Marker
                         position={animatedDeliveryLocation}
-                        icon={{
-                            url: getDeliveryIconUrl(),
-                            scaledSize: window.google?.maps?.Size ? new window.google.maps.Size(60, 60) : undefined,
-                            anchor: window.google?.maps?.Point ? new window.google.maps.Point(30, 30) : undefined
-                        } as any}
+                        icon={icons?.rider}
+                        zIndex={1000}
                         title="Delivery Partner"
                     />
                 )}
-                {( !showRoute || routeError ) && (
-                    <Polyline
-                        path={path}
-                        options={{
-                            strokeColor: routeError ? '#ef4444' : '#16a34a',
-                            strokeOpacity: 0.7,
-                            strokeWeight: 4,
-                            geodesic: true,
-                        }}
-                    />
+                {remainingPath && (
+                    <Polyline path={remainingPath} options={ROUTE_LINE} />
+                )}
+                {straightPath && (
+                    <Polyline path={straightPath} options={STRAIGHT_LINE} />
                 )}
             </GoogleMap>
         </div>
