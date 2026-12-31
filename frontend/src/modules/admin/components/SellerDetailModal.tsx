@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { getSellerById, Seller } from '../../../services/api/sellerService';
+import { getImageUrl } from '../../../services/api/uploadService';
 import { EarningHold, HOLD_LABELS } from '../../../utils/earningHold';
 import SellerServiceMap from './SellerServiceMap';
 
@@ -56,14 +57,21 @@ function Field({ label, value, wide }: { label: string; value?: ReactNode; wide?
     );
 }
 
-function DocumentCard({ label, url, onImagePreview }: { label: string; url?: string; onImagePreview: (url: string) => void }) {
+function DocumentCard({ label, path, onImagePreview }: { label: string; path?: string; onImagePreview: (path: string) => void }) {
+    const [failed, setFailed] = useState(false);
+    // Uploads are saved as relative paths (/uploads/...)
+    const url = getImageUrl(path);
     const boxClass = 'w-full h-32 rounded-lg border border-neutral-200 bg-white';
     return (
         <div>
             <p className="text-xs text-neutral-500 mb-2">{label}</p>
-            {!url || !isWebUrl(url) ? (
+            {!path || !isWebUrl(url) ? (
                 <div className={`${boxClass} border-dashed flex items-center justify-center text-xs text-neutral-400`}>
                     Not uploaded
+                </div>
+            ) : failed ? (
+                <div className={`${boxClass} border-dashed flex items-center justify-center text-xs text-red-500`}>
+                    File not found
                 </div>
             ) : /\.pdf($|\?)/i.test(url) ? (
                 <a
@@ -75,8 +83,8 @@ function DocumentCard({ label, url, onImagePreview }: { label: string; url?: str
                     View PDF
                 </a>
             ) : (
-                <button type="button" onClick={() => onImagePreview(url)} className="block w-full" title={`View ${label}`}>
-                    <img src={url} alt={label} className={`${boxClass} object-cover hover:opacity-80 transition-opacity`} />
+                <button type="button" onClick={() => onImagePreview(path)} className="block w-full" title={`View ${label}`}>
+                    <img src={url} alt={label} onError={() => setFailed(true)} className={`${boxClass} object-cover hover:opacity-80 transition-opacity`} />
                 </button>
             )}
         </div>
@@ -257,14 +265,19 @@ export default function SellerDetailModal({ sellerId, onClose, onEdit, onImagePr
 
                             <Section title="Documents & Images">
                                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                                    <DocumentCard label="Owner Photo" url={seller.profile} onImagePreview={onImagePreview} />
-                                    <DocumentCard label="Aadhar/PAN Card" url={seller.idProof} onImagePreview={onImagePreview} />
-                                    <DocumentCard label="Address Proof" url={seller.addressProof} onImagePreview={onImagePreview} />
-                                    <DocumentCard label="GST Certificate" url={seller.gstDocument} onImagePreview={onImagePreview} />
-                                    <DocumentCard label="Business License" url={seller.businessLicense} onImagePreview={onImagePreview} />
-                                    <DocumentCard label="Store Image" url={seller.storeImage} onImagePreview={onImagePreview} />
-                                    <DocumentCard label="Store Logo" url={seller.logo} onImagePreview={onImagePreview} />
-                                    <DocumentCard label="Store Banner" url={seller.storeBanner} onImagePreview={onImagePreview} />
+                                    <DocumentCard label="Owner Photo" path={seller.profile} onImagePreview={onImagePreview} />
+                                    <DocumentCard label="Aadhaar Card (Front)" path={seller.aadharDocument} onImagePreview={onImagePreview} />
+                                    <DocumentCard label="Aadhaar Card (Back)" path={seller.aadharDocumentBack} onImagePreview={onImagePreview} />
+                                    <DocumentCard label="PAN Card" path={seller.panDocument} onImagePreview={onImagePreview} />
+                                    {/* Old fields no longer asked for: shown only when they have a file */}
+                                    {seller.idProof && <DocumentCard label="Aadhar/PAN Card (old)" path={seller.idProof} onImagePreview={onImagePreview} />}
+                                    {seller.addressProof && <DocumentCard label="Address Proof" path={seller.addressProof} onImagePreview={onImagePreview} />}
+                                    <DocumentCard label="GST Certificate" path={seller.gstDocument} onImagePreview={onImagePreview} />
+                                    <DocumentCard label="FSSAI License" path={seller.fssaiLicense} onImagePreview={onImagePreview} />
+                                    <DocumentCard label="Business License" path={seller.businessLicense} onImagePreview={onImagePreview} />
+                                    <DocumentCard label="Store Image" path={seller.storeImage} onImagePreview={onImagePreview} />
+                                    <DocumentCard label="Store Logo" path={seller.logo} onImagePreview={onImagePreview} />
+                                    <DocumentCard label="Store Banner" path={seller.storeBanner} onImagePreview={onImagePreview} />
                                 </div>
                             </Section>
 
