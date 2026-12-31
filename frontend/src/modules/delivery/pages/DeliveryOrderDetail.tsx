@@ -132,12 +132,15 @@ export default function DeliveryOrderDetail() {
     const [qrPaymentStatus, setQrPaymentStatus] = useState<'none' | 'pending' | 'paid' | 'failed'>('none');
     const [paymentProcessing, setPaymentProcessing] = useState(false);
 
+    // Refreshing the shown order keeps the page, so the map does not reload
+    const loadedIdRef = useRef<string | null>(null);
     const fetchOrder = async () => {
         if (!id) return;
         try {
-            setLoading(true);
+            if (loadedIdRef.current !== id) setLoading(true);
             const data = await getOrderDetails(id);
             setOrder(data);
+            loadedIdRef.current = id;
         } catch (err: any) {
             setError(err.message || 'Failed to load order details');
         } finally {
@@ -680,8 +683,9 @@ export default function DeliveryOrderDetail() {
     // ETA to the next stop: Google's route time, or an estimate from the live
     // distance (30 km/h, same as the backend) while there is no route
     const isFinished = ['Delivered', 'Cancelled', 'Rejected', 'Returned'].includes(order.status);
-    const pendingStoreDistances = sellerLocations
-        .filter(s => !order.sellerPickups?.some((p: any) => p.seller === s.sellerId && p.pickedUpAt))
+    const pendingStores = sellerLocations
+        .filter(s => !order.sellerPickups?.some((p: any) => p.seller === s.sellerId && p.pickedUpAt));
+    const pendingStoreDistances = pendingStores
         .map(s => sellerProximity[s.sellerId]?.distance)
         .filter((d): d is number => typeof d === 'number');
     const metersToNextStop = showCustomerLocation
@@ -691,7 +695,7 @@ export default function DeliveryOrderDetail() {
     const etaText = routeInfo?.duration || (estimatedMins && `${estimatedMins} min${estimatedMins === 1 ? '' : 's'}`);
 
     return (
-        <div className="min-h-screen bg-neutral-50 pb-32 relative">
+        <div className={`min-h-screen bg-neutral-50 relative ${order.status === 'Out for Delivery' ? 'pb-72' : 'pb-32'}`}>
 
             {/* Top Bar with Back Button */}
             <div className="sticky top-0 z-20 bg-white border-b border-neutral-100 px-4 py-3 flex items-center shadow-sm">
@@ -728,6 +732,8 @@ export default function DeliveryOrderDetail() {
             {/* Google Maps View - Shared Component for Parity */}
             {isMapVisible && (
                 <GoogleMapsTracking
+                    className=""
+                    routeRefreshMs={30000}
                     sellerLocations={
                         (order.status === 'Out for Delivery' || order.status === 'Picked up')
                             ? []  // Hide seller markers when delivering to customer
@@ -745,7 +751,7 @@ export default function DeliveryOrderDetail() {
                     isTracking={!!deliveryBoyLocation}
                     showRoute={!!deliveryBoyLocation && (
                         ((order.status === 'Picked up' || order.status === 'Out for Delivery') && hasValidCustomerLocation) ||
-                        (sellerLocations.length > 0 && order.status !== 'Delivered' && order.status !== 'Picked up' && order.status !== 'Out for Delivery')
+                        (pendingStores.length > 0 && order.status !== 'Delivered' && order.status !== 'Picked up' && order.status !== 'Out for Delivery')
                     )}
                     routeOrigin={deliveryBoyLocation || undefined}
                     routeDestination={
@@ -754,22 +760,22 @@ export default function DeliveryOrderDetail() {
                                 lat: customerLat!,
                                 lng: customerLng!
                             } : undefined)
-                            : sellerLocations.length > 0
-                                ? { lat: sellerLocations[sellerLocations.length - 1].latitude, lng: sellerLocations[sellerLocations.length - 1].longitude }
+                            : pendingStores.length > 0
+                                ? { lat: pendingStores[pendingStores.length - 1].latitude, lng: pendingStores[pendingStores.length - 1].longitude }
                                 : undefined
                     }
                     routeWaypoints={
                         order.status === 'Picked up' || order.status === 'Out for Delivery'
                             ? []
-                            : sellerLocations.length > 1
-                                ? sellerLocations.slice(0, -1).map(s => ({ lat: s.latitude, lng: s.longitude }))
+                            : pendingStores.length > 1
+                                ? pendingStores.slice(0, -1).map(s => ({ lat: s.latitude, lng: s.longitude }))
                                 : []
                     }
                     destinationName={
                         order.status === 'Picked up' || order.status === 'Out for Delivery'
                             ? order.address?.split(',')[0]
-                            : sellerLocations.length > 0
-                                ? sellerLocations[0].storeName
+                            : pendingStores.length > 0
+                                ? pendingStores[pendingStores.length - 1].storeName
                                 : undefined
                     }
                     onRouteInfoUpdate={setRouteInfo}
@@ -1155,17 +1161,15 @@ export default function DeliveryOrderDetail() {
                             </p>
                         )}
 
-                        {/* 4-digit OTP Input - Always visible but disabled until OTP is sent */}
-                        <input
+                        {/* Only once the OTP is requested, so the panel does not cover the map before that */}
+                        {showOtpInput && <input
                             type="text"
                             value={otpValue}
                             onChange={(e) => setOtpValue(e.target.value.replace(/\D/g, '').slice(0, 4))}
                             placeholder="Enter 4-digit OTP"
-                            disabled={!showOtpInput}
-                            className={`w-full px-4 py-3 border rounded-xl text-lg font-semibold text-center mb-3 focus:outline-none focus:ring-2 focus:ring-blue-500 ${showOtpInput ? 'border-neutral-300 bg-white' : 'border-neutral-200 bg-neutral-100 text-neutral-400'
-                                }`}
+                            className="w-full px-4 py-3 border border-neutral-300 bg-white rounded-xl text-lg font-semibold text-center mb-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
                             maxLength={4}
-                        />
+                        />}
 
                         <div className="flex gap-3">
                             {!showOtpInput ? (
