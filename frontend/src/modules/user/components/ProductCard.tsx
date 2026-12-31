@@ -30,6 +30,8 @@ interface ProductCardProps {
   optionsCount?: number;
   compact?: boolean;
   categoryStyle?: boolean;
+  /** Bigger text on phones, for grids with two cards per row */
+  large?: boolean;
 }
 
 function ProductCardInner({
@@ -46,6 +48,7 @@ function ProductCardInner({
   optionsCount = 2,
   compact = false,
   categoryStyle = false,
+  large = false,
 }: ProductCardProps) {
   const navigate = useNavigate();
   const { cart, addToCart, updateQuantity } = useCart();
@@ -55,6 +58,7 @@ function ProductCardInner({
   const imageRef = useRef<HTMLImageElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const [isWishlisted, setIsWishlisted] = useState(false);
+  const [failedImageSrc, setFailedImageSrc] = useState<string>();
   // Single ref to track any cart operation in progress for this product
   const isOperationPendingRef = useRef(false);
 
@@ -319,7 +323,7 @@ function ProductCardInner({
         className="relative cursor-pointer aspect-square flex-shrink-0 w-full bg-neutral-50/70 border-b border-gray-100/80"
       >
         <div className="absolute inset-0 overflow-hidden p-1 sm:p-1.5 flex items-center justify-center">
-          {rawImageSrc ? (
+          {rawImageSrc && rawImageSrc !== failedImageSrc ? (
             <img
               ref={imageRef}
               src={getSquareImageUrl(rawImageSrc)}
@@ -330,7 +334,12 @@ function ProductCardInner({
                 // Older uploads have no "-sq" variant: fall back to the original
                 const img = e.currentTarget as HTMLImageElement;
                 const original = getImageUrl(rawImageSrc);
-                if (img.src !== original) img.src = original;
+                if (img.dataset.original !== original) {
+                  img.dataset.original = original;
+                  img.src = original;
+                } else {
+                  setFailedImageSrc(rawImageSrc);
+                }
               }}
             />
           ) : (
@@ -343,29 +352,14 @@ function ProductCardInner({
         {/* Discount Badge */}
         {discount > 0 && (
           <div className="absolute top-0 left-0 z-10">
-            <div className="bg-[#24904c] text-white text-[9px] font-black px-1.5 py-0.5 rounded-br-lg shadow-sm uppercase tracking-tighter">
+            <div className={`bg-[#24904c] text-white font-black rounded-br-lg shadow-sm uppercase tracking-tighter ${large ? 'text-[11px] px-2 py-1 md:text-[9px] md:px-1.5 md:py-0.5' : 'text-[9px] px-1.5 py-0.5'}`}>
               {discount}% OFF
             </div>
           </div>
         )}
 
-        {/* Top Right Actions: Share & Wishlist */}
-        <div className="absolute top-1.5 right-1.5 z-30 flex items-center gap-1">
-          {showShareIcon && (
-          <button
-            onClick={handleShare}
-            title="Share Product"
-            className="w-7 h-7 rounded-full bg-white/90 backdrop-blur-sm flex items-center justify-center hover:bg-white transition-all shadow-sm border border-gray-100 text-gray-600 hover:text-gray-900"
-          >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="18" cy="5" r="3"></circle>
-              <circle cx="6" cy="12" r="3"></circle>
-              <circle cx="18" cy="19" r="3"></circle>
-              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
-              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
-            </svg>
-          </button>
-          )}
+        {/* Top Right Actions: stacked, so they never reach the discount badge */}
+        <div className="absolute top-1.5 right-1.5 z-30 flex flex-col items-center gap-1">
           {showHeartIcon && (
             <button
               onClick={toggleWishlist}
@@ -389,6 +383,21 @@ function ProductCardInner({
                 />
               </svg>
             </button>
+          )}
+          {showShareIcon && (
+          <button
+            onClick={handleShare}
+            title="Share Product"
+            className="w-7 h-7 rounded-full bg-white/90 backdrop-blur-sm flex items-center justify-center hover:bg-white transition-all shadow-sm border border-gray-100 text-gray-600 hover:text-gray-900"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="18" cy="5" r="3"></circle>
+              <circle cx="6" cy="12" r="3"></circle>
+              <circle cx="18" cy="19" r="3"></circle>
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+            </svg>
+          </button>
           )}
         </div>
 
@@ -434,12 +443,12 @@ function ProductCardInner({
 
       <div className="px-2.5 pb-2 pt-4 flex-1 flex flex-col relative" onClick={handleCardClick}>
         {/* Product Name */}
-        <h3 className="text-[11px] md:text-[12px] font-bold text-gray-800 leading-[1.3] line-clamp-2 mb-1 group-hover:text-[#ff3269] transition-colors h-[29px] md:h-[32px]">
+        <h3 className={`${large ? 'text-[14px] h-[37px]' : 'text-[11px] h-[29px]'} md:text-[12px] md:h-[32px] font-bold text-gray-800 leading-[1.3] line-clamp-2 mb-1 group-hover:text-[#ff3269] transition-colors`}>
           {product.name || product.productName || ''}
         </h3>
 
         {/* Selected / Default Variant Display */}
-        <p className="text-[11px] text-gray-500 font-medium mb-0.5 h-[15px] truncate">
+        <p className={`${large ? 'text-[12px] h-[18px] md:text-[11px] md:h-[15px]' : 'text-[11px] h-[15px]'} text-gray-500 font-medium mb-0.5 truncate`}>
           {cartLines.length > 1
             ? `${cartLines.length} variants in cart`
             : inCartQty > 0
@@ -451,20 +460,20 @@ function ProductCardInner({
 
         {/* Pricing */}
         <div className="flex items-center gap-1 mb-0.5 flex-wrap min-h-[18px]">
-          <span className="text-[11px] md:text-[12px] font-black text-gray-900">
+          <span className={`${large ? 'text-[15px]' : 'text-[11px]'} md:text-[12px] font-black text-gray-900`}>
             ₹{displayPrice.toLocaleString('en-IN')}
           </span>
           {mrp && mrp > displayPrice && (
-            <span className="text-[9px] text-gray-400 line-through font-medium">
+            <span className={`${large ? 'text-[12px] md:text-[9px]' : 'text-[9px]'} text-gray-400 line-through font-medium`}>
               ₹{mrp.toLocaleString('en-IN')}
             </span>
           )}
         </div>
 
         {/* Options indicator for multi-variant products */}
-        <div className="mb-1 h-[18px]">
+        <div className={`mb-1 ${large ? 'md:h-[18px]' : 'h-[18px]'}`}>
         {product.variations && product.variations.length > 1 && (
-            <span className="text-[9px] font-bold text-[#ff3269] bg-pink-50 px-1.5 py-0.5 rounded-md border border-pink-100">
+            <span className={`${large ? 'text-[10px] md:text-[9px]' : 'text-[9px]'} font-bold text-[#ff3269] bg-pink-50 px-1.5 py-0.5 rounded-md border border-pink-100`}>
               {product.variations.length} options
             </span>
         )}
@@ -487,7 +496,7 @@ function ProductCardInner({
               <span className="text-[9px] font-medium text-gray-400 ml-1">({reviewsCount})</span>
             </div>
           ) : product.rating !== undefined && (
-            <span className="w-fit rounded-md bg-sky-50 border border-sky-200/50 px-1.5 text-[9px] font-bold text-sky-700">New</span>
+            <span className={`${large ? 'text-[10px] md:text-[9px]' : 'text-[9px]'} w-fit rounded-md bg-sky-50 border border-sky-200/50 px-1.5 font-bold text-sky-700`}>New</span>
           )}
 
           {/* Time Row */}
@@ -496,7 +505,7 @@ function ProductCardInner({
                 <circle cx="12" cy="12" r="10" />
                 <path d="M12 6v6l4 2" />
              </svg>
-             <span className="text-[8px] md:text-[9px] font-black text-gray-600 uppercase tracking-tighter">24 MINS</span>
+             <span className={`${large ? 'text-[10px]' : 'text-[8px]'} md:text-[9px] font-black text-gray-600 uppercase tracking-tighter`}>24 MINS</span>
           </div>
         </div>
       </div>
