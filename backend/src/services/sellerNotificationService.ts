@@ -240,6 +240,9 @@ export async function notifySellersOfOrderUpdate(
         );
       }
 
+      // The seller just handed the parcel over, so there is nothing to alert them about
+      if (type === "PARCEL_PICKED_UP") continue;
+
       // Push reaches the seller when the app is in the background or closed
       sendNotificationToUser(
         sellerId,

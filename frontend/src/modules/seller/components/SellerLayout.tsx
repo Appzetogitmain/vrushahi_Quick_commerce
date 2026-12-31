@@ -14,6 +14,10 @@ import { getPendingOrderAlerts } from '../../../services/api/orderService';
 // How often to re-check the server for orders still waiting for accept/reject
 const PENDING_ALERTS_POLL_MS = 30000;
 
+// Other updates only go to the notification list, without a popup
+const needsPopup = (n: SellerNotification) =>
+  n.type === 'RIDER_ARRIVED' || n.type === 'ORDER_CANCELLED' || n.status === 'Cancelled';
+
 const isAlertExpired = (n: SellerNotification) =>
   !!n.expiresAt && new Date(n.expiresAt).getTime() <= Date.now();
 
@@ -134,8 +138,11 @@ export default function SellerLayout({ children }: SellerLayoutProps) {
   const handleNotificationReceived = useCallback((notification: SellerNotification) => {
     if (notification.type === 'NEW_ORDER') {
       addOrderAlerts([notification], false);
-    } else {
+    } else if (needsPopup(notification)) {
       setActiveNotification(notification);
+    } else {
+      // The order moved on, e.g. picked up: close its "Rider Arrived" popup if still open
+      setActiveNotification((prev) => (prev && String(prev.orderId) === String(notification.orderId) ? null : prev));
     }
   }, [addOrderAlerts]);
 
